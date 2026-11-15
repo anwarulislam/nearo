@@ -112,7 +112,7 @@ Install the free **KDE Connect** companion app on your phone:
 
 ## 🛠️ Building from Source
 
-Nearo requires **Xcode 16+** and macOS 15+. It has zero third-party package manager dependencies.
+Nearo requires **Xcode 26+** and macOS 15+. It has zero third-party package manager dependencies.
 
 ```bash
 # Clone repository
