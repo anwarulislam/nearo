@@ -125,6 +125,33 @@ public final class ContactsPlugin: ObservableObject, TetherPlugin, @unchecked Se
         guard working[deviceId] == nil else { return }
         var book = ContactBook()
         var index = (try? JSONDecoder().decode([String: Int64].self, from: Data(contentsOf: Self.indexFile(deviceId)))) ?? [:]
+
+        // If local contact store is empty, migrate from existing KDE Connect kpeoplevcard directory
+        if index.isEmpty {
+            let fm = FileManager.default
+            if let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+                let kpeopleDir = appSupport.appendingPathComponent("kpeoplevcard/kdeconnect-\(deviceId)", isDirectory: true)
+                if fm.fileExists(atPath: kpeopleDir.path),
+                   let files = try? fm.contentsOfDirectory(at: kpeopleDir, includingPropertiesForKeys: nil) {
+                    Self.makePrivateDirectory(Self.directory(for: deviceId))
+                    for file in files where file.pathExtension.lowercased() == "vcf" {
+                        let uid = file.deletingPathExtension().lastPathComponent
+                        if let text = try? String(contentsOf: file, encoding: .utf8) {
+                            let targetFile = Self.file(for: uid, deviceId: deviceId)
+                            try? text.write(to: targetFile, atomically: true, encoding: .utf8)
+                            book.set(VCard.parse(text), for: uid)
+                            index[uid] = 1
+                        }
+                    }
+                    if !index.isEmpty {
+                        TetherLog("[Contacts] Migrated \(index.count) contact(s) from KDE Connect kpeoplevcard for \(deviceId)")
+                        timestamps[deviceId] = index
+                        saveIndex(deviceId)
+                    }
+                }
+            }
+        }
+
         for (uid, _) in index {
             guard let text = try? String(contentsOf: Self.file(for: uid, deviceId: deviceId), encoding: .utf8) else {
                 index[uid] = nil // Missing file: fetch it again.

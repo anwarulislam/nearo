@@ -152,12 +152,26 @@ struct NearbyDeviceView: View {
             }
 
             if device.isAwaitingPairing {
-                VStack(spacing: 10) {
+                VStack(spacing: 12) {
                     ProgressView()
-                    Text("Accept the request on \(device.name) to finish pairing.")
+                    if let code = device.pairingVerificationCode {
+                        VStack(spacing: 4) {
+                            Text("Verification Code")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Text(code)
+                                .font(.system(size: 26, weight: .bold, design: .monospaced))
+                                .kerning(3)
+                        }
+                        .padding(10)
+                        .background(.tint.opacity(0.1), in: .rect(cornerRadius: 10, style: .continuous))
+                    }
+                    Text("Confirm the code and accept the request on \(device.name) to finish pairing.")
+                        .font(.callout)
                         .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
-                .frame(height: 64)
+                .padding(.vertical, 8)
             } else {
                 Button {
                     device.pair()
@@ -312,6 +326,25 @@ struct PairRequestSheet: View {
                 Text("Only accept if you just started pairing on \(request.deviceName).")
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+            }
+
+            if let code = request.verificationCode {
+                VStack(spacing: 8) {
+                    Text("Verification Code")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(code)
+                        .font(.system(size: 30, weight: .bold, design: .monospaced))
+                        .kerning(4)
+                        .padding(.vertical, 4)
+                    Text("Confirm this code matches the code shown on \(request.deviceName)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity)
+                .background(.tint.opacity(0.1), in: .rect(cornerRadius: 12, style: .continuous))
             }
 
             if let fingerprint = request.fingerprint {

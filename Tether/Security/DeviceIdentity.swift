@@ -62,14 +62,53 @@ public final class DeviceIdentity: @unchecked Sendable {
         let oldCertURL = oldAppSupport.appendingPathComponent("certificate.pem")
         let oldKeyURL = oldAppSupport.appendingPathComponent("key.pem")
 
-        if !fm.fileExists(atPath: paths.key.path),
-           fm.fileExists(atPath: oldKeyURL.path),
-           fm.fileExists(atPath: oldCertURL.path) {
-            try? fm.copyItem(at: oldCertURL, to: paths.cert)
-            try? fm.copyItem(at: oldKeyURL, to: paths.key)
-            Self.exportPKCS12(paths: paths, passphrase: Self.storedOrNewPassphrase(paths: paths))
-            if let oldId = UserDefaults.standard.string(forKey: "kdeconnect_device_id") {
-                UserDefaults.standard.set(oldId, forKey: "tether_device_id")
+        let libraryDir = fm.urls(for: .libraryDirectory, in: .userDomainMask).first!
+        let kdePrefDir = libraryDir.appendingPathComponent("Preferences/kdeconnect", isDirectory: true)
+        let kdeCertURL = kdePrefDir.appendingPathComponent("certificate.pem")
+        let kdeKeyURL = kdePrefDir.appendingPathComponent("privateKey.pem")
+        let kdeConfigURL = kdePrefDir.appendingPathComponent("config")
+
+        if !fm.fileExists(atPath: paths.key.path) {
+            if fm.fileExists(atPath: kdeKeyURL.path), fm.fileExists(atPath: kdeCertURL.path) {
+                try? fm.copyItem(at: kdeCertURL, to: paths.cert)
+                try? fm.copyItem(at: kdeKeyURL, to: paths.key)
+                let passphrase = Self.storedOrNewPassphrase(paths: paths)
+                Self.exportPKCS12(paths: paths, passphrase: passphrase)
+                
+                // Extract commonName as deviceId
+                if let pem = try? String(contentsOf: kdeCertURL, encoding: .utf8) {
+                    let b64 = pem.replacingOccurrences(of: "-----BEGIN CERTIFICATE-----", with: "")
+                        .replacingOccurrences(of: "-----END CERTIFICATE-----", with: "")
+                        .components(separatedBy: .whitespacesAndNewlines)
+                        .joined()
+                    if let der = Data(base64Encoded: b64),
+                       let cert = SecCertificateCreateWithData(nil, der as CFData) {
+                        var commonName: CFString?
+                        SecCertificateCopyCommonName(cert, &commonName)
+                        if let cn = commonName as String?, !cn.isEmpty {
+                            UserDefaults.standard.set(cn, forKey: "tether_device_id")
+                        }
+                    }
+                }
+                
+                // Extract deviceName from config
+                if let configStr = try? String(contentsOf: kdeConfigURL, encoding: .utf8) {
+                    for line in configStr.components(separatedBy: .newlines) {
+                        if line.hasPrefix("name=") {
+                            let nameVal = String(line.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !nameVal.isEmpty {
+                                UserDefaults.standard.set(nameVal, forKey: "tether_device_name")
+                            }
+                        }
+                    }
+                }
+            } else if fm.fileExists(atPath: oldKeyURL.path), fm.fileExists(atPath: oldCertURL.path) {
+                try? fm.copyItem(at: oldCertURL, to: paths.cert)
+                try? fm.copyItem(at: oldKeyURL, to: paths.key)
+                Self.exportPKCS12(paths: paths, passphrase: Self.storedOrNewPassphrase(paths: paths))
+                if let oldId = UserDefaults.standard.string(forKey: "kdeconnect_device_id") {
+                    UserDefaults.standard.set(oldId, forKey: "tether_device_id")
+                }
             }
         }
 
