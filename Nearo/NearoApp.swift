@@ -1,0 +1,95 @@
+//
+//  NearoApp.swift
+//  Nearo
+//
+
+import SwiftUI
+
+@main
+struct NearoApp: App {
+    @State private var appModel: NearoAppModel
+
+    init() {
+        #if DEBUG
+        // `-NearoDemoData` fills the UI with sample devices for screenshots and
+        // design work, without touching the network.
+        // `-NearoDemoRinging` also shows the Ring panel, without sound.
+        // `-NearoDemoCall` also shows the incoming-call card.
+        let isDemo = ProcessInfo.processInfo.arguments.contains("-NearoDemoData") ||
+                     ProcessInfo.processInfo.arguments.contains("-TetherDemoData")
+        if isDemo {
+            _appModel = State(initialValue: .mock())
+            PhoneFilesController.shared.showDemoDrive(for: "mock_phone")
+            if ProcessInfo.processInfo.arguments.contains("-NearoDemoRinging") ||
+               ProcessInfo.processInfo.arguments.contains("-TetherDemoRinging") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    MacRinger.shared.showDemoPanel(deviceName: "Pixel 9 Pro")
+                }
+            }
+            if ProcessInfo.processInfo.arguments.contains("-NearoDemoCall") ||
+               ProcessInfo.processInfo.arguments.contains("-TetherDemoCall") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    CallCard.shared.showDemo()
+                }
+            }
+            return
+        }
+        #endif
+
+        _appModel = State(initialValue: .shared)
+
+        // Unit tests run inside a copy of the app. Starting the services there
+        // would connect to the phone next to the real Nearo and unmount its
+        // phone drive as a "leftover".
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return }
+
+        // Eagerly initialize identity on main thread
+        _ = DeviceIdentity.shared
+        // Start background discovery and network services
+        NearoService.shared.start()
+        // Receive what's shared from the Share menu
+        ShareInbox.shared.start()
+        // Look for a newer release once a day
+        UpdateController.shared.start()
+        // Serve the phone's storage to Finder
+        PhoneFilesController.shared.start()
+    }
+
+    /// Demo data opens the main window at `-NearoDemoSection <section>`
+    /// (overview when not given).
+    private static var demoSection: DeviceSection? {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-NearoDemoData") ||
+              ProcessInfo.processInfo.arguments.contains("-TetherDemoData") else { return nil }
+        let key = UserDefaults.standard.string(forKey: "NearoDemoSection") ??
+                  UserDefaults.standard.string(forKey: "TetherDemoSection")
+        return key.flatMap(DeviceSection.init) ?? .overview
+        #else
+        return nil
+        #endif
+    }
+
+    var body: some Scene {
+        MenuBarExtra("Nearo", image: appModel.statusMenuBarImageName) {
+            MenuBarView(appModel: appModel)
+                .nearoMotionPreference()
+        }
+        .menuBarExtraStyle(.window)
+
+        Window("Nearo", id: "main") {
+            MainWindowView(appModel: appModel, initialSection: Self.demoSection ?? .overview)
+                .nearoMotionPreference()
+        }
+        .defaultSize(width: 1040, height: 700)
+        .defaultLaunchBehavior(Self.demoSection == nil ? .automatic : .presented)
+        .windowToolbarStyle(.unified)
+        .commands {
+            NearoCommands(appModel: appModel)
+        }
+
+        Settings {
+            SettingsView(viewModel: .shared)
+                .nearoMotionPreference()
+        }
+    }
+}

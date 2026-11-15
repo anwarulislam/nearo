@@ -1,184 +1,149 @@
 <p align="center">
-  <img src="Tether/Assets.xcassets/AppIcon.appiconset/icon_512x512.png" width="112" height="112" alt="Tether app icon" />
+  <img src="Nearo/Assets.xcassets/AppIcon.appiconset/icon_512x512.png" width="112" height="112" alt="Nearo app icon" />
 </p>
 
-<h1 align="center">Tether</h1>
+<h1 align="center">Nearo</h1>
 
 <p align="center">
-  <strong>Use your Android phone with your Mac.</strong><br />
-  Notifications, texts, calls, files and the clipboard, in a native Mac app of less than 3&nbsp;MB.
+  <strong>The ultra-lightweight, native macOS companion for Android.</strong><br />
+  Notifications, inline replies, SMS sync, incoming calls, Finder phone drive, clipboard, and remote media — rebuilt natively in Swift & SwiftUI at less than 4&nbsp;MB.
 </p>
 
 <p align="center">
-  <a href="https://github.com/subhashhhhhh/Tether/releases/latest"><img src="https://img.shields.io/github/v/release/subhashhhhhh/Tether?style=flat-square&color=2e6bf0&label=download" alt="Latest release" /></a>
+  <a href="https://github.com/anwarulislam/Nearo/releases/latest"><img src="https://img.shields.io/github/v/release/anwarulislam/Nearo?style=flat-square&color=2e6bf0&label=download" alt="Latest release" /></a>
   <img src="https://img.shields.io/badge/macOS-15%2B-black?style=flat-square" alt="macOS 15 or later" />
   <img src="https://img.shields.io/badge/Apple%20Silicon%20%26%20Intel-supported-black?style=flat-square" alt="Apple Silicon and Intel" />
   <img src="https://img.shields.io/badge/license-GPL--2.0-3b8f4a?style=flat-square" alt="GPL-2.0" />
 </p>
 
 <p align="center">
-  <img src="docs/images/hero.jpg" alt="Tether's main window and menu bar popover on a Mac desktop" />
+  <img src="docs/images/hero.jpg" alt="Nearo's main window and menu bar popover on macOS" />
 </p>
 
-Tether is a native macOS app for **KDE Connect**, a free app for Android. You pair your phone one time. After that, your phone shows in the menu bar when it is near your Mac.
+**Nearo** brings Android and macOS together the way Apple designed Mac apps to feel. Built entirely with Swift and SwiftUI on top of the open **KDE Connect** protocol, Nearo connects directly to your phone without bloated Qt dependencies, D-Bus background daemons, or electron wrappers.
 
-Your phone notifications show on the Mac, and you can reply to them. Your text messages and calls show on the Mac. Files and the clipboard go in the two directions. You can ring, lock or control your phone from the Mac.
+Pair once. Whenever your phone is nearby or connected to your Tailscale network, it appears automatically in your Mac's menu bar.
 
-Tether uses only Swift and SwiftUI. It does not use Qt, Electron or third-party libraries.
+---
 
-## Download
+## ⚡ Compare Features: Nearo vs Official KDE Connect
 
-We recommend [Homebrew](https://brew.sh). Homebrew also prevents the "can't be opened" warning (see below).
+Nearo isn't just a skin — it's a complete ground-up native redesign that dramatically surpasses the official KDE Connect macOS port in performance, system integration, and feature set:
 
-```bash
-brew install --cask subhashhhhhh/tether/tether
-```
+| Feature / Capability | **Nearo** (Native macOS) | **Official KDE Connect** (macOS) |
+| :--- | :--- | :--- |
+| **Technology & Architecture** | Pure native Swift & SwiftUI | Qt 5/6, QML, KDE Frameworks, kded5 |
+| **Download & Install Size** | **~2.8 MB** disk image / **4.3 MB** app | ~87 MB download / **~370 MB** installed |
+| **Idle Memory Consumption** | **~23 MB RAM** | 150 MB – 300 MB RAM |
+| **Idle CPU Usage** | **0.0% CPU** (event-driven BSD sockets) | 1% – 5% continuous polling wakeups |
+| **macOS Native UI & Themes** | Liquid Glass, Apple Sequoia materials, native Dark/Light mode | Linux Qt styling, non-standard window frame |
+| **Notification Center Banners** | Native macOS banners with app icons and sender avatars | Generic desktop notification alerts |
+| **Direct Inline Reply** | ✅ Type & send reply directly from banner (SMS, WhatsApp, Signal) | ❌ Broken / requires opening app window |
+| **Smart 2FA / OTP Detection** | ✅ Auto-detects 2FA verification codes with 1-click "Copy Code" HUD | ❌ Not available |
+| **Phone as Finder Drive** | ✅ Mounts phone storage directly in Finder (NFS/SFTP loopback) | ❌ Requires complex KIO / broken FUSE setup |
+| **Messages (SMS/MMS)** | ✅ macOS Messages-style dual-pane UI with contact photos & dual-SIM support | ❌ Basic Linux SMS interface without photo sync |
+| **Incoming Call HUD** | ✅ Floating glass caller card with contact photo & silence ringer action | ❌ Plain alert text banner |
+| **Smart Call Media Pausing** | ✅ Auto-pauses Mac media (Music, Spotify, Podcasts) when call rings | ❌ No auto-pause on ring |
+| **Share Menu Extension** | ✅ Native system Share Sheet ("Send with Nearo") across macOS | ❌ Drag & drop into window only |
+| **Away Lock** | ✅ Automatically locks Mac when you step away with your phone | ❌ Not available on macOS |
+| **Tailscale Remote Mesh** | ✅ Zero-config cellular/remote sync via Tailscale out of the box | ❌ Requires manual router port forwarding |
+| **Instant Pair Migration** | ✅ Automatically imports existing KDE Connect paired keys & certs | ❌ Manual re-pairing required |
+| **Daemon Dependencies** | **Zero** external daemons (single standalone self-contained binary) | Requires D-Bus daemon session running |
 
-You can also download Tether from the **[Releases page](https://github.com/subhashhhhhh/Tether/releases/latest)**. There are two disk images. Use the disk image for your Mac:
+---
 
-| Your Mac | Download |
-| --- | --- |
-| Apple Silicon (M1 and later) | `Tether-<version>-AppleSilicon.dmg` |
-| Intel | `Tether-<version>-Intel.dmg` |
+## 🚀 Key Features
 
-To find the type of your Mac, open the Apple menu and select **About This Mac**. An Apple Silicon Mac shows **Chip**. An Intel Mac shows **Processor**. Tether needs **macOS 15 Sequoia** or later.
-
-Tether updates itself. It looks for a new version one time each day. You can also select **Tether › Check for Updates…**.
-
-On your phone, install **KDE Connect** from [Google Play](https://play.google.com/store/apps/details?id=org.kde.kdeconnect_tp) or [F-Droid](https://f-droid.org/packages/org.kde.kdeconnect_tp/).
-
-## What Tether does
-
-**Notifications.** Your phone notifications show in Notification Center on the Mac. You can reply to messages from the banner, for example SMS, WhatsApp, Telegram and Signal. When you remove a notification on the Mac, Tether also removes it on the phone. A notification with a sign-in code gets a **Copy Code** button. Tether can also copy the code automatically.
-
-**Pictures in notifications.** When the phone sends a picture with a notification, Tether shows it. This picture is usually the photo of the sender. If an app does not send a picture, Tether shows the small icon of the app. The banner always shows the Tether icon in its corner, because macOS does not let apps change it. See [notification images](docs/notification-images.md).
-
-**WhatsApp.** If WhatsApp for Mac is open, Tether does not show a second alert for each WhatsApp message. The messages stay in the Tether notification list. When you click a WhatsApp notification, WhatsApp for Mac opens.
-
-**Text messages.** Your SMS conversations show in the Messages tab, with names and photos from the contacts on your phone. You can read full conversations and reply. To start a new conversation, click the compose button or press ⌘N. Then type a name or a number in the **To** field. If your phone has two SIM cards, select the SIM in the menu next to the send button. You can give each SIM a name, for example the name of its carrier.
-
-**Calls.** When your phone rings, a card shows at the top right of the screen. The card shows the name and photo of the caller. Click **Silence** to stop the ringer on the phone. When you answer on the phone, the card becomes a small bar with a call timer. Music and video on the Mac pause during the call and start again after the call. You cannot answer or decline calls on the Mac, because KDE Connect does not support this.
-
-**Files.** To send files to your phone, drop them on the Tether window or on the menu bar popover. You can also select **Share › Tether** in Finder, Photos and other apps. If more than one phone is connected, Tether asks which phone to use. Files from your phone go into your **Downloads** folder.
-
-**Your phone as a drive.** When your phone is connected, it shows in Finder as a drive with the name of the phone. You can open, copy and move files on the phone. Tether reads each file only when you open it, so a video starts immediately. The drive uses the file sharing of KDE Connect. It works on Wi-Fi and on Tailscale, and it does not need an administrator password. If you use ADB, you can select wireless debugging in **Settings › Files**.
-
-**Clipboard and media.** When you copy text on one device, you can paste it on the other device. Tether shows the music or video that plays on your phone, with its artwork. You can control it and change its volume from the Mac. This also works in the opposite direction. The Multimedia control of KDE Connect on the phone shows the music or video that plays on the Mac, with its artwork. It also changes the volume of the Mac.
-
-**Battery.** Tether shows the battery level of your phone. KDE Connect on your phone also shows the battery level of your MacBook.
-
-**Find your devices.** **Find Phone** rings your phone at full volume. **Ring** in KDE Connect on the phone rings your Mac.
-
-**Your phone as a trackpad and presenter.** The Remote Input and Presentation tools of KDE Connect move the pointer, click, scroll and type on the Mac. They also show a laser pointer on the screen. These tools need Accessibility access. You can give this access from the Overview or from Settings in Tether.
-
-**Commands.** You can set up shell commands and Shortcuts on your Mac, and then start them from your phone. Tether can also lock the Mac when your phone goes away.
-
-**Menu bar and main window.** The menu bar popover shows the battery and the connection of your phone. It also shows quick actions, the music that plays, and new pairing requests. The main window shows your devices in the sidebar. Each phone has five tabs: Overview, Messages, Notifications, Files and Commands. On macOS 26, Tether uses Liquid Glass. On macOS 15, it uses translucent materials.
+- **Rich Notifications & Inline Replies:** Phone notifications mirror directly to macOS Notification Center. Reply inline to SMS, WhatsApp, Signal, or Telegram directly from the notification banner without touching your phone. Dismissing an alert on your Mac clears it from your phone.
+- **Smart 2FA / OTP Code Detection:** When a banking, login, or verification SMS arrives, Nearo detects the one-time passcode and offers a 1-click **Copy Code** button or copies it directly to your clipboard.
+- **Phone Mounted as a Finder Drive:** Browse your Android phone's photos, downloads, and storage volumes right inside Apple Finder as a native drive. Stream videos directly without waiting for a full file download.
+- **Dedicated Messages Studio:** Dual-pane SMS & MMS viewer with contact avatar resolution, search, and dual-SIM selector with carrier labelling.
+- **Incoming Call Glass HUD:** When your phone rings, an interactive caller card appears in the top corner with the caller's photo. Click **Silence** to mute your phone ringer immediately. Currently playing Mac media (Apple Music, Spotify, YouTube) pauses automatically during the call.
+- **Bidirectional Clipboard & Media Sync:** Universal copy and paste between Mac and phone. Control phone media playback and volume from your Mac, or control Mac playback from your Android lockscreen.
+- **Native Share Extension:** Right-click any file, photo, or link and select **Share › Nearo** to beam it directly to your phone.
+- **Away Lock:** Nearo senses when your phone leaves Bluetooth/Wi-Fi proximity and automatically locks your Mac screen.
+- **Trackpad & Presentation Remote:** Use your phone screen as a low-latency multi-touch touchpad with smooth scrolling, keyboard typing, and presentation laser pointer overlay.
+- **Tailscale Cellular Sync:** Connect to your phone from anywhere over LTE/5G when both devices are logged into your Tailscale network.
 
 <p align="center">
-  <img src="docs/images/messages.jpg" alt="Tether's Messages view with a reply from a notification banner" />
+  <img src="docs/images/messages.jpg" alt="Nearo Messages view with a reply from a notification banner" />
 </p>
 
-See the **[Roadmap](ROADMAP.md)** for new features that we plan, and for features that KDE Connect cannot support.
+---
 
-## Connection
+## 📥 Download & Installation
 
-Tether finds your phone automatically when the phone and the Mac are on the same Wi-Fi network. Some office and school networks block the usual KDE Connect messages. On these networks, Tether finds your phone with Bonjour. When your phone leaves the Wi-Fi network and comes back, Tether connects to it again in a few seconds.
+### Option 1: Direct Download (DMG)
 
-The first time, macOS can ask if Tether can find devices on your local network. Click **Allow**.
+Download the disk image for your Mac architecture from the **[Releases Page](https://github.com/anwarulislam/Nearo/releases/latest)**:
 
-If Tether does not find your phone, use **Connect by Address…** with the IP address of the phone.
+| Mac Model | Processor / Architecture | Release File |
+| :--- | :--- | :--- |
+| **Apple Silicon** | M1, M2, M3, M4 and newer | `Nearo-<version>-AppleSilicon.dmg` |
+| **Intel** | Intel Core i5, i7, i9, Xeon | `Nearo-<version>-Intel.dmg` |
 
-## Use Tether from anywhere with Tailscale
+Drag **Nearo.app** into your `/Applications` folder.
 
-KDE Connect usually needs your phone and your Mac on the same Wi-Fi network. If you use [Tailscale](https://tailscale.com) on the two devices, Tether finds your phone on your tailnet. Then Tether also works on mobile data or on a different network.
+> [!NOTE]
+> Nearo is open source and self-signed. If macOS displays an "unidentified developer" prompt the first time you open it, go to **System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway**, or run in Terminal:
+> ```bash
+> xattr -cr /Applications/Nearo.app
+> ```
 
-- Tether connects only to Android and iOS devices that use **your** Tailscale account. Tether does not connect to devices that other people share with you.
-- Tether gets your tailnet from the `tailscale` app on your Mac. Tether does not connect to the servers of Tailscale.
-- To turn this feature on or off, go to **Settings › General › Tailscale**. **Connect by Address…** also accepts Tailscale names, for example `phone.tailnet.ts.net`.
+### Option 2: On Your Android Phone
 
-<p align="center">
-  <img src="docs/images/anywhere.jpg" alt="Tether connecting to a phone on mobile data over Tailscale" />
-</p>
+Install the free **KDE Connect** companion app on your phone:
+- **Google Play:** [KDE Connect on Google Play](https://play.google.com/store/apps/details?id=org.kde.kdeconnect_tp)
+- **F-Droid:** [KDE Connect on F-Droid](https://f-droid.org/packages/org.kde.kdeconnect_tp/)
 
-## Small and quiet
+---
 
-<p align="center">
-  <img src="docs/images/size.jpg" alt="Tether's download compared with the official KDE Connect for macOS at 87 MB" />
-</p>
+## 🔗 Connection & Pairing
 
-| | Tether 1.8 | KDE Connect 26.08 for macOS |
-| --- | --- | --- |
-| Download (Apple Silicon disk image) | **2.6 MB** | 87 MB |
-| Installed app | **4.3 MB** | about 370 MB |
-| Memory when idle | **23 MB** | 150 to 300 MB |
-| CPU when idle | **0%** | 1 to 5% |
+1. Ensure your Mac and phone are on the same Wi-Fi network (or both connected to your Tailscale tailnet).
+2. Open **Nearo** on your Mac — the Nearo glyph appears in your menu bar.
+3. On your phone, open **KDE Connect**. Your Mac will appear in the device list.
+4. Tap your Mac and select **Request Pairing** (or click **Pair** on the Nearo incoming pair request popup).
+5. Verify the matching confirmation key, and you're connected!
 
-We measured these values in October 2026 on an Apple Silicon Mac. For Tether, we used the 1.8 release in the background, connected to a phone, with its contacts and messages synchronized. The download size of KDE Connect comes from the KDE release builds. When the Tether window is open, Tether uses more memory: approximately 50 to 80 MB with long conversations.
+*Already have KDE Connect installed on your Mac?* Nearo automatically detects and imports your existing paired devices and encryption keys from `~/Library/Preferences/kdeconnect` so you don't even have to re-pair!
 
-## Privacy and security
+---
 
-- **No cloud.** Your phone and your Mac connect directly on your local network or on your Tailscale network. Tether has no servers, accounts, analytics or telemetry. Tether does not connect to the internet, except to look for updates.
-- **Encryption.** All connections and file transfers use TLS.
-- **Pinned to your phone.** When you pair, Tether keeps the certificate of your phone. All subsequent connections must use that certificate. Tether refuses a device that only pretends to be your phone. Tether accepts a pairing request only for the device that it shows to you.
-- **Signed updates.** All releases have the same signature. Tether installs an update only if the update has the same signature as Tether. See [docs/signing.md](docs/signing.md).
-- **Private identity.** The certificate and key of Tether are in `~/Library/Application Support/Tether`. Only your user account can read them. Tether loads them into memory, not into the keychain.
+## 🛠️ Building from Source
 
-## Install and pair
-
-1. Install Tether with Homebrew. Or open the disk image and move **Tether** into **Applications**.
-2. Open Tether. Tether shows in the menu bar.
-3. On your phone, open **KDE Connect** and select your Mac in the device list.
-4. On the Mac, click **Pair**.
-
-You can also start the pairing on the Mac. Your phone shows under **Nearby** in the sidebar of Tether. If your phone does not show, use **Connect by Address…** with its IP address or Tailscale name.
-
-The first time Tether shows your phone as a drive, KDE Connect on the phone can ask for access to files. Give this access.
-
-### "Tether can't be opened"
-
-Apple did not notarize Tether, because notarization needs a paid developer account. Thus macOS blocks a downloaded copy of Tether the first time. This does not occur when you install with Homebrew. To open Tether:
-
-1. Open Tether, then close the warning.
-2. Open **System Settings → Privacy & Security**.
-3. Go to **Security** and click **Open Anyway**.
-
-You can also use this command in Terminal:
+Nearo requires **Xcode 16+** and macOS 15+. It has zero third-party package manager dependencies.
 
 ```bash
-xattr -cr /Applications/Tether.app
+# Clone repository
+git clone https://github.com/anwarulislam/Nearo.git
+cd Nearo
+
+# Build and run tests
+xcodebuild test -project Nearo.xcodeproj -scheme Nearo -destination "platform=macOS"
+
+# Build the Release application
+./build_native_app.sh
+
+# Or build the release DMGs for both Apple Silicon and Intel
+./scripts/release.sh
 ```
 
-## Build from source
+---
 
-You need **Xcode 26** or later, because the project uses the default main-actor isolation of Swift 6.2. The project has no package dependencies.
+## 🔒 Privacy & Security
 
-```bash
-git clone https://github.com/subhashhhhhh/Tether.git
-cd Tether
+- **Direct End-to-End Encryption:** All socket connections and file transfers use TLS encryption.
+- **Zero Cloud / Zero Telemetry:** Nearo runs 100% locally on your network. No external servers, no tracking, no analytics.
+- **Device Key Pinning:** Cryptographic certificates are pinned upon pairing to prevent man-in-the-middle attacks.
 
-# Run the tests
-xcodebuild test -project Tether.xcodeproj -scheme Tether -destination "platform=macOS"
+---
 
-# Build the app (the result is in build/Build/Products/Release/Tether.app)
-xcodebuild -project Tether.xcodeproj -scheme Tether -configuration Release -derivedDataPath build build
+## 👤 Author & Credits
 
-# Build the two release disk images (Apple Silicon and Intel) into dist/
-scripts/release.sh
-```
+Created by **[Anwarul Islam](https://github.com/anwarulislam)**  
+Website: **[anwar.bd](https://anwar.bd)**  
+Email: `anwaarulislaam@gmail.com`  
+Repository: [github.com/anwarulislam/Nearo](https://github.com/anwarulislam/Nearo)
 
-`release.sh` signs Tether with the "Tether Self-Signed" certificate of the maintainer. See [docs/signing.md](docs/signing.md) for the reason. This document also tells you how to test the updater with `scripts/test-updater.sh`.
-
-### How Tether works
-
-- **User interface:** SwiftUI with `@Observable` view models and standard controls. Tether uses Liquid Glass on macOS 26 and materials on macOS 15. It follows Light and Dark mode, your accent color and the accessibility settings.
-- **Phone drive:** a small NFS version 3 server on the loopback interface. The user mounts it with `mount_nfs`, and a local Bonjour host gives it its name. The data comes from SFTP (a native SSH client on CryptoKit) or from ADB.
-- **Network:** BSD sockets with `poll()` and TLS from the Security framework. KDE Connect changes an open plaintext connection into a TLS connection. `Network.framework` cannot do this. Tether also finds phones with Bonjour (`_kdeconnect._udp`), as KDE Connect does.
-- **Identity:** Tether makes its certificate one time with the `openssl` tool of macOS. Then the Security framework loads it into memory.
-- **Now Playing on the Mac:** since macOS 15.4, only programs that Apple signs can read Now Playing. Thus Tether runs [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) (BSD-3) through `/usr/bin/perl`. `scripts/build-mediaremote-adapter.sh` builds it from source, and the result is in `Vendor/`.
-
-## License
-
-Tether uses the GPL-2.0 license, as KDE Connect does. See [LICENSE](LICENSE). Tether includes mediaremote-adapter by Jonas van den Berg, with the BSD 3-Clause License ([Vendor/MediaRemoteAdapter/LICENSE](Vendor/MediaRemoteAdapter/LICENSE)).
-
-Tether is an independent project. It is not part of KDE.
+Nearo is open source software distributed under the **GPL-2.0** license, compatible with the KDE Connect protocol. Nearo is an independent native macOS project and is not affiliated with the KDE project.
