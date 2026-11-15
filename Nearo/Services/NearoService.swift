@@ -97,6 +97,7 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
             self?.mdnsDiscovery.setPairedDeviceIds(Set(devices.keys))
         }
         startTailscaleDiscovery()
+        BluetoothService.shared.start()
         NearoLog("[NearoService] Service started successfully.")
     }
 
@@ -114,6 +115,7 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
         tcpListener.stop()
         tailscaleTimer?.cancel()
         tailscaleTimer = nil
+        BluetoothService.shared.stop()
 
         for conn in connectedDevices.values {
             conn.disconnect()

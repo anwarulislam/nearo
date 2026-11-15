@@ -41,10 +41,18 @@ struct OverviewPane: View {
                         .font(.largeTitle.weight(.bold))
                         .lineLimit(2)
                     HStack(spacing: 8) {
-                        StatusPill(
-                            text: device.isViaTailscale ? "Tailscale" : "Wi-Fi",
-                            systemImage: device.isViaTailscale ? "point.3.connected.trianglepath.dotted" : "wifi"
-                        )
+                        if device.isViaBluetooth {
+                            StatusPill(
+                                text: "Bluetooth",
+                                systemImage: "dot.radiowaves.left.and.right",
+                                tint: .blue
+                            )
+                        } else {
+                            StatusPill(
+                                text: device.isViaTailscale ? "Tailscale" : "Wi-Fi",
+                                systemImage: device.isViaTailscale ? "point.3.connected.trianglepath.dotted" : "wifi"
+                            )
+                        }
                         if let battery = device.batteryPercent {
                             StatusPill(text: "\(battery)%", systemImage: DeviceSymbols.battery(battery, charging: device.isCharging),
                                        tint: battery < 20 && !device.isCharging ? .red : (device.isCharging ? .green : .secondary))
@@ -52,6 +60,30 @@ struct OverviewPane: View {
                         if let network = device.networkType, !network.isEmpty {
                             StatusPill(text: network, systemImage: "cellularbars", tint: .secondary)
                         }
+                    }
+
+                    if device.lanAddress != nil || device.bluetoothAddress != nil {
+                        HStack(spacing: 12) {
+                            if let lan = device.lanAddress {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "network")
+                                        .foregroundStyle(.secondary)
+                                    Text("LAN: \(lan)")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .font(.caption.monospaced())
+                            }
+                            if let bt = device.bluetoothAddress {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "dot.radiowaves.left.and.right")
+                                        .foregroundStyle(device.isViaBluetooth ? .blue : .secondary)
+                                    Text("BT: \(bt)")
+                                        .foregroundStyle(device.isViaBluetooth ? .primary : .secondary)
+                                }
+                                .font(.caption.monospaced())
+                            }
+                        }
+                        .padding(.top, 2)
                     }
                 }
             }
