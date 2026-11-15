@@ -118,6 +118,7 @@ public final class DeviceConnection: @unchecked Sendable {
     public private(set) var peerDeviceInfo: DeviceInfo?
     public private(set) var peerCertificateFingerprint: String?
     public private(set) var pairState: PairState = .notPaired
+    public private(set) var pairingVerificationCode: String?
     /// Set when the peer claims a paired device ID but presents a different
     /// certificate than the one pinned at pairing time.
     public private(set) var hasCertificateMismatch = false
@@ -531,6 +532,88 @@ public final class DeviceConnection: @unchecked Sendable {
         }
     }
 
+    private static func readASN1Length(data: Data, offset: inout Int) -> Int? {
+        guard offset < data.count else { return nil }
+        let first = data[offset]
+        offset += 1
+        if first & 0x80 == 0 {
+            return Int(first)
+        }
+        let count = Int(first & 0x7f)
+        guard offset + count <= data.count else { return nil }
+        var len = 0
+        for _ in 0..<count {
+            len = (len << 8) | Int(data[offset])
+            offset += 1
+        }
+        return len
+    }
+
+    private static func readASN1Element(data: Data, offset: inout Int) -> (tag: UInt8, range: Range<Int>)? {
+        guard offset < data.count else { return nil }
+        let tag = data[offset]
+        let start = offset
+        offset += 1
+        guard let len = readASN1Length(data: data, offset: &offset) else { return nil }
+        let end = offset + len
+        guard end <= data.count else { return nil }
+        offset = end
+        return (tag, start..<end)
+    }
+
+    private static func extractSPKI(from certDer: Data) -> Data? {
+        var offset = 0
+        guard let root = readASN1Element(data: certDer, offset: &offset), root.tag == 0x30 else { return nil }
+        var tbsOffset = 0
+        tbsOffset += 1
+        _ = readASN1Length(data: certDer, offset: &tbsOffset)
+        guard let tbs = readASN1Element(data: certDer, offset: &tbsOffset), tbs.tag == 0x30 else { return nil }
+        var innerOffset = tbs.range.lowerBound + 1
+        _ = readASN1Length(data: certDer, offset: &innerOffset)
+
+        if innerOffset < certDer.count && certDer[innerOffset] == 0xa0 {
+            _ = readASN1Element(data: certDer, offset: &innerOffset)
+        }
+        _ = readASN1Element(data: certDer, offset: &innerOffset) // serial
+        _ = readASN1Element(data: certDer, offset: &innerOffset) // sig alg
+        _ = readASN1Element(data: certDer, offset: &innerOffset) // issuer
+        _ = readASN1Element(data: certDer, offset: &innerOffset) // validity
+        _ = readASN1Element(data: certDer, offset: &innerOffset) // subject
+        guard let spki = readASN1Element(data: certDer, offset: &innerOffset), spki.tag == 0x30 else { return nil }
+        return certDer.subdata(in: spki.range)
+    }
+
+    private func computeVerificationKey(timestamp: Int64) -> String? {
+        guard let ctx = sslContext else { return nil }
+        var trust: SecTrust?
+        guard SSLCopyPeerTrust(ctx, &trust) == noErr, let trust,
+              let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+              let peerCert = chain.first else { return nil }
+
+        let localCert = DeviceIdentity.shared.secCertificate
+        let localCertDer = SecCertificateCopyData(localCert) as Data
+        let peerCertDer = SecCertificateCopyData(peerCert) as Data
+
+        guard let localSPKI = Self.extractSPKI(from: localCertDer),
+              let peerSPKI = Self.extractSPKI(from: peerCertDer) else { return nil }
+
+        var a = localSPKI
+        var b = peerSPKI
+        if a.lexicographicallyPrecedes(b) {
+            swap(&a, &b)
+        }
+
+        var hasher = SHA256()
+        hasher.update(data: a)
+        hasher.update(data: b)
+        if let tsData = String(timestamp).data(using: .utf8) {
+            hasher.update(data: tsData)
+        }
+        let digest = hasher.finalize()
+        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        return String(hex.prefix(8)).uppercased()
+    }
+
     private func receivePairingRequest(_ packet: NetworkPacket, from info: DeviceInfo) {
         let timestamp = packet.int64(for: "timestamp")
         guard timestamp > 0 else {
@@ -542,6 +625,8 @@ public final class DeviceConnection: @unchecked Sendable {
             TetherLog("[DeviceConnection] Ignoring a pairing request from \(info.deviceName): the clocks differ by \(abs(timestamp - now)) seconds")
             return
         }
+        self.pairingVerificationCode = computeVerificationKey(timestamp: timestamp)
+        TetherLog("[DeviceConnection] Computed SAS pairing verification code for \(info.deviceName): \(self.pairingVerificationCode ?? "nil")")
         pairState = .requestedByPeer
         startPairingTimeout()
         delegate?.deviceConnection(self, didUpdatePairState: .requestedByPeer)
@@ -553,6 +638,7 @@ public final class DeviceConnection: @unchecked Sendable {
             guard let self, self.pairState == .requested || self.pairState == .requestedByPeer else { return }
             TetherLog("[DeviceConnection] Pairing with \(self.peerDeviceInfo?.deviceName ?? "peer") timed out")
             self.pairState = .notPaired
+            self.pairingVerificationCode = nil
             self.delegate?.deviceConnection(self, didUpdatePairState: .notPaired)
         }
         pairingTimeoutWork = work
@@ -580,6 +666,8 @@ public final class DeviceConnection: @unchecked Sendable {
         self.pairState = .requested
         startPairingTimeout()
         let timestamp = Int64(Date().timeIntervalSince1970)
+        self.pairingVerificationCode = computeVerificationKey(timestamp: timestamp)
+        TetherLog("[DeviceConnection] Outgoing pairing request to \(peerDeviceInfo?.deviceName ?? "peer") with SAS code: \(self.pairingVerificationCode ?? "nil")")
         let packet = NetworkPacket(
             type: "kdeconnect.pair",
             body: [
@@ -606,6 +694,7 @@ public final class DeviceConnection: @unchecked Sendable {
     public func rejectPairing() {
         TetherLog("[DeviceConnection] Rejecting pairing request from \(peerDeviceInfo?.deviceName ?? "peer")")
         cancelPairingTimeout()
+        self.pairingVerificationCode = nil
         let packet = NetworkPacket(type: "kdeconnect.pair", body: ["pair": false])
         send(packet: packet)
         self.pairState = .notPaired
@@ -621,6 +710,7 @@ public final class DeviceConnection: @unchecked Sendable {
         let packet = NetworkPacket(type: "kdeconnect.pair", body: ["pair": false])
         send(packet: packet)
         self.pairState = .notPaired
+        self.pairingVerificationCode = nil
         TrustStore.shared.remove(deviceId: info.deviceId, reason: "unpaired on this Mac while connected")
         delegate?.deviceConnection(self, didUpdatePairState: .notPaired)
         connectionQueue.asyncAfter(deadline: .now() + 0.2) { [weak self] in
@@ -640,6 +730,7 @@ public final class DeviceConnection: @unchecked Sendable {
             return
         }
         self.pairState = .paired
+        self.pairingVerificationCode = nil
         self.hasCertificateMismatch = false
         let pairedDevice = PairedDevice(
             deviceId: info.deviceId,

@@ -51,6 +51,7 @@ public final class DeviceViewModel: Identifiable, Hashable {
 
     /// True between asking a nearby device to pair and it answering.
     public var isAwaitingPairing = false
+    public var pairingVerificationCode: String?
     /// Whether the device accepts lock requests. KDE Connect for Android has no
     /// lock feature, so this is only true for desktops running KDE Connect.
     public var canLock = false

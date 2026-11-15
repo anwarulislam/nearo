@@ -16,12 +16,14 @@ public struct PairRequestViewModel: Identifiable, Sendable {
     public let deviceName: String
     public let deviceType: DeviceType
     public let fingerprint: String?
+    public let verificationCode: String?
 
-    public init(id: String, deviceName: String, deviceType: DeviceType = .phone, fingerprint: String? = nil) {
+    public init(id: String, deviceName: String, deviceType: DeviceType = .phone, fingerprint: String? = nil, verificationCode: String? = nil) {
         self.id = id
         self.deviceName = deviceName
         self.deviceType = deviceType
         self.fingerprint = fingerprint
+        self.verificationCode = verificationCode
     }
 }
 
@@ -96,7 +98,8 @@ public final class TetherAppModel {
                         id: $0.info.deviceId,
                         deviceName: $0.info.deviceName,
                         deviceType: $0.info.deviceType,
-                        fingerprint: $0.connection.peerCertificateFingerprint
+                        fingerprint: $0.connection.peerCertificateFingerprint,
+                        verificationCode: $0.connection.pairingVerificationCode
                     )
                 }
             }
@@ -194,7 +197,16 @@ public final class TetherAppModel {
         for info in nearby.values where !knownIds.contains(info.deviceId) {
             let vm = device(id: info.deviceId, name: info.deviceName, type: info.deviceType, status: .available)
             let nearbyId = info.deviceId
-            vm.onPair = { [weak self] in self?.pair(with: nearbyId) }
+            vm.onPair = { [weak self] in
+                vm.isAwaitingPairing = true
+                self?.pair(with: nearbyId)
+                if let conn = TetherService.shared.connectedDevices[nearbyId] {
+                    vm.pairingVerificationCode = conn.pairingVerificationCode
+                }
+            }
+            if let conn = service.connectedDevices[info.deviceId] {
+                vm.pairingVerificationCode = conn.pairingVerificationCode
+            }
             available.append(vm)
         }
 
@@ -326,6 +338,12 @@ public final class TetherAppModel {
                 update(dev, \.isMuted, sink.muted)
             }
             update(dev, \.canSetVolume, hasPlayer || !(sinks ?? []).isEmpty)
+        }
+
+        for dev in availableDevices {
+            if let conn = service.connectedDevices[dev.id] {
+                update(dev, \.pairingVerificationCode, conn.pairingVerificationCode)
+            }
         }
     }
 

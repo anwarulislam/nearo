@@ -623,7 +623,9 @@ public final class TetherService: ObservableObject, UDPDiscoveryDelegate, MDNSDi
         let content = UNMutableNotificationContent()
         content.title = "Pairing Request"
         content.subtitle = info.deviceName
-        if let fp = connection.peerCertificateFingerprint {
+        if let code = connection.pairingVerificationCode {
+            content.body = "Verification Code: \(code)\nConfirm this code matches the code on \(info.deviceName)."
+        } else if let fp = connection.peerCertificateFingerprint {
             content.body = "Verification Key:\n\(fp.prefix(23))..."
         } else {
             content.body = "\(info.deviceName) wants to pair with this Mac."
