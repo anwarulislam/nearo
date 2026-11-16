@@ -46,6 +46,9 @@ public final class DeviceViewModel: Identifiable, Hashable {
     public var smsThreads: [SMSConversation]
     /// The phone's contacts, for names and photos instead of numbers.
     public var contacts = ContactBook()
+    /// The phone's photos gallery.
+    public var photos: [PhonePhoto] = []
+    public var isLoadingPhotos: Bool = false
     public var commands: [RemoteCommand]
     public var notifications: [PhoneNotification]
 
@@ -84,6 +87,7 @@ public final class DeviceViewModel: Identifiable, Hashable {
     public var onSendSMS: (([String], String, Int64?, Int64?) -> Void)?
     public var onRefreshMessages: (() -> Void)?
     public var onRefreshContacts: (() -> Void)?
+    public var onRefreshPhotos: (() -> Void)?
     public var onStartMessageToContact: ((String, String?) -> Void)?
     public var onOpenThread: ((Int64) -> Void)?
     public var onLoadEarlierMessages: ((Int64) -> Void)?
@@ -220,6 +224,7 @@ public final class DeviceViewModel: Identifiable, Hashable {
 
     public func refreshMessages() { onRefreshMessages?() }
     public func refreshContacts() { onRefreshContacts?() }
+    public func refreshPhotos() { onRefreshPhotos?() }
     public func startMessage(to number: String, name: String? = nil) {
         draftRecipient = (number, name)
         onStartMessageToContact?(number, name)
@@ -288,6 +293,12 @@ extension DeviceViewModel {
             ]
         )
         phone.contacts = mockBook
+        phone.photos = [
+            PhonePhoto(id: "p1", name: "PXL_20261115_164312.jpg", relativePath: "DCIM/Camera/PXL_20261115_164312.jpg", fullPath: "/tmp/mock1.jpg", fileSize: 3_420_000, modifiedDate: now.addingTimeInterval(-3600 * 2), folder: "Camera"),
+            PhonePhoto(id: "p2", name: "Screenshot_20261115_142010.png", relativePath: "Pictures/Screenshots/Screenshot_20261115_142010.png", fullPath: "/tmp/mock2.png", fileSize: 1_280_000, modifiedDate: now.addingTimeInterval(-3600 * 5), folder: "Screenshots"),
+            PhonePhoto(id: "p3", name: "IMG_20261114_091244.jpg", relativePath: "DCIM/Camera/IMG_20261114_091244.jpg", fullPath: "/tmp/mock3.jpg", fileSize: 4_850_000, modifiedDate: now.addingTimeInterval(-3600 * 28), folder: "Camera"),
+            PhonePhoto(id: "p4", name: "Wallpapers_Abstract_Blue.jpg", relativePath: "Download/Wallpapers_Abstract_Blue.jpg", fullPath: "/tmp/mock4.jpg", fileSize: 2_150_000, modifiedDate: now.addingTimeInterval(-3600 * 48), folder: "Download")
+        ]
         phone.canSetVolume = true
         phone.lanAddress = "192.168.0.157"
         phone.bluetoothAddress = "b0-d5-fb-ca-52-59"

@@ -21,6 +21,8 @@ struct DeviceDetailView: View {
         Group {
             if section == .contacts && !device.contacts.isEmpty {
                 ContactsPane(device: device, onSelectSection: onSelectSection)
+            } else if section == .photos && !device.photos.isEmpty {
+                PhotosPane(device: device)
             } else {
                 switch device.status {
                 case .connected:
@@ -35,7 +37,7 @@ struct DeviceDetailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(device.name)
         .toolbar {
-            if device.isConnected || (section == .contacts && !device.contacts.isEmpty) {
+            if device.isConnected || (section == .contacts && !device.contacts.isEmpty) || (section == .photos && !device.photos.isEmpty) {
                 ToolbarItem(placement: .principal) {
                     Picker("Section", selection: Binding(get: { section }, set: onSelectSection)) {
                         ForEach(DeviceSection.allCases) { section in
@@ -76,6 +78,7 @@ struct DeviceDetailView: View {
             switch section {
             case .overview: OverviewPane(device: device, onSelectSection: onSelectSection)
             case .messages: MessagesPane(device: device)
+            case .photos: PhotosPane(device: device)
             case .contacts: ContactsPane(device: device, onSelectSection: onSelectSection)
             case .notifications: NotificationsPane(device: device)
             case .files: FilesPane(device: device)
@@ -241,6 +244,15 @@ struct OfflineDeviceView: View {
                     onSelectSection?(.contacts)
                 } label: {
                     Label("View Synced Contacts (\(device.contacts.count))", systemImage: "person.crop.circle")
+                }
+                .glassButton()
+            }
+
+            if !device.photos.isEmpty {
+                Button {
+                    onSelectSection?(.photos)
+                } label: {
+                    Label("View Cached Photos (\(device.photos.count))", systemImage: "photo.on.rectangle")
                 }
                 .glassButton()
             }

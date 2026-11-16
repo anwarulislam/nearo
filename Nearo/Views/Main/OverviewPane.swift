@@ -182,6 +182,38 @@ struct OverviewPane: View {
                 }
             }
 
+            VStack(alignment: .leading, spacing: 10) {
+                PanelHeader("Photos") {
+                    Button("Show All") { onSelectSection(.photos) }
+                        .buttonStyle(.link)
+                }
+                HStack(spacing: 14) {
+                    Image(systemName: "photo.stack.fill")
+                        .font(.system(size: 32))
+                        .foregroundStyle(.tint)
+                    VStack(alignment: .leading, spacing: 2) {
+                        if device.photos.isEmpty {
+                            Text("Photos Gallery")
+                                .fontWeight(.semibold)
+                            Text("Browse and preview photos from \(device.name)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("\(device.photos.count) Photos")
+                                .fontWeight(.semibold)
+                            Text("Camera, Pictures & Downloads from \(device.name)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    Button("Browse Photos") { onSelectSection(.photos) }
+                        .glassButton()
+                }
+                .glassRow()
+                .glassPanel()
+            }
+
             RemoteInputRow()
         }
     }

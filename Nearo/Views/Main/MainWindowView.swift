@@ -9,7 +9,7 @@
 import SwiftUI
 
 enum DeviceSection: String, CaseIterable, Identifiable {
-    case overview, messages, contacts, notifications, files, commands
+    case overview, messages, photos, contacts, notifications, files, commands
 
     var id: Self { self }
 
@@ -17,6 +17,7 @@ enum DeviceSection: String, CaseIterable, Identifiable {
         switch self {
         case .overview: "Overview"
         case .messages: "Messages"
+        case .photos: "Photos"
         case .contacts: "Contacts"
         case .notifications: "Notifications"
         case .files: "Files"
@@ -28,6 +29,7 @@ enum DeviceSection: String, CaseIterable, Identifiable {
         switch self {
         case .overview: "iphone.gen3"
         case .messages: "message"
+        case .photos: "photo.on.rectangle"
         case .contacts: "person.crop.circle"
         case .notifications: "bell"
         case .files: "folder"
@@ -122,7 +124,7 @@ public struct MainWindowView: View {
             DeviceDetailView(
                 device: device,
                 appModel: appModel,
-                section: (device.isConnected || section == .contacts) ? section : .overview,
+                section: (device.isConnected || section == .contacts || (section == .photos && !device.photos.isEmpty)) ? section : .overview,
                 onSelectSection: { section = $0 },
                 onConnectByIP: { appModel.isShowingConnectByIP = true }
             )
@@ -237,7 +239,7 @@ private struct SidebarRowView: View {
         case .notifications: row.device.notifications.count
         case .messages: row.device.smsThreads.reduce(0) { $0 + $1.unreadCount }
         case .files: row.device.activeTransferCount
-        case .overview, .contacts, .commands: 0
+        case .overview, .photos, .contacts, .commands: 0
         }
     }
 }
