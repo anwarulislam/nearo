@@ -8,47 +8,67 @@
 
 import Foundation
 
-nonisolated struct Contact: Sendable, Equatable {
-    let name: String
-    let numbers: [String]
+nonisolated public struct Contact: Sendable, Equatable, Identifiable {
+    public var id: String
+    public let name: String
+    public let numbers: [String]
+    public let emails: [String]
     /// JPEG or PNG, when the contact has a photo.
-    let photo: Data?
+    public let photo: Data?
+
+    public init(id: String = UUID().uuidString, name: String, numbers: [String], emails: [String] = [], photo: Data? = nil) {
+        self.id = id
+        self.name = name
+        self.numbers = numbers
+        self.emails = emails
+        self.photo = photo
+    }
 }
 
-nonisolated struct ContactBook: Sendable, Equatable {
-    private(set) var contacts: [String: Contact] = [:]
+nonisolated public struct ContactBook: Sendable, Equatable {
+    public private(set) var contacts: [String: Contact] = [:]
     /// Number keys (see `key(for:)`) to contact IDs.
     private var byNumber: [String: String] = [:]
 
-    init(_ contacts: [String: Contact] = [:]) {
+    public init(_ contacts: [String: Contact] = [:]) {
         for (id, contact) in contacts { set(contact, for: id) }
     }
 
-    var isEmpty: Bool { contacts.isEmpty }
+    public var isEmpty: Bool { contacts.isEmpty }
+    public var count: Int { contacts.count }
 
-    mutating func set(_ contact: Contact?, for id: String) {
+    public var allContacts: [Contact] {
+        contacts.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    public mutating func set(_ contact: Contact?, for id: String) {
         if let old = contacts[id] {
             for number in old.numbers {
                 if let key = Self.key(for: number), byNumber[key] == id { byNumber[key] = nil }
             }
         }
-        contacts[id] = contact
-        for number in contact?.numbers ?? [] {
+        var updated = contact
+        if var c = updated {
+            c.id = id
+            updated = c
+        }
+        contacts[id] = updated
+        for number in updated?.numbers ?? [] {
             if let key = Self.key(for: number) { byNumber[key] = id }
         }
     }
 
     /// People and numbers matching `query` by name or number, for picking a
     /// recipient. One entry per number.
-    func search(_ query: String, limit: Int = 8) -> [(name: String, number: String)] {
+    public func search(_ query: String, limit: Int = 8) -> [(name: String, number: String)] {
         let query = query.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return [] }
         let digits = query.filter(\.isWholeNumber)
         var results: [(name: String, number: String)] = []
-        for contact in contacts.values.sorted(by: { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }) {
+        for contact in allContacts {
             let nameMatches = contact.name.localizedCaseInsensitiveContains(query)
             for number in contact.numbers
-            where nameMatches || (digits.count >= 3 && number.filter(\.isWholeNumber).contains(digits)) {
+            where nameMatches || (digits.count >= 3 && number.filter(\.isWholeNumber).contains(digits)) || number.localizedCaseInsensitiveContains(query) {
                 results.append((contact.name, number))
                 if results.count == limit { return results }
             }
@@ -56,8 +76,28 @@ nonisolated struct ContactBook: Sendable, Equatable {
         return results
     }
 
+    /// Search contacts by name, number, or email. Returns all matching contacts.
+    public func searchContacts(_ query: String) -> [Contact] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return allContacts }
+        let digits = trimmed.filter(\.isWholeNumber)
+        return allContacts.filter { contact in
+            if contact.name.localizedCaseInsensitiveContains(trimmed) { return true }
+            if digits.count >= 3 && contact.numbers.contains(where: { $0.filter(\.isWholeNumber).contains(digits) }) {
+                return true
+            }
+            if contact.numbers.contains(where: { $0.localizedCaseInsensitiveContains(trimmed) }) {
+                return true
+            }
+            if contact.emails.contains(where: { $0.localizedCaseInsensitiveContains(trimmed) }) {
+                return true
+            }
+            return false
+        }
+    }
+
     /// The contact with this phone number, however it's written.
-    func contact(for number: String) -> Contact? {
+    public func contact(for number: String) -> Contact? {
         guard let key = Self.key(for: number), let id = byNumber[key] else { return nil }
         return contacts[id]
     }
@@ -65,7 +105,7 @@ nonisolated struct ContactBook: Sendable, Equatable {
     /// Numbers match on their last ten digits, so "+91 98765 43210",
     /// "098765 43210" and "9876543210" are the same person. Short codes (banks,
     /// carriers) match exactly. Sender names such as "AX-HDFCBK" have no key.
-    static func key(for number: String) -> String? {
+    public static func key(for number: String) -> String? {
         let digits = number.filter(\.isWholeNumber)
         guard !digits.isEmpty, digits.count * 2 >= number.filter({ !$0.isWhitespace }).count else { return nil }
         return digits.count > 10 ? String(digits.suffix(10)) : digits
@@ -90,7 +130,9 @@ nonisolated enum VCard {
 
         var formattedName: String?
         var structuredName: String?
+        var organization: String?
         var numbers: [String] = []
+        var emails: [String] = []
         var photo: Data?
 
         for line in lines {
@@ -98,11 +140,12 @@ nonisolated enum VCard {
             let head = line[..<colon]
             let value = String(line[line.index(after: colon)...])
             let parts = head.split(separator: ";")
-            guard let property = parts.first?.uppercased() else { continue }
+            guard let rawProperty = parts.first?.split(separator: ".").last?.uppercased() else { continue }
             let parameters = parts.dropFirst().map { $0.uppercased() }
-            let decoded = parameters.contains("ENCODING=QUOTED-PRINTABLE") ? quotedPrintable(value) : unescape(value)
+            let isQuotedPrintable = parameters.contains { $0 == "QUOTED-PRINTABLE" || $0.hasSuffix("=QUOTED-PRINTABLE") }
+            let decoded = isQuotedPrintable ? quotedPrintable(value) : unescape(value)
 
-            switch property {
+            switch rawProperty {
             case "FN":
                 formattedName = decoded
             case "N":
@@ -111,9 +154,17 @@ nonisolated enum VCard {
                 let given = fields.count > 1 ? fields[1] : ""
                 let family = fields.first ?? ""
                 structuredName = [given, family].filter { !$0.isEmpty }.joined(separator: " ")
+            case "ORG":
+                let org = decoded.split(separator: ";").first.map(String.init) ?? decoded
+                organization = org.trimmingCharacters(in: .whitespaces)
             case "TEL":
                 let number = decoded.hasPrefix("tel:") ? String(decoded.dropFirst(4)) : decoded
-                if !number.isEmpty { numbers.append(number) }
+                let trimmed = number.trimmingCharacters(in: .whitespaces)
+                if !trimmed.isEmpty && !numbers.contains(trimmed) { numbers.append(trimmed) }
+            case "EMAIL":
+                let email = decoded.hasPrefix("mailto:") ? String(decoded.dropFirst(7)) : decoded
+                let trimmed = email.trimmingCharacters(in: .whitespaces)
+                if !trimmed.isEmpty && !emails.contains(trimmed) { emails.append(trimmed) }
             case "PHOTO":
                 photo = photoData(value)
             default:
@@ -121,10 +172,10 @@ nonisolated enum VCard {
             }
         }
 
-        guard let name = [formattedName, structuredName].compactMap({ $0?.trimmingCharacters(in: .whitespaces) }).first(where: { !$0.isEmpty }) else {
+        guard let name = [formattedName, structuredName, organization].compactMap({ $0?.trimmingCharacters(in: .whitespaces) }).first(where: { !$0.isEmpty }) else {
             return nil
         }
-        return Contact(name: name, numbers: numbers, photo: photo)
+        return Contact(name: name, numbers: numbers, emails: emails, photo: photo)
     }
 
     /// Base64 (vCard 2.1 and 3.0) or a data: URI (4.0).

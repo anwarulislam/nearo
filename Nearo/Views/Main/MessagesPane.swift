@@ -12,6 +12,7 @@ struct MessagesPane: View {
     @State private var selectedThreadId: Int64?
     @State private var searchText = ""
     @State private var isComposing = false
+    @State private var composingRecipient: (number: String, name: String?)?
     /// The conversation to go back to when a new message is cancelled.
     @State private var threadBeforeComposing: Int64?
     /// Stands for the new message in the list's selection.
@@ -26,6 +27,12 @@ struct MessagesPane: View {
             device.title(for: $0).localizedCaseInsensitiveContains(query) || $0.title.localizedCaseInsensitiveContains(query)
                 || $0.snippet.localizedCaseInsensitiveContains(query)
         }
+    }
+
+    private var matchingContacts: [Contact] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return [] }
+        return device.contacts.searchContacts(query)
     }
 
     private var selectedThread: SMSConversation? {
@@ -50,7 +57,7 @@ struct MessagesPane: View {
                 Divider()
                 Group {
                     if isComposing && selectedThreadId == Self.draftTag {
-                        NewConversationView(device: device, onSent: { number in
+                        NewConversationView(device: device, initialRecipient: composingRecipient, onSent: { number in
                             pendingRecipient = number
                             selectPendingThread()
                         }, onCancel: cancelComposing)
@@ -64,8 +71,19 @@ struct MessagesPane: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .onAppear {
-                if selectedThreadId == nil { selectedThreadId = device.smsThreads.first?.id }
-                if startsComposing { startComposing() }
+                if let draft = device.draftRecipient {
+                    device.draftRecipient = nil
+                    startComposing(to: draft)
+                } else {
+                    if selectedThreadId == nil { selectedThreadId = device.smsThreads.first?.id }
+                    if startsComposing { startComposing() }
+                }
+            }
+            .onChange(of: device.draftRecipient?.number) {
+                if let draft = device.draftRecipient {
+                    device.draftRecipient = nil
+                    startComposing(to: draft)
+                }
             }
             .onChange(of: selectedThreadId) {
                 guard let selectedThreadId, selectedThreadId != Self.draftTag else { return }
@@ -78,14 +96,20 @@ struct MessagesPane: View {
     }
 
     private func startComposing() {
+        startComposing(to: nil)
+    }
+
+    private func startComposing(to recipient: (number: String, name: String?)?) {
         if selectedThreadId != Self.draftTag { threadBeforeComposing = selectedThreadId }
         pendingRecipient = nil
+        composingRecipient = recipient
         isComposing = true
         selectedThreadId = Self.draftTag
     }
 
     private func cancelComposing() {
         isComposing = false
+        composingRecipient = nil
         selectedThreadId = threadBeforeComposing ?? device.smsThreads.first?.id
     }
 
@@ -142,9 +166,53 @@ struct MessagesPane: View {
                     .padding(.vertical, 4)
                     .tag(Self.draftTag)
                 }
-                ForEach(filteredThreads) { thread in
-                    ThreadRow(thread: thread, device: device)
-                        .tag(thread.id)
+                if searchText.isEmpty {
+                    ForEach(filteredThreads) { thread in
+                        ThreadRow(thread: thread, device: device)
+                            .tag(thread.id)
+                    }
+                } else {
+                    if !filteredThreads.isEmpty {
+                        Section("Conversations") {
+                            ForEach(filteredThreads) { thread in
+                                ThreadRow(thread: thread, device: device)
+                                    .tag(thread.id)
+                            }
+                        }
+                    }
+                    if !matchingContacts.isEmpty {
+                        Section("Contacts") {
+                            ForEach(matchingContacts.prefix(8)) { contact in
+                                Button {
+                                    if let number = contact.numbers.first {
+                                        startComposing(to: (number: number, name: contact.name))
+                                    }
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        InitialsAvatar(name: contact.name, size: 30, photo: contact.photo)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(contact.name)
+                                                .font(.body)
+                                                .lineLimit(1)
+                                            if let number = contact.numbers.first {
+                                                Text(number)
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                                    .monospacedDigit()
+                                            }
+                                        }
+                                        Spacer()
+                                        Image(systemName: "square.and.pencil")
+                                            .font(.caption)
+                                            .foregroundStyle(.tint)
+                                    }
+                                    .padding(.vertical, 2)
+                                    .contentShape(.rect)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
                 }
             }
             .listStyle(.inset)
@@ -396,6 +464,15 @@ private struct NewConversationView: View {
     @FocusState private var isToFocused: Bool
     @FocusState private var isMessageFocused: Bool
 
+    init(device: DeviceViewModel, initialRecipient: (number: String, name: String?)? = nil, onSent: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
+        self.device = device
+        self.onSent = onSent
+        self.onCancel = onCancel
+        if let initialRecipient {
+            _recipient = State(initialValue: Recipient(name: initialRecipient.name, number: initialRecipient.number))
+        }
+    }
+
     private var suggestions: [(name: String, number: String)] {
         recipient == nil ? device.contacts.search(query) : []
     }
@@ -445,7 +522,13 @@ private struct NewConversationView: View {
                 onSent(recipient.number)
             }
         }
-        .onAppear { isToFocused = true }
+        .onAppear {
+            if recipient != nil {
+                isMessageFocused = true
+            } else {
+                isToFocused = true
+            }
+        }
         .onChange(of: existingThread?.threadId) { if let id = existingThread?.threadId { device.openThread(id) } }
         .onChange(of: query) { highlighted = 0 }
     }
