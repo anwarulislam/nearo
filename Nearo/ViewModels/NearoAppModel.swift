@@ -168,6 +168,12 @@ public final class NearoAppModel {
                 status: .connected
             )
             wireConnectedActions(to: vm, connection: conn)
+            if vm.photos.isEmpty, let cached = PhotosScanner.shared.loadCachedPhotos(for: deviceId) {
+                vm.photos = cached
+            }
+            if vm.photos.isEmpty {
+                refreshPhotos(for: vm)
+            }
             connected.append(vm)
         }
 
@@ -182,6 +188,9 @@ public final class NearoAppModel {
             let vm = device(id: pairedId, name: paired.deviceName, type: paired.deviceType, status: .offline)
             vm.lastSeen = paired.lastSeenDate
             vm.onUnpair = { [weak self] in self?.unpair(deviceId: pairedId) }
+            if vm.photos.isEmpty, let cached = PhotosScanner.shared.loadCachedPhotos(for: pairedId) {
+                vm.photos = cached
+            }
             offline.append(vm)
         }
 
@@ -286,6 +295,10 @@ public final class NearoAppModel {
         vm.onRefreshContacts = {
             guard let conn = service.connectedDevices[deviceId] else { return }
             service.contactsPlugin.requestSync(for: conn)
+        }
+        vm.onRefreshPhotos = { [weak self, weak vm] in
+            guard let self, let vm else { return }
+            self.refreshPhotos(for: vm)
         }
         vm.onOpenThread = { threadId in
             guard let conn = service.connectedDevices[deviceId] else { return }
@@ -398,6 +411,32 @@ public final class NearoAppModel {
 
     public func unpair(deviceId: String) {
         NearoService.shared.unpair(deviceId: deviceId)
+    }
+
+    public func refreshPhotos(for device: DeviceViewModel) {
+        if device.photos.isEmpty, let cached = PhotosScanner.shared.loadCachedPhotos(for: device.id) {
+            device.photos = cached
+        }
+
+        guard let mountURL = PhotosScanner.shared.mountURL(for: device.id, deviceName: device.name) else {
+            return
+        }
+
+        device.isLoadingPhotos = true
+        Task.detached(priority: .userInitiated) {
+            let scanned = await PhotosScanner.shared.scan(mountURL: mountURL) { batch in
+                Task { @MainActor in
+                    if device.photos.isEmpty {
+                        device.photos = batch
+                    }
+                }
+            }
+            PhotosScanner.shared.saveCachedPhotos(scanned, for: device.id)
+            await MainActor.run {
+                device.photos = scanned
+                device.isLoadingPhotos = false
+            }
+        }
     }
 
     public func refreshDiscovery(thorough: Bool = true) {

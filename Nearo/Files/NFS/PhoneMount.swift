@@ -35,7 +35,7 @@ final class PhoneMount {
     private var hostName: LocalHostName?
 
     /// Where phones are mounted. Kept out of the way; Finder lists the drives by name.
-    static var mountsDirectory: URL {
+    nonisolated static var mountsDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Nearo/Mounts", isDirectory: true)
     }
