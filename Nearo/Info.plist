@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleName</key>
+	<string>$(NEARO_APP_NAME)</string>
+	<key>CFBundleDisplayName</key>
+	<string>$(NEARO_APP_NAME)</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_kdeconnect._udp</string>

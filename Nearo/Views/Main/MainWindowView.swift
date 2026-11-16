@@ -116,6 +116,8 @@ public struct MainWindowView: View {
                 selection = appModel.selectedDeviceId.map(SidebarItem.device)
             }
         }
+        .onAppear { AppPresence.windowDidAppear() }
+        .onDisappear { AppPresence.windowDidDisappear() }
     }
 
     @ViewBuilder
