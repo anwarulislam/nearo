@@ -69,35 +69,64 @@ nonisolated enum ReleaseFeed {
     static let manifestURL = URL(string: "https://raw.githubusercontent.com/\(repository)/main/updates/latest.json")!
 
     /// The latest release, or nil when it has no zip for this Mac (such a
-    /// release can only be installed by hand).
+    /// release can only be installed by hand), or when no releases exist.
     static func latest() async throws -> AvailableRelease? {
-        if ProcessInfo.processInfo.environment["TETHER_UPDATE_FEED"] == nil {
+        if ProcessInfo.processInfo.environment["NEARO_UPDATE_FEED"] == nil &&
+           ProcessInfo.processInfo.environment["TETHER_UPDATE_FEED"] == nil {
             do {
-                let manifest = try JSONDecoder().decode(UpdateManifest.self, from: try await fetch(manifestURL))
+                let manifestData = try await fetch(manifestURL)
+                let manifest = try JSONDecoder().decode(UpdateManifest.self, from: manifestData)
                 return available(from: manifest)
             } catch {
-                TetherLog("[Updater] Manifest unavailable (\(error.localizedDescription)); asking GitHub's API")
+                NearoLog("[Updater] Manifest unavailable (\(error.localizedDescription)); asking GitHub's API")
             }
         }
-        guard let release = try? JSONDecoder().decode(GitHubRelease.self, from: try await fetch(latestURL, api: true)) else {
+
+        let apiData: Data
+        do {
+            apiData = try await fetch(latestURL, api: true)
+        } catch FeedError.badResponse(404) {
+            NearoLog("[Updater] No GitHub releases found (HTTP 404).")
+            return nil
+        } catch {
+            throw error
+        }
+
+        guard let release = try? JSONDecoder().decode(GitHubRelease.self, from: apiData) else {
             throw FeedError.unreadable
         }
         return available(from: release)
     }
 
     private static func fetch(_ url: URL, api: Bool = false) async throws -> Data {
-        // Generous timeout: a phone hotspot can be slow.
-        var request = URLRequest(url: url, timeoutInterval: 45)
+        var request = URLRequest(url: url, timeoutInterval: 10)
         if api { request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept") }
-        // GitHub refuses requests without a User-Agent.
-        request.setValue("Tether/\(AppVersion.current?.description ?? "0")", forHTTPHeaderField: "User-Agent")
+        request.setValue("Nearo/\(AppVersion.current?.description ?? "1.0")", forHTTPHeaderField: "User-Agent")
 
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.urlCache = nil
-        let (data, response) = try await URLSession(configuration: configuration).data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200 else { throw FeedError.badResponse(status) }
-        return data
+        // 1. Try standard request with 5s timeout
+        do {
+            let config = URLSessionConfiguration.ephemeral
+            config.urlCache = nil
+            config.timeoutIntervalForRequest = 5
+            config.timeoutIntervalForResource = 5
+            let (data, response) = try await URLSession(configuration: config).data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200 else { throw FeedError.badResponse(status) }
+            return data
+        } catch let err as FeedError {
+            throw err
+        } catch {
+            // 2. Fallback: bypass system PAC proxy if unreachable or failed
+            let directConfig = URLSessionConfiguration.ephemeral
+            directConfig.urlCache = nil
+            directConfig.connectionProxyDictionary = [:]
+            directConfig.timeoutIntervalForRequest = 10
+            directConfig.timeoutIntervalForResource = 10
+            let (data, response) = try await URLSession(configuration: directConfig).data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard status == 200 else { throw FeedError.badResponse(status) }
+            return data
+        }
     }
 
     static func available(from manifest: UpdateManifest) -> AvailableRelease? {
@@ -120,8 +149,9 @@ nonisolated enum ReleaseFeed {
         guard !release.draft, !release.prerelease,
               let version = AppVersion(release.tag_name) else { return nil }
 
-        let archiveName = "Tether-\(version.description)-\(architectureLabel).zip"
-        guard let asset = release.assets.first(where: { $0.name == archiveName }) else { return nil }
+        let nearoArchive = "Nearo-\(version.description)-\(architectureLabel).zip"
+        let tetherArchive = "Tether-\(version.description)-\(architectureLabel).zip"
+        guard let asset = release.assets.first(where: { $0.name == nearoArchive || $0.name == tetherArchive }) else { return nil }
 
         var sha256: String?
         if let digest = asset.digest, digest.hasPrefix("sha256:") {
@@ -145,6 +175,8 @@ nonisolated enum ReleaseFeed {
     static func changelog(from body: String) -> String {
         var text = body
         if let marker = text.range(of: installMarker) {
+            text = String(text[..<marker.lowerBound])
+        } else if let marker = text.range(of: "<!-- tether:install -->") {
             text = String(text[..<marker.lowerBound])
         } else if let rule = text.range(of: "\n---\n") {
             text = String(text[..<rule.lowerBound])

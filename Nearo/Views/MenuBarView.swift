@@ -124,29 +124,12 @@ public struct MenuBarView: View {
                         if let network = device.networkType, !network.isEmpty {
                             Label(network, systemImage: "cellularbars")
                         }
-                        if device.isViaBluetooth {
-                            Label("Bluetooth", systemImage: "dot.radiowaves.left.and.right")
-                                .foregroundStyle(.blue)
-                        } else if device.isViaTailscale {
+                        if device.isViaTailscale {
                             Label("Tailscale", systemImage: "point.3.connected.trianglepath.dotted")
                         }
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
-
-                    if device.lanAddress != nil || device.bluetoothAddress != nil {
-                        HStack(spacing: 8) {
-                            if let lan = device.lanAddress {
-                                Label(lan, systemImage: "network")
-                            }
-                            if let bt = device.bluetoothAddress {
-                                Label(bt, systemImage: "dot.radiowaves.left.and.right")
-                                    .foregroundStyle(device.isViaBluetooth ? .blue : .secondary)
-                            }
-                        }
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(.secondary)
-                    }
                 }
                 Spacer(minLength: 0)
                 if appModel.connectedDevices.count > 1 { deviceSwitcher }
