@@ -104,4 +104,7 @@ if [[ "${1:-}" == "--publish" ]]; then
     "${assets[@]/#/$DIST/}" \
     "$DIST/SHA256SUMS-$VERSION.txt" \
     --target main --title "Nearo $VERSION" --notes-file "$body"
+
+  echo "\n==> Updating updates/latest.json"
+  "$(dirname "$0")/update-manifest.sh" "v$VERSION" "$notes" "$DIST" --commit
 fi
