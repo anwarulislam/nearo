@@ -33,6 +33,8 @@ public struct SettingsView: View {
         }
         .frame(width: 560, height: 460)
         .onAppear { viewModel.refresh() }
+        .onAppear { AppPresence.windowDidAppear() }
+        .onDisappear { AppPresence.windowDidDisappear() }
     }
 }
 
