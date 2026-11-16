@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/anwarulislam/Nearo/releases/latest"><img src="https://img.shields.io/github/v/release/anwarulislam/Nearo?style=flat-square&color=2e6bf0&label=download" alt="Latest release" /></a>
+  <a href="https://github.com/anwarulislam/NearoDev/releases/latest"><img src="https://img.shields.io/github/v/release/anwarulislam/NearoDev?style=flat-square&color=2e6bf0&label=download" alt="Latest release" /></a>
   <img src="https://img.shields.io/badge/macOS-15%2B-black?style=flat-square" alt="macOS 15 or later" />
   <img src="https://img.shields.io/badge/Apple%20Silicon%20%26%20Intel-supported-black?style=flat-square" alt="Apple Silicon and Intel" />
   <img src="https://img.shields.io/badge/license-GPL--2.0-3b8f4a?style=flat-square" alt="GPL-2.0" />
