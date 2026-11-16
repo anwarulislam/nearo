@@ -70,7 +70,7 @@ struct NearoApp: App {
     }
 
     var body: some Scene {
-        MenuBarExtra("Nearo", image: appModel.statusMenuBarImageName) {
+        MenuBarExtra("Nearo", systemImage: appModel.statusMenuBarSystemImageName) {
             MenuBarView(appModel: appModel)
                 .nearoMotionPreference()
         }

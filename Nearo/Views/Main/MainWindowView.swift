@@ -28,12 +28,12 @@ enum DeviceSection: String, CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .overview: "iphone.gen3"
-        case .messages: "message"
-        case .photos: "photo.on.rectangle"
-        case .contacts: "person.crop.circle"
-        case .notifications: "bell"
-        case .files: "folder"
-        case .commands: "terminal"
+        case .messages: "bubble.left.and.bubble.right.fill"
+        case .photos: "photo.stack.fill"
+        case .contacts: "person.2.fill"
+        case .notifications: "bell.fill"
+        case .files: "folder.fill"
+        case .commands: "terminal.fill"
         }
     }
 }
@@ -204,8 +204,8 @@ struct DeviceSidebar: View {
     @ViewBuilder
     private func contextMenu(for device: DeviceViewModel) -> some View {
         if device.isConnected {
-            Button("Find Phone", systemImage: "speaker.wave.3") { device.findMyPhone() }
-            Button("Send Files…", systemImage: "square.and.arrow.up") {
+            Button("Ring Phone", systemImage: "iphone.radiowaves.left.and.right") { device.findMyPhone() }
+            Button("Send Files…", systemImage: "paperplane") {
                 device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name))
             }
             Divider()
@@ -313,7 +313,7 @@ public struct NearoCommands: Commands {
 
             Divider()
 
-            Button("Find Phone") { device?.findMyPhone() }
+            Button("Ring Phone") { device?.findMyPhone() }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
                 .disabled(device == nil)
 

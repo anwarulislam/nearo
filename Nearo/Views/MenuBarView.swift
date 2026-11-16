@@ -73,7 +73,7 @@ public struct MenuBarView: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(.tint, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
                     .overlay {
-                        Label("Send to \(device.name)", systemImage: "square.and.arrow.up")
+                        Label("Send to \(device.name)", systemImage: "paperplane")
                             .font(.headline)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
@@ -138,15 +138,15 @@ public struct MenuBarView: View {
             .padding(.top, 4)
 
             HStack(spacing: 0) {
-                GlassCircleButton(title: "Find", systemImage: "speaker.wave.3.fill", size: 40) { device.findMyPhone() }
+                GlassCircleButton(title: "Ring", systemImage: "iphone.radiowaves.left.and.right", size: 40) { device.findMyPhone() }
                     .frame(maxWidth: .infinity)
                 if device.canLock {
                     GlassCircleButton(title: "Lock", systemImage: "lock.fill", size: 40) { device.lockDevice() }
                         .frame(maxWidth: .infinity)
                 }
-                GlassCircleButton(title: "Clipboard", systemImage: "doc.on.clipboard", size: 40) { device.sendClipboard() }
+                GlassCircleButton(title: "Clipboard", systemImage: "doc.on.clipboard.fill", size: 40) { device.sendClipboard() }
                     .frame(maxWidth: .infinity)
-                GlassCircleButton(title: "Send Files", systemImage: "arrow.up.doc", size: 40) {
+                GlassCircleButton(title: "Send Files", systemImage: "paperplane.fill", size: 40) {
                     NSApp.activate()
                     device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name))
                 }
