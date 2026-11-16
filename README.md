@@ -128,8 +128,9 @@ xcodebuild test -project Nearo.xcodeproj -scheme Nearo -destination "platform=ma
 # Or build the release DMGs for both Apple Silicon and Intel
 ./scripts/release.sh
 
-# Run the app in dev mode (incremental Debug build; extra args like
-# -NearoDemoData pass through)
+# Run the app in dev mode, attached to the terminal (close it or Ctrl+C
+# and the app quits). --watch rebuilds and restarts on source changes;
+# extra args like -NearoDemoData pass through
 scripts/dev.sh
 ```
 
