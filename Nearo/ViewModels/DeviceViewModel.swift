@@ -45,9 +45,12 @@ public final class DeviceViewModel: Identifiable, Hashable {
     public var transfers: [TransferItem]
     public var smsThreads: [SMSConversation]
     /// The phone's contacts, for names and photos instead of numbers.
-    var contacts = ContactBook()
+    public var contacts = ContactBook()
     public var commands: [RemoteCommand]
     public var notifications: [PhoneNotification]
+
+    /// A contact or number to start a new message with in MessagesPane.
+    public var draftRecipient: (number: String, name: String?)?
 
     /// True between asking a nearby device to pair and it answering.
     public var isAwaitingPairing = false
@@ -80,6 +83,8 @@ public final class DeviceViewModel: Identifiable, Hashable {
     public var onDeleteCommand: ((String) -> Void)?
     public var onSendSMS: (([String], String, Int64?, Int64?) -> Void)?
     public var onRefreshMessages: (() -> Void)?
+    public var onRefreshContacts: (() -> Void)?
+    public var onStartMessageToContact: ((String, String?) -> Void)?
     public var onOpenThread: ((Int64) -> Void)?
     public var onLoadEarlierMessages: ((Int64) -> Void)?
     public var onSetVolume: ((Float) -> Void)?
@@ -214,6 +219,11 @@ public final class DeviceViewModel: Identifiable, Hashable {
     }
 
     public func refreshMessages() { onRefreshMessages?() }
+    public func refreshContacts() { onRefreshContacts?() }
+    public func startMessage(to number: String, name: String? = nil) {
+        draftRecipient = (number, name)
+        onStartMessageToContact?(number, name)
+    }
     public func openThread(_ threadId: Int64) { onOpenThread?(threadId) }
     public func loadEarlierMessages(_ threadId: Int64) { onLoadEarlierMessages?(threadId) }
     public func setVolume(_ val: Float) { onSetVolume?(val) }
@@ -243,6 +253,13 @@ extension DeviceViewModel {
             SMSMessage(body: "Sending you the photos from Saturday", addresses: ["Sam Chen"], date: now.addingTimeInterval(-3600 * 30), type: 1, threadId: 103, read: true)
         ])
 
+        var mockBook = ContactBook()
+        mockBook.set(Contact(id: "c1", name: "Alex Rivera", numbers: ["+1 555 0101", "+1 555 0199"], emails: ["alex@example.com"]), for: "c1")
+        mockBook.set(Contact(id: "c2", name: "Mom", numbers: ["+1 555 0102"]), for: "c2")
+        mockBook.set(Contact(id: "c3", name: "Sam Chen", numbers: ["+1 555 0103"], emails: ["sam.chen@example.com"]), for: "c3")
+        mockBook.set(Contact(id: "c4", name: "David Kim", numbers: ["+1 555 0104"]), for: "c4")
+        mockBook.set(Contact(id: "c5", name: "Elena Rostova", numbers: ["+1 555 0105"], emails: ["elena@rostova.org"]), for: "c5")
+
         let phone = DeviceViewModel(
             id: "mock_phone",
             name: "Pixel 9 Pro",
@@ -270,6 +287,7 @@ extension DeviceViewModel {
                 PhoneNotification(id: "n2", deviceId: "mock_phone", appName: "Gmail", title: "Your order has shipped", text: "Arriving Thursday. Track your package for live updates.", date: now.addingTimeInterval(-1800), replyId: nil, isDismissable: true)
             ]
         )
+        phone.contacts = mockBook
         phone.canSetVolume = true
         phone.lanAddress = "192.168.0.157"
         phone.bluetoothAddress = "b0-d5-fb-ca-52-59"

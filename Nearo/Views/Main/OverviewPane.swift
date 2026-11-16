@@ -156,6 +156,32 @@ struct OverviewPane: View {
                 .glassPanel()
             }
 
+            if !device.contacts.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    PanelHeader("Contacts") {
+                        Button("Show All") { onSelectSection(.contacts) }
+                            .buttonStyle(.link)
+                    }
+                    HStack(spacing: 14) {
+                        Image(systemName: "person.crop.circle.fill")
+                            .font(.system(size: 32))
+                            .foregroundStyle(.tint)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(device.contacts.count) Contacts")
+                                .fontWeight(.semibold)
+                            Text("Synced from \(device.name)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Browse Contacts") { onSelectSection(.contacts) }
+                            .glassButton()
+                    }
+                    .glassRow()
+                    .glassPanel()
+                }
+            }
+
             RemoteInputRow()
         }
     }

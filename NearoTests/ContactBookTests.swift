@@ -66,6 +66,67 @@ struct ContactBookTests {
         #expect(book.contact(for: "9876543210") == nil)
         #expect(book.isEmpty)
     }
+
+    @Test func parsesEmailAddresses() throws {
+        let card = """
+            BEGIN:VCARD
+            VERSION:2.1
+            FN:Piyal Saha
+            TEL;CELL:+8801521219027
+            EMAIL;PREF:piyal@example.com
+            END:VCARD
+            """
+        let contact = try #require(VCard.parse(card))
+        #expect(contact.name == "Piyal Saha")
+        #expect(contact.numbers == ["+8801521219027"])
+        #expect(contact.emails == ["piyal@example.com"])
+    }
+
+    @Test func searchesContactsByNameNumberAndEmail() {
+        var book = ContactBook()
+        book.set(Contact(name: "Alex Rivera", numbers: ["+1 555 0101"], emails: ["alex@example.com"]), for: "1")
+        book.set(Contact(name: "Sam Chen", numbers: ["+1 555 0102"], emails: ["sam@work.com"]), for: "2")
+        book.set(Contact(name: "Mom", numbers: ["+44 7700 900077"]), for: "3")
+
+        // Search by name
+        let byName = book.searchContacts("alex")
+        #expect(byName.count == 1)
+        #expect(byName.first?.name == "Alex Rivera")
+
+        // Search by phone digits
+        let byDigits = book.searchContacts("900077")
+        #expect(byDigits.count == 1)
+        #expect(byDigits.first?.name == "Mom")
+
+        // Search by email
+        let byEmail = book.searchContacts("work.com")
+        #expect(byEmail.count == 1)
+        #expect(byEmail.first?.name == "Sam Chen")
+
+        // Empty search returns all
+        #expect(book.searchContacts("").count == 3)
+        #expect(book.searchContacts("   ").count == 3)
+
+        // No match returns empty
+        #expect(book.searchContacts("nonexistent").isEmpty)
+    }
+
+    @Test func sortsAllContactsAlphabetically() {
+        var book = ContactBook()
+        book.set(Contact(name: "Zoe", numbers: ["1"]), for: "z")
+        book.set(Contact(name: "Alice", numbers: ["2"]), for: "a")
+        book.set(Contact(name: "Bob", numbers: ["3"]), for: "b")
+
+        let names = book.allContacts.map(\.name)
+        #expect(names == ["Alice", "Bob", "Zoe"])
+    }
+
+    @Test func pluginHandlesForgettingDevice() {
+        let plugin = ContactsPlugin()
+        let deviceId = "test_device_\(UUID().uuidString)"
+        plugin.forget(deviceId: deviceId)
+        #expect(plugin.contact(for: "123", on: deviceId) == nil)
+    }
 }
 
 struct NowPlayingReaderTests {

@@ -185,6 +185,10 @@ public final class NearoAppModel {
             offline.append(vm)
         }
 
+        for pairedId in trustStore.pairedDevices.keys {
+            service.contactsPlugin.ensureLoaded(for: pairedId)
+        }
+
         // Nearby, unpaired: anything heard through discovery, plus devices that
         // connected straight in without broadcasting first (common over
         // Tailscale or when the phone was given this Mac's address).
@@ -279,6 +283,10 @@ public final class NearoAppModel {
             guard let conn = service.connectedDevices[deviceId] else { return }
             service.smsPlugin.requestAllConversations(connection: conn)
         }
+        vm.onRefreshContacts = {
+            guard let conn = service.connectedDevices[deviceId] else { return }
+            service.contactsPlugin.requestSync(for: conn)
+        }
         vm.onOpenThread = { threadId in
             guard let conn = service.connectedDevices[deviceId] else { return }
             service.smsPlugin.requestConversation(threadId: threadId, connection: conn)
@@ -352,6 +360,14 @@ public final class NearoAppModel {
             if let conn = service.connectedDevices[dev.id] {
                 update(dev, \.pairingVerificationCode, conn.pairingVerificationCode)
             }
+        }
+
+        for dev in offlineDevices {
+            let id = dev.id
+            if let book = service.contactsPlugin.books[id] {
+                update(dev, \.contacts, book)
+            }
+            update(dev, \.commands, service.runCommandPlugin.commands)
         }
     }
 

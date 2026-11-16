@@ -24,9 +24,9 @@ public final class ContactsPlugin: ObservableObject, TetherPlugin, @unchecked Se
     public let supportedPacketTypes = [responseUIDsType, responseVCardsType]
 
     /// Contacts per device, published on the main thread.
-    @Published private(set) var books: [String: ContactBook] = [:]
+    @Published public private(set) var books: [String: ContactBook] = [:]
 
-    private let queue = DispatchQueue(label: "com.subhashh.tether.contacts")
+    private let queue = DispatchQueue(label: "com.anwarulislam.nearo.contacts")
     /// Last-changed time per contact ID, per device, as the phone reported it.
     private var timestamps: [String: [String: Int64]] = [:]
     private var working: [String: ContactBook] = [:]
@@ -36,13 +36,25 @@ public final class ContactsPlugin: ObservableObject, TetherPlugin, @unchecked Se
     // MARK: - Lookup
 
     /// The contact on `deviceId` with this phone number.
-    func contact(for number: String, on deviceId: String) -> Contact? {
+    public func contact(for number: String, on deviceId: String) -> Contact? {
         books[deviceId]?.contact(for: number)
     }
 
     /// Same, safe from any thread (the notification plugins run off the main thread).
-    func contactNow(for number: String, on deviceId: String) -> Contact? {
+    public func contactNow(for number: String, on deviceId: String) -> Contact? {
         queue.sync { working[deviceId]?.contact(for: number) }
+    }
+
+    /// Ensure contacts are loaded from disk for a device (e.g. at app launch).
+    public func ensureLoaded(for deviceId: String) {
+        queue.async {
+            self.loadFromDisk(deviceId)
+        }
+    }
+
+    /// Ask the phone for contact changes.
+    public func requestSync(for connection: DeviceConnection) {
+        connection.send(packet: NetworkPacket(type: Self.requestAllType))
     }
 
     // MARK: - Plugin
@@ -100,7 +112,7 @@ public final class ContactsPlugin: ObservableObject, TetherPlugin, @unchecked Se
         for uid in changed { timestamps[deviceId, default: [:]][uid] = packet.int64(for: uid) }
         saveIndex(deviceId)
 
-        TetherLog("[Contacts] \(uids.count) contact(s) on the phone, \(changed.count) to fetch, \(removed.count) removed")
+        NearoLog("[Contacts] \(uids.count) contact(s) on the phone, \(changed.count) to fetch, \(removed.count) removed")
         if !removed.isEmpty { publish(deviceId) }
         guard !changed.isEmpty else { return }
         connection.send(packet: NetworkPacket(type: Self.requestVCardsType, body: ["uids": changed]))
@@ -117,23 +129,34 @@ public final class ContactsPlugin: ObservableObject, TetherPlugin, @unchecked Se
             book.set(VCard.parse(text), for: uid)
         }
         working[deviceId] = book
-        TetherLog("[Contacts] Saved \(uids.count) contact(s)")
+        NearoLog("[Contacts] Saved \(uids.count) contact(s)")
         publish(deviceId)
     }
 
     private func loadFromDisk(_ deviceId: String) {
         guard working[deviceId] == nil else { return }
         var book = ContactBook()
+        let dir = Self.directory(for: deviceId)
         var index = (try? JSONDecoder().decode([String: Int64].self, from: Data(contentsOf: Self.indexFile(deviceId)))) ?? [:]
 
-        // If local contact store is empty, migrate from existing KDE Connect kpeoplevcard directory
+        // If local contact store has no index.json, check if files exist in the directory
+        if index.isEmpty {
+            if let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+                for file in files where file.pathExtension.lowercased() == "vcf" {
+                    let uid = file.deletingPathExtension().lastPathComponent
+                    index[uid] = 1
+                }
+            }
+        }
+
+        // If still empty, migrate from existing KDE Connect kpeoplevcard directory
         if index.isEmpty {
             let fm = FileManager.default
             if let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
                 let kpeopleDir = appSupport.appendingPathComponent("kpeoplevcard/kdeconnect-\(deviceId)", isDirectory: true)
                 if fm.fileExists(atPath: kpeopleDir.path),
                    let files = try? fm.contentsOfDirectory(at: kpeopleDir, includingPropertiesForKeys: nil) {
-                    Self.makePrivateDirectory(Self.directory(for: deviceId))
+                    Self.makePrivateDirectory(dir)
                     for file in files where file.pathExtension.lowercased() == "vcf" {
                         let uid = file.deletingPathExtension().lastPathComponent
                         if let text = try? String(contentsOf: file, encoding: .utf8) {
@@ -144,7 +167,7 @@ public final class ContactsPlugin: ObservableObject, TetherPlugin, @unchecked Se
                         }
                     }
                     if !index.isEmpty {
-                        TetherLog("[Contacts] Migrated \(index.count) contact(s) from KDE Connect kpeoplevcard for \(deviceId)")
+                        NearoLog("[Contacts] Migrated \(index.count) contact(s) from KDE Connect kpeoplevcard for \(deviceId)")
                         timestamps[deviceId] = index
                         saveIndex(deviceId)
                     }
@@ -153,7 +176,8 @@ public final class ContactsPlugin: ObservableObject, TetherPlugin, @unchecked Se
         }
 
         for (uid, _) in index {
-            guard let text = try? String(contentsOf: Self.file(for: uid, deviceId: deviceId), encoding: .utf8) else {
+            let fileURL = Self.file(for: uid, deviceId: deviceId)
+            guard let text = try? String(contentsOf: fileURL, encoding: .utf8) else {
                 index[uid] = nil // Missing file: fetch it again.
                 continue
             }
@@ -161,6 +185,7 @@ public final class ContactsPlugin: ObservableObject, TetherPlugin, @unchecked Se
         }
         timestamps[deviceId] = index
         working[deviceId] = book
+        NearoLog("[Contacts] Loaded \(book.contacts.count) contact(s) for \(deviceId)")
         publish(deviceId)
     }
 
@@ -178,12 +203,37 @@ public final class ContactsPlugin: ObservableObject, TetherPlugin, @unchecked Se
     // MARK: - Files
 
     private static var root: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Tether/Contacts", isDirectory: true)
+        let fm = FileManager.default
+        let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let nearoContacts = appSupport.appendingPathComponent("Nearo/Contacts", isDirectory: true)
+        let tetherContacts = appSupport.appendingPathComponent("Tether/Contacts", isDirectory: true)
+
+        if !fm.fileExists(atPath: nearoContacts.path) && fm.fileExists(atPath: tetherContacts.path) {
+            try? fm.createDirectory(at: nearoContacts.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? fm.copyItem(at: tetherContacts, to: nearoContacts)
+        }
+
+        if fm.fileExists(atPath: nearoContacts.path) {
+            return nearoContacts
+        } else if fm.fileExists(atPath: tetherContacts.path) {
+            return tetherContacts
+        }
+        return nearoContacts
     }
 
     private static func directory(for deviceId: String) -> URL {
-        root.appendingPathComponent(deviceId.filter { $0.isLetter || $0.isNumber || $0 == "_" }, isDirectory: true)
+        let safe = deviceId.filter { $0.isLetter || $0.isNumber || $0 == "_" }
+        let dir = root.appendingPathComponent(safe, isDirectory: true)
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: dir.path) {
+            let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            let tetherDir = appSupport.appendingPathComponent("Tether/Contacts/\(safe)", isDirectory: true)
+            if fm.fileExists(atPath: tetherDir.path) {
+                try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+                try? fm.copyItem(at: tetherDir, to: dir)
+            }
+        }
+        return dir
     }
 
     private static func indexFile(_ deviceId: String) -> URL {
@@ -192,8 +242,17 @@ public final class ContactsPlugin: ObservableObject, TetherPlugin, @unchecked Se
 
     /// A contact ID comes from the phone, so only its safe characters make the file name.
     private static func file(for uid: String, deviceId: String) -> URL {
+        let dir = directory(for: deviceId)
         let safe = uid.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? String($0) : String(format: "_%x", $0.value) }.joined()
-        return directory(for: deviceId).appendingPathComponent(safe + ".vcf")
+        let primary = dir.appendingPathComponent(safe + ".vcf")
+        if FileManager.default.fileExists(atPath: primary.path) {
+            return primary
+        }
+        let direct = dir.appendingPathComponent(uid + ".vcf")
+        if FileManager.default.fileExists(atPath: direct.path) {
+            return direct
+        }
+        return primary
     }
 
     private static func makePrivateDirectory(_ url: URL) {

@@ -19,19 +19,23 @@ struct DeviceDetailView: View {
 
     var body: some View {
         Group {
-            switch device.status {
-            case .connected:
-                connectedContent
-            case .available:
-                NearbyDeviceView(device: device)
-            case .offline:
-                OfflineDeviceView(device: device, appModel: appModel, onConnectByIP: onConnectByIP)
+            if section == .contacts && !device.contacts.isEmpty {
+                ContactsPane(device: device, onSelectSection: onSelectSection)
+            } else {
+                switch device.status {
+                case .connected:
+                    connectedContent
+                case .available:
+                    NearbyDeviceView(device: device)
+                case .offline:
+                    OfflineDeviceView(device: device, appModel: appModel, onConnectByIP: onConnectByIP, onSelectSection: onSelectSection)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .navigationTitle(device.name)
         .toolbar {
-            if device.isConnected {
+            if device.isConnected || (section == .contacts && !device.contacts.isEmpty) {
                 ToolbarItem(placement: .principal) {
                     Picker("Section", selection: Binding(get: { section }, set: onSelectSection)) {
                         ForEach(DeviceSection.allCases) { section in
@@ -72,6 +76,7 @@ struct DeviceDetailView: View {
             switch section {
             case .overview: OverviewPane(device: device, onSelectSection: onSelectSection)
             case .messages: MessagesPane(device: device)
+            case .contacts: ContactsPane(device: device, onSelectSection: onSelectSection)
             case .notifications: NotificationsPane(device: device)
             case .files: FilesPane(device: device)
             case .commands: CommandsPane(device: device)
@@ -206,6 +211,7 @@ struct OfflineDeviceView: View {
     let device: DeviceViewModel
     let appModel: NearoAppModel
     let onConnectByIP: () -> Void
+    var onSelectSection: ((DeviceSection) -> Void)?
 
     @State private var isConfirmingUnpair = false
 
@@ -229,6 +235,15 @@ struct OfflineDeviceView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+
+            if !device.contacts.isEmpty {
+                Button {
+                    onSelectSection?(.contacts)
+                } label: {
+                    Label("View Synced Contacts (\(device.contacts.count))", systemImage: "person.crop.circle")
+                }
+                .glassButton()
+            }
 
             HStack(spacing: 12) {
                 Button("Look Again") { appModel.refreshDiscovery() }

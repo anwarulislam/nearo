@@ -31,4 +31,9 @@ import SwiftUI
     MessagesPane(device: .mockConnectedPhone())
         .frame(width: 820, height: 560)
 }
+
+#Preview("Contacts") {
+    ContactsPane(device: .mockConnectedPhone())
+        .frame(width: 820, height: 560)
+}
 #endif
