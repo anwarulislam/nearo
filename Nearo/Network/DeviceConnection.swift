@@ -114,6 +114,8 @@ public final class DeviceConnection: @unchecked Sendable {
     public let port: Int
     public let isOutgoing: Bool
     public var targetDeviceId: String?
+    public var bluetoothAddress: String?
+    public var isViaBluetooth: Bool = false
 
     public private(set) var peerDeviceInfo: DeviceInfo?
     public private(set) var peerCertificateFingerprint: String?

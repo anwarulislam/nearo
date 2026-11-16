@@ -60,6 +60,12 @@ public final class DeviceViewModel: Identifiable, Hashable {
     public var canSetVolume = false
     /// Connected through Tailscale rather than the local network.
     public var isViaTailscale = false
+    /// Connected through Bluetooth RFCOMM.
+    public var isViaBluetooth = false
+    /// Connected LAN IP or host address.
+    public var lanAddress: String?
+    /// Bluetooth MAC address.
+    public var bluetoothAddress: String?
 
     // Action handlers injected by TetherAppModel or mocked
     public var onPing: (() -> Void)?
@@ -265,6 +271,8 @@ extension DeviceViewModel {
             ]
         )
         phone.canSetVolume = true
+        phone.lanAddress = "192.168.0.157"
+        phone.bluetoothAddress = "b0-d5-fb-ca-52-59"
         phone.sims = [PhoneSIM(id: 1, number: 1, networkType: "5G"), PhoneSIM(id: 2, number: 2, networkType: "4G")]
         return phone
     }

@@ -27,10 +27,10 @@ final class UpdateController {
         case failed(String)
     }
 
-    static let notificationCategory = "TETHER_UPDATE"
-    private static let automaticKey = "tether_update_automatic"
-    private static let lastCheckedKey = "tether_update_last_checked"
-    private static let skippedKey = "tether_update_skipped_version"
+    static let notificationCategory = "NEARO_UPDATE"
+    private static let automaticKey = "nearo_update_automatic"
+    private static let lastCheckedKey = "nearo_update_last_checked"
+    private static let skippedKey = "nearo_update_skipped_version"
     private static let checkInterval: TimeInterval = 24 * 3600
 
     private(set) var state: State = .idle
@@ -42,7 +42,7 @@ final class UpdateController {
         didSet { UserDefaults.standard.set(checksAutomatically, forKey: Self.automaticKey) }
     }
 
-    /// Only a release build signed with Tether's certificate can check a download
+    /// Only a release build signed with Nearo's certificate can check a download
     /// against itself; a local build offers the download page instead.
     let canInstall: Bool = BundleSignature.canVerifyUpdates
 
@@ -55,8 +55,11 @@ final class UpdateController {
 
     private init() {
         let defaults = UserDefaults.standard
-        checksAutomatically = defaults.object(forKey: Self.automaticKey) as? Bool ?? true
+        checksAutomatically = defaults.object(forKey: Self.automaticKey) as? Bool
+            ?? defaults.object(forKey: "tether_update_automatic") as? Bool
+            ?? true
         lastChecked = defaults.object(forKey: Self.lastCheckedKey) as? Date
+            ?? defaults.object(forKey: "tether_update_last_checked") as? Date
     }
 
     // MARK: - Checking
@@ -95,7 +98,7 @@ final class UpdateController {
         do {
             release = try await ReleaseFeed.latest()
         } catch {
-            TetherLog("[Updater] Check failed: \(error.localizedDescription)")
+            NearoLog("[Updater] Check failed: \(error.localizedDescription)")
             if userInitiated { state = .failed("Couldn't check for updates. \(error.localizedDescription)") }
             return
         }
@@ -109,7 +112,7 @@ final class UpdateController {
             return
         }
 
-        TetherLog("[Updater] Tether \(release.version) is available (running \(current))")
+        NearoLog("[Updater] Nearo \(release.version) is available (running \(current))")
         availableRelease = release
         if userInitiated {
             state = .available(release)
@@ -126,11 +129,11 @@ final class UpdateController {
         announcedVersion = release.version
 
         let content = UNMutableNotificationContent()
-        content.title = "Tether \(release.version) is available"
+        content.title = "Nearo \(release.version) is available"
         content.body = "Click to see what's new and install it."
         content.categoryIdentifier = Self.notificationCategory
         UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: "tether-update-\(release.version)", content: content, trigger: nil)
+            UNNotificationRequest(identifier: "nearo-update-\(release.version)", content: content, trigger: nil)
         )
     }
 
@@ -154,7 +157,7 @@ final class UpdateController {
             } catch is CancellationError {
                 self?.state = .available(release)
             } catch {
-                TetherLog("[Updater] Install failed: \(error.localizedDescription)")
+                NearoLog("[Updater] Install failed: \(error.localizedDescription)")
                 self?.state = .failed(error.localizedDescription)
             }
             self?.installation = nil

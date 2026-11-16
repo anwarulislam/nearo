@@ -218,6 +218,11 @@ struct OfflineDeviceView: View {
                     .font(.title.bold())
                 Text(device.statusLine)
                     .foregroundStyle(.secondary)
+                if let bt = device.bluetoothAddress {
+                    Label(bt, systemImage: "dot.radiowaves.left.and.right")
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Text("Open KDE Connect on \(device.name) and make sure it's on the same Wi-Fi as this Mac, or that both are connected to Tailscale. It reconnects automatically.")

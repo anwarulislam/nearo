@@ -65,7 +65,7 @@ nonisolated struct UpdateInstaller: Sendable {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         return UpdateInstaller(
             bundleURL: Bundle.main.bundleURL,
-            stagingDirectory: caches.appendingPathComponent("TetherUpdate", isDirectory: true)
+            stagingDirectory: caches.appendingPathComponent("NearoUpdate", isDirectory: true)
         )
     }
 
@@ -110,16 +110,28 @@ nonisolated struct UpdateInstaller: Sendable {
         onProgress: @escaping @Sendable (Phase) -> Void
     ) async throws -> String {
         var request = URLRequest(url: release.archiveURL, timeoutInterval: 30)
-        request.setValue("Nearo/\(AppVersion.current?.description ?? "0")", forHTTPHeaderField: "User-Agent")
+        request.setValue("Nearo/\(AppVersion.current?.description ?? "1.0")", forHTTPHeaderField: "User-Agent")
 
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.urlCache = nil
         let bytes: URLSession.AsyncBytes
         let response: URLResponse
         do {
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.urlCache = nil
+            configuration.timeoutIntervalForRequest = 8
+            configuration.timeoutIntervalForResource = 300
             (bytes, response) = try await URLSession(configuration: configuration).bytes(for: request)
         } catch {
-            throw UpdateFailure.download(error.localizedDescription)
+            // Fallback: bypass system PAC proxy if unreachable
+            let directConfig = URLSessionConfiguration.ephemeral
+            directConfig.urlCache = nil
+            directConfig.connectionProxyDictionary = [:]
+            directConfig.timeoutIntervalForRequest = 30
+            directConfig.timeoutIntervalForResource = 300
+            do {
+                (bytes, response) = try await URLSession(configuration: directConfig).bytes(for: request)
+            } catch {
+                throw UpdateFailure.download(error.localizedDescription)
+            }
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { throw UpdateFailure.download("server answered \(status)") }
