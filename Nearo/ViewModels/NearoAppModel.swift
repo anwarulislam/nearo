@@ -73,6 +73,10 @@ public final class NearoAppModel {
         connectedDevices.isEmpty ? "MenuBarDisconnected" : "MenuBarConnected"
     }
 
+    public var statusMenuBarSystemImageName: String {
+        connectedDevices.isEmpty ? "iphone.slash" : "iphone.radiowaves.left.and.right"
+    }
+
     public init(isMock: Bool = false) {
         self.isMockMode = isMock
         if !isMock {
@@ -298,7 +302,7 @@ public final class NearoAppModel {
         }
         vm.onRefreshPhotos = { [weak self, weak vm] in
             guard let self, let vm else { return }
-            self.refreshPhotos(for: vm)
+            self.refreshPhotos(for: vm, forceRescan: true)
         }
         vm.onOpenThread = { threadId in
             guard let conn = service.connectedDevices[deviceId] else { return }
@@ -413,9 +417,14 @@ public final class NearoAppModel {
         NearoService.shared.unpair(deviceId: deviceId)
     }
 
-    public func refreshPhotos(for device: DeviceViewModel) {
+    public func refreshPhotos(for device: DeviceViewModel, forceRescan: Bool = false) {
         if device.photos.isEmpty, let cached = PhotosScanner.shared.loadCachedPhotos(for: device.id) {
             device.photos = cached
+        }
+
+        // Avoid hammering NFS if we already have indexed photos unless explicitly requested
+        if !device.photos.isEmpty && !forceRescan {
+            return
         }
 
         guard let mountURL = PhotosScanner.shared.mountURL(for: device.id, deviceName: device.name) else {
@@ -423,14 +432,8 @@ public final class NearoAppModel {
         }
 
         device.isLoadingPhotos = true
-        Task.detached(priority: .userInitiated) {
-            let scanned = await PhotosScanner.shared.scan(mountURL: mountURL) { batch in
-                Task { @MainActor in
-                    if device.photos.isEmpty {
-                        device.photos = batch
-                    }
-                }
-            }
+        Task.detached(priority: .utility) {
+            let scanned = await PhotosScanner.shared.scan(mountURL: mountURL)
             PhotosScanner.shared.saveCachedPhotos(scanned, for: device.id)
             await MainActor.run {
                 device.photos = scanned

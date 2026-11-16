@@ -52,7 +52,7 @@ struct DeviceDetailView: View {
             // The overview has these on the phone card.
             if device.isConnected, section != .overview {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    Button("Find Phone", systemImage: "speaker.wave.3") { device.findMyPhone() }
+                    Button("Ring Phone", systemImage: "iphone.radiowaves.left.and.right") { device.findMyPhone() }
                         .help("Ring \(device.name) at full volume")
                     if device.canLock {
                         Button("Lock", systemImage: "lock") { device.lockDevice() }
@@ -60,7 +60,7 @@ struct DeviceDetailView: View {
                     }
                     Button("Send Clipboard", systemImage: "doc.on.clipboard") { device.sendClipboard() }
                         .help("Send this Mac's clipboard to \(device.name)")
-                    Button("Send Files", systemImage: "square.and.arrow.up") {
+                    Button("Send Files", systemImage: "paperplane") {
                         device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name))
                     }
                     .help("Send files to \(device.name)")

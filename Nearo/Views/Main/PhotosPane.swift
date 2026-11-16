@@ -2,8 +2,9 @@
 //  PhotosPane.swift
 //  Nearo
 //
-//  A performant photo gallery for photos stored on the connected phone.
-//  Uses downsampled thumbnail caching and on-demand large image preview.
+//  A high-performance photo gallery for photos stored on the connected phone.
+//  Uses fast synchronous in-memory thumbnail lookup, paginated grid rendering,
+//  and on-demand large image preview.
 //
 
 import AppKit
@@ -16,35 +17,10 @@ public struct PhotosPane: View {
     @State private var selectedFolder: String? = nil
     @State private var previewPhoto: PhonePhoto? = nil
 
-    private var availableFolders: [String] {
-        var folders = Set<String>()
-        for photo in device.photos {
-            if !photo.folder.isEmpty {
-                folders.insert(photo.folder)
-            }
-        }
-        return ["All"] + folders.sorted()
-    }
-
-    private var filteredPhotos: [PhonePhoto] {
-        device.photos.filter { photo in
-            let matchesFolder: Bool
-            if let selectedFolder, selectedFolder != "All" {
-                matchesFolder = photo.folder.localizedCaseInsensitiveCompare(selectedFolder) == .orderedSame
-            } else {
-                matchesFolder = true
-            }
-
-            guard matchesFolder else { return false }
-
-            if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return true
-            }
-
-            return photo.name.localizedCaseInsensitiveContains(searchText)
-                || photo.folder.localizedCaseInsensitiveContains(searchText)
-        }
-    }
+    // Performance: Paginate rendered cells to maintain silky smooth 120 FPS
+    @State private var displayLimit = 90
+    @State private var filteredPhotos: [PhonePhoto] = []
+    @State private var availableFolders: [String] = ["All"]
 
     public init(device: DeviceViewModel) {
         self.device = device
@@ -77,17 +53,55 @@ public struct PhotosPane: View {
                     onSelectPhoto: { previewPhoto = $0 },
                     onDismiss: { previewPhoto = nil }
                 )
-                .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                .transition(.opacity)
                 .zIndex(10)
             }
         }
-        .animation(.spring(response: 0.28, dampingFraction: 0.85), value: previewPhoto != nil)
-        .task {
-            // Load photos if none are loaded yet
+        .animation(.easeOut(duration: 0.15), value: previewPhoto != nil)
+        .onAppear {
+            recomputeFilters()
             if device.photos.isEmpty {
                 device.refreshPhotos()
             }
         }
+        .onChange(of: device.photos.count) {
+            recomputeFilters()
+        }
+        .onChange(of: searchText) {
+            recomputeFilters()
+        }
+        .onChange(of: selectedFolder) {
+            recomputeFilters()
+        }
+    }
+
+    private func recomputeFilters() {
+        // Compute available folders
+        var folders = Set<String>()
+        for photo in device.photos {
+            if !photo.folder.isEmpty {
+                folders.insert(photo.folder)
+            }
+        }
+        availableFolders = ["All"] + folders.sorted()
+
+        // Filter photos
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let folderFilter = (selectedFolder == nil || selectedFolder == "All") ? nil : selectedFolder?.lowercased()
+
+        let filtered = device.photos.filter { photo in
+            if let folderFilter, photo.folder.lowercased() != folderFilter {
+                return false
+            }
+            if query.isEmpty {
+                return true
+            }
+            return photo.name.localizedCaseInsensitiveContains(query)
+                || photo.folder.localizedCaseInsensitiveContains(query)
+        }
+
+        self.filteredPhotos = filtered
+        self.displayLimit = 90
     }
 
     // MARK: - Top Bar
@@ -197,13 +211,17 @@ public struct PhotosPane: View {
 
     // MARK: - Photos Grid
 
+    private var visiblePhotos: [PhonePhoto] {
+        Array(filteredPhotos.prefix(displayLimit))
+    }
+
     private var photosGrid: some View {
         ScrollView {
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 140, maximum: 180), spacing: 8)],
+                columns: [GridItem(.adaptive(minimum: 130, maximum: 170), spacing: 8)],
                 spacing: 8
             ) {
-                ForEach(filteredPhotos) { photo in
+                ForEach(visiblePhotos) { photo in
                     PhotoGridCell(
                         photo: photo,
                         deviceId: device.id,
@@ -212,6 +230,15 @@ public struct PhotosPane: View {
                 }
             }
             .padding(16)
+
+            // Infinite scroll trigger
+            if displayLimit < filteredPhotos.count {
+                Color.clear
+                    .frame(height: 40)
+                    .onAppear {
+                        displayLimit = min(displayLimit + 80, filteredPhotos.count)
+                    }
+            }
         }
     }
 
@@ -232,7 +259,7 @@ public struct PhotosPane: View {
 
     private var emptyGalleryView: some View {
         ContentUnavailableView {
-            Label("No Photos Found", systemImage: "photo.on.rectangle.angled")
+            Label("No Photos Found", systemImage: "photo.stack.fill")
         } description: {
             Text("Make sure \(device.name) is connected and mounted, and has photos stored in DCIM, Pictures, or Downloads.")
         } actions: {
@@ -270,6 +297,14 @@ private struct PhotoGridCell: View {
     @State private var thumbnail: NSImage?
     @State private var isHovering = false
 
+    init(photo: PhonePhoto, deviceId: String, onSelect: @escaping () -> Void) {
+        self.photo = photo
+        self.deviceId = deviceId
+        self.onSelect = onSelect
+        // Fast-path: Synchronous RAM cache hit eliminates initial blank flicker
+        _thumbnail = State(initialValue: PhotoThumbnailService.shared.cachedThumbnail(for: photo.id))
+    }
+
     var body: some View {
         Button(action: onSelect) {
             ZStack(alignment: .bottomLeading) {
@@ -291,7 +326,7 @@ private struct PhotoGridCell: View {
 
                 if isHovering {
                     LinearGradient(
-                        colors: [.black.opacity(0.8), .black.opacity(0.0)],
+                        colors: [.black.opacity(0.75), .black.opacity(0.0)],
                         startPoint: .bottom,
                         endPoint: .center
                     )
@@ -299,33 +334,27 @@ private struct PhotoGridCell: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(photo.name)
-                            .font(.caption2.weight(.medium))
+                            .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.white)
                             .lineLimit(1)
                         Text(photo.formattedSize)
                             .font(.system(size: 9))
                             .foregroundStyle(.white.opacity(0.8))
                     }
-                    .padding(8)
-                    .transition(.opacity)
+                    .padding(6)
                 }
             }
             .aspectRatio(1, contentMode: .fill)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.white.opacity(isHovering ? 0.35 : 0.08), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(isHovering ? Color.accentColor : Color.white.opacity(0.08), lineWidth: isHovering ? 1.5 : 0.5)
             )
-            .shadow(color: .black.opacity(isHovering ? 0.25 : 0.06), radius: isHovering ? 6 : 2, y: isHovering ? 3 : 1)
-            .scaleEffect(isHovering ? 1.02 : 1.0)
-            .animation(.easeOut(duration: 0.15), value: isHovering)
         }
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }
         .task(id: photo.id) {
-            if let cached = await PhotoThumbnailService.shared.cachedThumbnail(for: photo) {
-                self.thumbnail = cached
-            } else {
+            if thumbnail == nil {
                 let img = await PhotoThumbnailService.shared.thumbnail(for: photo, deviceId: deviceId)
                 if !Task.isCancelled {
                     self.thumbnail = img
@@ -512,7 +541,7 @@ private struct PhotoPreviewModal: View {
                         Label("Saved", systemImage: "checkmark.circle.fill")
                             .foregroundStyle(.green)
                     } else {
-                        Label("Save to Downloads", systemImage: "arrow.down.circle")
+                        Label("Save to Downloads", systemImage: "arrow.down.circle.fill")
                             .foregroundStyle(.white)
                     }
                 }
@@ -523,7 +552,7 @@ private struct PhotoPreviewModal: View {
                 Button {
                     NSWorkspace.shared.activateFileViewerSelecting([photo.url])
                 } label: {
-                    Label("Finder", systemImage: "folder")
+                    Label("Finder", systemImage: "folder.fill")
                         .foregroundStyle(.white)
                 }
                 .buttonStyle(.bordered)
@@ -533,7 +562,7 @@ private struct PhotoPreviewModal: View {
                 Button {
                     copyImageToClipboard()
                 } label: {
-                    Label("Copy", systemImage: "doc.on.doc")
+                    Label("Copy", systemImage: "doc.on.doc.fill")
                         .foregroundStyle(.white)
                 }
                 .buttonStyle(.bordered)
@@ -598,9 +627,7 @@ private struct PhotoPreviewModal: View {
         fullImage = nil
         isSavedToDownloads = false
 
-        Task {
-            previewThumbnail = await PhotoThumbnailService.shared.cachedThumbnail(for: photo)
-        }
+        previewThumbnail = PhotoThumbnailService.shared.cachedThumbnail(for: photo.id)
 
         let fileURL = photo.url
         Task.detached(priority: .userInitiated) {

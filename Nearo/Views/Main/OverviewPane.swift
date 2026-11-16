@@ -89,9 +89,9 @@ struct OverviewPane: View {
             }
 
             HStack(spacing: 22) {
-                GlassCircleButton(title: "Find", systemImage: "speaker.wave.3.fill") { device.findMyPhone() }
-                GlassCircleButton(title: "Clipboard", systemImage: "doc.on.clipboard") { device.sendClipboard() }
-                GlassCircleButton(title: "Send Files", systemImage: "arrow.up.doc") {
+                GlassCircleButton(title: "Ring", systemImage: "iphone.radiowaves.left.and.right") { device.findMyPhone() }
+                GlassCircleButton(title: "Clipboard", systemImage: "doc.on.clipboard.fill") { device.sendClipboard() }
+                GlassCircleButton(title: "Send Files", systemImage: "paperplane.fill") {
                     device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name))
                 }
                 if device.canLock {
@@ -163,7 +163,7 @@ struct OverviewPane: View {
                             .buttonStyle(.link)
                     }
                     HStack(spacing: 14) {
-                        Image(systemName: "person.crop.circle.fill")
+                        Image(systemName: "person.2.fill")
                             .font(.system(size: 32))
                             .foregroundStyle(.tint)
                         VStack(alignment: .leading, spacing: 2) {
