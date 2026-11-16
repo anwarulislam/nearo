@@ -6,7 +6,8 @@
 //  through raw.githubusercontent.com first: GitHub's API allows only 60
 //  requests an hour per public IP address without an account, which a shared
 //  network (a university, an office) uses up for everyone. The API is the
-//  fallback. release.sh writes the manifest when it publishes a release.
+//  fallback. The release workflow (.github/workflows/release.yml) writes the
+//  manifest when it publishes a release.
 //
 
 import Foundation
@@ -211,7 +212,8 @@ nonisolated struct GitHubRelease: Decodable, Sendable {
     let assets: [Asset]
 }
 
-/// updates/latest.json in the repository, written by scripts/release.sh.
+/// updates/latest.json in the repository, written by the release workflow
+/// (.github/workflows/release.yml).
 nonisolated struct UpdateManifest: Decodable, Sendable {
     struct Archive: Decodable, Sendable {
         let name: String

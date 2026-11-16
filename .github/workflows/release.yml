@@ -18,6 +18,9 @@ jobs:
   build-and-release:
     name: Build & Package DMG (Apple Silicon & Intel)
     runs-on: macos-26
+    outputs:
+      tag: ${{ steps.version.outputs.TAG }}
+      version: ${{ steps.version.outputs.VERSION }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -57,6 +60,7 @@ jobs:
             -destination 'generic/platform=macOS' \
             -derivedDataPath "$DERIVED" \
             ARCHS="$ARCH" ONLY_ACTIVE_ARCH=NO \
+            MARKETING_VERSION="$VERSION" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             DEPLOYMENT_POSTPROCESSING=YES ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO \
             build -quiet
@@ -104,6 +108,7 @@ jobs:
             -destination 'generic/platform=macOS' \
             -derivedDataPath "$DERIVED" \
             ARCHS="$ARCH" ONLY_ACTIVE_ARCH=NO \
+            MARKETING_VERSION="$VERSION" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             DEPLOYMENT_POSTPROCESSING=YES ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO \
             build -quiet
@@ -156,3 +161,36 @@ jobs:
             artifacts/Nearo-*.dmg
             artifacts/Nearo-*.zip
             artifacts/SHA256SUMS.txt
+
+  update-manifest:
+    name: Update updates/latest.json
+    needs: build-and-release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Download release zips
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build-and-release.outputs.tag }}
+        run: |
+          mkdir -p zips
+          gh release download "$TAG" --pattern '*.zip' --dir zips
+
+      - name: Read release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build-and-release.outputs.tag }}
+        run: |
+          gh release view "$TAG" --json body -q .body > body.md
+
+      - name: Write manifest and push
+        env:
+          TAG: ${{ needs.build-and-release.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash scripts/update-manifest.sh "$TAG" body.md zips --commit
