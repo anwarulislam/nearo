@@ -26,7 +26,7 @@ nonisolated struct AvailableRelease: Sendable, Equatable {
 }
 
 nonisolated enum ReleaseFeed {
-    static let repository = "anwarulislam/Nearo"
+    static let repository = "anwarulislam/NearoDev"
     static let releasesPage = URL(string: "https://github.com/\(repository)/releases/latest")!
 
     /// Release notes end the in-app changelog at this marker; what follows is for
