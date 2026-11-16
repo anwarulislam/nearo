@@ -29,9 +29,23 @@ public final class SettingsViewModel {
         didSet {
             guard !isMockMode, oldValue != isTailscaleDiscoveryEnabled else { return }
             UserDefaults.standard.set(isTailscaleDiscoveryEnabled, forKey: TailscaleDiscovery.enabledKey)
-            TetherService.shared.refreshTailscale()
+            NearoService.shared.refreshTailscale()
         }
     }
+
+    public var isBluetoothEnabled: Bool = BluetoothService.shared.isEnabled {
+        didSet {
+            guard !isMockMode, oldValue != isBluetoothEnabled else { return }
+            BluetoothService.shared.setEnabled(isBluetoothEnabled)
+            localBluetoothAddress = BluetoothService.shared.localAddress
+            pairedBluetoothDevices = BluetoothService.shared.pairedBluetoothDevices
+            bluetoothStatusText = BluetoothService.shared.statusText
+        }
+    }
+    public var localBluetoothAddress: String? = BluetoothService.shared.localAddress
+    public var pairedBluetoothDevices: [String: String] = BluetoothService.shared.pairedBluetoothDevices
+    public var bluetoothStatusText: String = BluetoothService.shared.statusText
+
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
 
     private var isMockMode: Bool = false
@@ -40,9 +54,17 @@ public final class SettingsViewModel {
         self.isMockMode = isMock
         if !isMock {
             refresh()
-            TetherService.shared.$tailscaleStatus
+            NearoService.shared.$tailscaleStatus
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] in self?.tailscaleStatus = $0 }
+                .store(in: &cancellables)
+            BluetoothService.shared.$pairedBluetoothDevices
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] in self?.pairedBluetoothDevices = $0 }
+                .store(in: &cancellables)
+            BluetoothService.shared.$statusText
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] in self?.bluetoothStatusText = $0 }
                 .store(in: &cancellables)
         }
     }
@@ -56,6 +78,9 @@ public final class SettingsViewModel {
         self.isAccessibilityTrusted = AXIsProcessTrusted()
         self.checkLaunchAtLoginStatus()
         self.refreshNotificationStatus()
+        self.localBluetoothAddress = BluetoothService.shared.localAddress
+        self.pairedBluetoothDevices = BluetoothService.shared.pairedBluetoothDevices
+        self.bluetoothStatusText = BluetoothService.shared.statusText
     }
 
     public func saveDeviceName(_ newName: String) {
@@ -63,12 +88,12 @@ public final class SettingsViewModel {
         guard !trimmed.isEmpty else { return }
         self.deviceName = trimmed
         DeviceIdentity.shared.deviceName = trimmed
-        UserDefaults.standard.set(trimmed, forKey: "tether_device_name")
-        TetherService.shared.refreshAdvertisement()
+        UserDefaults.standard.set(trimmed, forKey: "nearo_device_name")
+        NearoService.shared.refreshAdvertisement()
     }
 
     public func unpair(deviceId: String) {
-        TetherService.shared.unpair(deviceId: deviceId)
+        NearoService.shared.unpair(deviceId: deviceId)
         reloadPairedDevices()
     }
 

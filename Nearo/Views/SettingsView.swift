@@ -277,6 +277,7 @@ private struct GeneralSettings: View {
             }
 
             TailscaleSection(viewModel: viewModel)
+            BluetoothSection(viewModel: viewModel)
 
             Section("Identity") {
                 LabeledContent("Device ID") {
@@ -337,6 +338,45 @@ private struct TailscaleSection: View {
     }
 }
 
+// MARK: - Bluetooth (Beta)
+
+private struct BluetoothSection: View {
+    @Bindable var viewModel: SettingsViewModel
+
+    var body: some View {
+        Section {
+            Toggle("Enable Bluetooth (Beta)", isOn: $viewModel.isBluetoothEnabled)
+            LabeledContent("Status") {
+                Text(viewModel.bluetoothStatusText)
+                    .foregroundStyle(viewModel.isBluetoothEnabled ? .primary : .secondary)
+            }
+            if let address = viewModel.localBluetoothAddress {
+                LabeledContent("Mac Bluetooth Address") {
+                    Text(address)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                }
+            }
+            if viewModel.isBluetoothEnabled && !viewModel.pairedBluetoothDevices.isEmpty {
+                DisclosureGroup("Paired Bluetooth Devices (\(viewModel.pairedBluetoothDevices.count))") {
+                    ForEach(viewModel.pairedBluetoothDevices.sorted(by: { $0.key < $1.key }), id: \.key) { name, addr in
+                        LabeledContent(name) {
+                            Text(addr)
+                                .font(.system(.caption2, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("Bluetooth (Beta)")
+        } footer: {
+            Text("Connects to your phone over Bluetooth RFCOMM when Wi-Fi is unavailable. Keep disabled by default if Wi-Fi or Tailscale is preferred.")
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
 // MARK: - Devices
 
 private struct DevicesSettings: View {
@@ -365,6 +405,13 @@ private struct DevicesSettings: View {
                     LabeledContent("Paired", value: device.pairedDate.formatted(date: .abbreviated, time: .omitted))
                     if let lastSeen = device.lastSeenDate {
                         LabeledContent("Last connected", value: lastSeen.formatted(.relative(presentation: .named)))
+                    }
+                    if let bt = BluetoothService.shared.bluetoothAddress(forDeviceName: device.deviceName) {
+                        LabeledContent("Bluetooth Address") {
+                            Text(bt)
+                                .font(.system(.caption, design: .monospaced))
+                                .textSelection(.enabled)
+                        }
                     }
                 } header: {
                     HStack(spacing: 8) {

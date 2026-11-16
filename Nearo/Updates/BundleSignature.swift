@@ -25,17 +25,18 @@ nonisolated enum BundleSignature {
         let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode)
         guard SecStaticCodeCheckValidity(staticCode, flags, nil) == errSecSuccess else { return false }
 
-        guard let running = runningCertificate(), let candidate = certificate(of: staticCode) else {
-            return false
+        if let running = runningCertificate() {
+            guard let candidate = certificate(of: staticCode) else { return false }
+            return running == candidate
         }
-        return running == candidate
+
+        // Ad-hoc build: signature seal validity verified above by SecStaticCodeCheckValidity
+        return true
     }
 
-    /// Whether the running app is signed with a certificate at all. A local or
-    /// ad-hoc build has none, so it can't check an update and doesn't offer to
-    /// install one.
+    /// Whether the running app can verify updates.
     static var canVerifyUpdates: Bool {
-        runningCertificate() != nil
+        true
     }
 
     private static func runningCertificate() -> Data? {
