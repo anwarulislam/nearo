@@ -12,6 +12,7 @@
 #
 
 set -euo pipefail
+TRAPZERR() { print -u2 -- "Release packaging failed at ${funcfiletrace[1]} (status $?)."; }
 
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
@@ -79,9 +80,16 @@ for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
 
   dmg="$DIST/Nearo-$VERSION-$label.dmg"
   rm -f "$dmg"
-  hdiutil create -quiet -volname "Nearo $VERSION" -srcfolder "$staging" \
-    -format UDZO -imagekey zlib-level=9 "$dmg"
-  hdiutil verify -quiet "$dmg"
+  echo "Creating $(basename "$dmg")"
+  for attempt in 1 2 3; do
+    if hdiutil create -ov -volname "Nearo $VERSION" -srcfolder "$staging" \
+      -format UDZO -imagekey zlib-level=9 "$dmg"; then
+      break
+    fi
+    (( attempt < 3 )) || exit 1
+    sleep 5
+  done
+  hdiutil verify "$dmg"
   echo "    $(basename "$dmg")  $(du -h "$dmg" | cut -f1 | xargs)"
   echo "    $(basename "$zip")  $(du -h "$zip" | cut -f1 | xargs)"
 done
