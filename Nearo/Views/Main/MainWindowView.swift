@@ -33,6 +33,9 @@ public struct MainWindowView: View {
     @State private var clipboardDevice: DeviceViewModel?
     @State private var deviceToUnpair: DeviceViewModel?
     @AppStorage(WorkspaceTheme.key) private var theme = WorkspaceTheme.nearo
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @AppStorage(MotionPreference.key) private var reduceMotion = false
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.system
 
@@ -57,8 +60,12 @@ public struct MainWindowView: View {
             let sidebarWidth: CGFloat = geometry.size.width <= 1100 ? 210 : 222
             ZStack(alignment: .leading) {
                 HStack(spacing: 0) {
-                    if showsSidebar && !compact {
+                    if !compact {
                         sidebar.frame(width: sidebarWidth)
+                            .offset(x: showsSidebar ? 0 : -sidebarWidth)
+                            .frame(width: showsSidebar ? sidebarWidth : 0, alignment: .leading)
+                            .allowsHitTesting(showsSidebar)
+                            .accessibilityHidden(!showsSidebar)
                     }
                     detail
                         .environment(\.isCompactWorkspace, compact)
@@ -67,9 +74,10 @@ public struct MainWindowView: View {
                 }
                 if compact && showsSidebar {
                     Color.black.opacity(0.18).onTapGesture { compactSidebarOpen = false }
-                    sidebar.frame(width: 222)
+                    sidebar.frame(width: 222).transition(.move(edge: .leading))
                 }
             }
+            .animation(systemReduceMotion || reduceMotion ? nil : .easeInOut(duration: 0.22), value: showsSidebar)
             .toolbar {
                 windowControls(showsSidebar: showsSidebar) {
                     if compact { compactSidebarOpen.toggle() } else { hidesSidebar.toggle() }
@@ -181,7 +189,13 @@ public struct MainWindowView: View {
         }
         .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 12)
         .background(theme.color(.sidebar).opacity(reduceTransparency || compactSidebarOpen ? 1 : 0.23))
-        .overlay(alignment: .trailing) { Divider() }
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(.separator)
+                .frame(width: 1 / displayScale)
+                .ignoresSafeArea(.container, edges: .vertical)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 
     private func sidebarHeading(_ title: String) -> some View {
@@ -238,14 +252,14 @@ public struct MainWindowView: View {
                                footer: Bool = false, count: Int = 0, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 9) {
-                icon.view().foregroundStyle(active ? .white : footer ? .secondary : theme.color(.accent))
-                Text(title)
+                icon.view().foregroundStyle(footer && !active ? Color.secondary : theme.color(.accent))
+                Text(title).fontWeight(active ? .semibold : .regular)
                 Spacer()
                 if count > 0 { Text(count, format: .number).font(.caption) }
             }
-            .foregroundStyle(active ? Color.white : .primary)
+            .foregroundStyle(.primary)
             .padding(.horizontal, 9).frame(height: 31)
-            .background(active ? theme.color(.selection) : .clear, in: .rect(cornerRadius: 6))
+            .background(active ? Color.primary.opacity(0.07) : .clear, in: .rect(cornerRadius: 6))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -261,6 +275,27 @@ public struct MainWindowView: View {
                     .help("Back")
             }
         }
+        if #available(macOS 26, *) {
+            sectionTitle.sharedBackgroundVisibility(.hidden)
+        } else {
+            sectionTitle
+        }
+        if appModel.settingsTab == nil {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if let device = appModel.selectedDevice {
+                    Group {
+                        toolbarButton("Ring phone", .ring) { device.findMyPhone() }
+                        toolbarButton("Share clipboard", .clipboard) { clipboardDevice = device }
+                        toolbarButton("Send files", .send) { device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name)) }
+                    }
+                    .disabled(!device.isConnected)
+                }
+                toolbarButton("Settings", .settings, action: settings)
+            }
+        }
+    }
+
+    private var sectionTitle: some ToolbarContent {
         ToolbarItem(placement: .principal) {
             VStack(spacing: 1) {
                 Text(appModel.settingsTab != nil ? "Settings" : appModel.selectedDevice == nil ? "Devices" : visibleSection.title)
@@ -277,19 +312,6 @@ public struct MainWindowView: View {
             .lineLimit(1)
             .padding(.horizontal, 12)
             .fixedSize()
-        }
-        if appModel.settingsTab == nil {
-            ToolbarItemGroup(placement: .primaryAction) {
-                if let device = appModel.selectedDevice {
-                    Group {
-                        toolbarButton("Ring phone", .ring) { device.findMyPhone() }
-                        toolbarButton("Share clipboard", .clipboard) { clipboardDevice = device }
-                        toolbarButton("Send files", .send) { device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name)) }
-                    }
-                    .disabled(!device.isConnected)
-                }
-                toolbarButton("Settings", .settings, action: settings)
-            }
         }
     }
 

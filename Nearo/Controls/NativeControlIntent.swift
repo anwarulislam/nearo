@@ -15,8 +15,11 @@ enum NearoControlAction: String, AppEnum {
 struct NativeControlIntent: AppIntent {
     static let title: LocalizedStringResource = "Control Nearo Device"
     static let supportedModes: IntentModes = .foreground(.immediate)
+    // The macOS 26 SDK shipped with the CI toolchain has no execution-target API.
+    #if compiler(>=6.4)
     @available(macOS 27.0, *)
     static var allowedExecutionTargets: IntentExecutionTargets { .main }
+    #endif
 
     @Parameter(title: "Action") var action: NearoControlAction
 
