@@ -16,22 +16,30 @@ extension NearoService {
         }
         let sessions = connectedDevices.compactMap { id, connection -> DeviceSummary? in
             guard !connection.isDisconnected, let info = connection.peerDeviceInfo else { return nil }
-            let status: DeviceStatus = verifiedPairing(for: connection) == nil ? .available : .connected
+            let status: DeviceStatus = currentPairing(for: connection) == nil ? .available : .connected
             return DeviceSummary(id: DeviceID(rawValue: id), name: info.deviceName, type: info.deviceType, status: status)
         }
         return DeviceDirectory(discovered: discovered, paired: paired, sessions: sessions)
     }
 
-    private func verifiedPairing(for connection: DeviceConnection) -> PairedDevice? {
-        guard connection.pairState == .paired, let info = connection.peerDeviceInfo,
-              let paired = trustStore.pairedDevice(for: info.deviceId),
+    func currentPairing(for connection: DeviceConnection) -> PairedDevice? {
+        guard !connection.isDisconnected, let id = connection.peerDeviceInfo?.deviceId,
+              connectedDevices[id] === connection, let paired = trustStore.pairedDevice(for: id),
+              paired.pairedDate == connection.pairedSince,
               SocketTLS.fingerprintsMatch(connection.peerCertificateFingerprint, paired.certificateFingerprint) else { return nil }
         return paired
     }
 
+    func smsSession(for connection: DeviceConnection) -> SMSPlugin.Session? {
+        guard let paired = currentPairing(for: connection) else { return nil }
+        let sims = connectivityReportPlugin.subscriptions[paired.deviceId] ?? [:]
+        return SMSPlugin.Session(device: DeviceID(rawValue: paired.deviceId), pairedDate: paired.pairedDate,
+                                 activeSIMs: Set(sims.keys), send: { connection.send(packet: $0, requiringPairingSince: paired.pairedDate) })
+    }
+
     private func commandSession(for id: DeviceID) -> DeviceCommandSession? {
-        guard let connection = connectedDevices[id.rawValue], !connection.isDisconnected,
-              let paired = verifiedPairing(for: connection), paired.deviceId == id.rawValue else { return nil }
+        guard let connection = connectedDevices[id.rawValue], let paired = currentPairing(for: connection),
+              paired.deviceId == id.rawValue else { return nil }
         return DeviceCommandSession(clipboardEnabled: paired.isClipboardSyncEnabled,
             ring: { self.findMyPhonePlugin.ring(deviceId: id.rawValue, connection: connection) },
             sendClipboard: { self.clipboardPlugin.send($0, to: connection) })

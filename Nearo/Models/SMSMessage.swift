@@ -1,54 +1,10 @@
-//
-//  SMSMessage.swift
-//  Nearo
-//
-//  Data model for KDE Connect SMS messages and attachments.
-//
-
 import Foundation
+import NearoAPI
 
-public struct SMSAttachment: Identifiable, Sendable, Equatable {
-    public let id: String
-    public let partId: Int64
-    public let mimeType: String
-    public let encodedThumbnail: String?
-    public let uniqueIdentifier: String
-    public var localURL: URL?
+public typealias SMSMessage = NearoAPI.SMSMessage
+public typealias SMSAttachment = NearoAPI.SMSAttachment
 
-    public init(
-        partId: Int64,
-        mimeType: String,
-        encodedThumbnail: String? = nil,
-        uniqueIdentifier: String,
-        localURL: URL? = nil
-    ) {
-        self.id = "\(partId)_\(uniqueIdentifier)"
-        self.partId = partId
-        self.mimeType = mimeType
-        self.encodedThumbnail = encodedThumbnail
-        self.uniqueIdentifier = uniqueIdentifier
-        self.localURL = localURL
-    }
-}
-
-public struct SMSMessage: Identifiable, Sendable, Equatable {
-    public let id: UUID
-    public let event: Int
-    public let body: String
-    public let addresses: [String]
-    public let date: Date
-    /// 1 = incoming/received, 2 = outgoing/sent, 3 = draft
-    public let type: Int
-    public let threadId: Int64
-    public let read: Bool
-    /// The SIM it went through (`sub_id`), when the phone knows.
-    public let subId: Int64?
-    public var attachments: [SMSAttachment]
-
-    public var isOutgoing: Bool {
-        type == 2
-    }
-
+extension SMSMessage {
     public var formattedTime: String {
         let formatter = DateFormatter()
         let calendar = Calendar.current
@@ -60,30 +16,6 @@ public struct SMSMessage: Identifiable, Sendable, Equatable {
             formatter.dateStyle = .short
         }
         return formatter.string(from: date)
-    }
-
-    public init(
-        id: UUID = UUID(),
-        event: Int = 1,
-        body: String,
-        addresses: [String],
-        date: Date,
-        type: Int,
-        threadId: Int64,
-        read: Bool,
-        subId: Int64? = nil,
-        attachments: [SMSAttachment] = []
-    ) {
-        self.id = id
-        self.event = event
-        self.body = body
-        self.addresses = addresses
-        self.date = date
-        self.type = type
-        self.threadId = threadId
-        self.read = read
-        self.subId = subId
-        self.attachments = attachments
     }
 
     public static func from(dictionary dict: [String: Any]) -> SMSMessage? {

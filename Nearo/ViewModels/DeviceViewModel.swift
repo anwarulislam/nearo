@@ -10,6 +10,7 @@ import SwiftUI
 import AppKit
 import Observation
 import NearoAPI
+import NearoCore
 
 public typealias DeviceStatus = NearoAPI.DeviceStatus
 
@@ -88,7 +89,7 @@ public final class DeviceViewModel: Identifiable, Hashable {
     public var onExecuteCommand: ((String) -> Void)?
     public var onSaveCommand: ((RemoteCommand) -> Void)?
     public var onDeleteCommand: ((String) -> Void)?
-    public var onSendSMS: (([String], String, Int64?, Int64?) -> Void)?
+    public var onSendSMS: (([String], String, Int64?, Int64?) -> Bool)?
     public var onRefreshMessages: (() -> Void)?
     public var onRefreshContacts: (() -> Void)?
     public var onRefreshPhotos: (() -> Void)?
@@ -210,23 +211,15 @@ public final class DeviceViewModel: Identifiable, Hashable {
     public func executeCommand(id: String) { onExecuteCommand?(id) }
     public func saveCommand(_ command: RemoteCommand) { onSaveCommand?(command) }
     public func deleteCommand(id: String) { onDeleteCommand?(id) }
-    public func sendSMS(to addresses: [String], message: String, threadId: Int64?, subId: Int64? = nil) {
-        onSendSMS?(addresses, message, threadId, subId)
+    @discardableResult
+    public func sendSMS(to addresses: [String], message: String, threadId: Int64?, subId: Int64? = nil) -> Bool {
+        onSendSMS?(addresses, message, threadId, subId) ?? false
     }
 
-    /// The SIM to offer for a conversation: the one it last used, else the one
-    /// the latest sent message went out on, else the first.
     func defaultSIM(for thread: SMSConversation?) -> Int64? {
-        let ids = Set(sims.map(\.id))
-        if let used = thread?.messages.last(where: { $0.subId.map(ids.contains) ?? false })?.subId {
-            return used
-        }
-        let lastSent = smsThreads
-            .flatMap(\.messages)
-            .filter { $0.isOutgoing && ($0.subId.map(ids.contains) ?? false) }
-            .max { $0.date < $1.date }
-        return lastSent?.subId ?? sims.first?.id
+        SMSHistory.preferredSIM(for: thread?.threadId, in: smsThreads, activeSIMs: sims.map(\.id))
     }
+
     /// The thread's people by name where the phone's contacts know them.
     func title(for thread: SMSConversation) -> String {
         guard !thread.addresses.isEmpty else { return thread.title }

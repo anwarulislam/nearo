@@ -337,8 +337,9 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
         }
     }
 
-    nonisolated public func deviceConnection(_ connection: DeviceConnection, didReceivePacket packet: NetworkPacket) {
+    nonisolated public func deviceConnection(_ connection: DeviceConnection, didReceivePacket packet: NetworkPacket, pairedSince: Date) {
         Task { @MainActor in
+            guard self.accepts(packet, from: connection, pairedSince: pairedSince) else { return }
             for plugin in self.plugins {
                 if plugin.supportedPacketTypes.contains(packet.type) {
                     plugin.handlePacket(connection: connection, packet: packet)
@@ -376,6 +377,11 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
             completion: { [weak self] result in
                 Task { @MainActor in
                     guard let self else { return }
+                    // Downloads may finish after disconnect, unpair, or a new pairing on the same socket.
+                    guard self.accepts(packet, from: connection, pairedSince: pairedSince) else {
+                        if case .success(let url) = result { try? FileManager.default.removeItem(at: url) }
+                        return
+                    }
                     let interested = self.plugins.filter { $0.supportedPacketTypes.contains(packet.type) }
                     switch result {
                     case .success(let fileURL):
@@ -393,6 +399,16 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
                 }
             }
         )
+    }
+
+    /// An SMS attachment can finish downloading after a new pairing, even on the same socket.
+    private func accepts(_ packet: NetworkPacket, from connection: DeviceConnection, pairedSince: Date) -> Bool {
+        switch packet.type {
+        case SMSPlugin.messagesType, SMSPlugin.attachmentFileType, ConnectivityReportPlugin.reportType:
+            return currentPairing(for: connection)?.pairedDate == pairedSince
+        default:
+            return true
+        }
     }
 
     /// Payload ports are integers on the wire, but tolerate a stringified value.
@@ -423,6 +439,7 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
             } else if state == .notPaired {
                 if !self.trustStore.isTrusted(deviceId: info.deviceId) {
                     self.telephonyPlugin.history.forget(info.deviceId)
+                    self.smsPlugin.forget(DeviceID(rawValue: info.deviceId))
                 }
                 if let req = self.incomingPairRequest, req.connection === connection {
                     self.incomingPairRequest = nil
@@ -493,6 +510,7 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
 
     public func unpair(deviceId: String) {
         telephonyPlugin.history.forget(deviceId)
+        smsPlugin.forget(DeviceID(rawValue: deviceId))
         contactsPlugin.forget(deviceId: deviceId)
         dismissPairingRequestNotification(deviceId: deviceId)
         connectionLock.withLock {
