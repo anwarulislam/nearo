@@ -12,6 +12,7 @@ struct DeviceDetailView: View {
     @Bindable var device: DeviceViewModel
     let appModel: NearoAppModel
     let section: DeviceSection
+    @Binding var searchText: String
     let onSelectSection: (DeviceSection) -> Void
     let onConnectByIP: () -> Void
 
@@ -22,11 +23,11 @@ struct DeviceDetailView: View {
     var body: some View {
         Group {
             if device.status == .offline && section == .calls {
-                CallsPane(device: device)
+                CallsPane(device: device, searchText: searchText)
             } else if !device.isConnected && section == .contacts && !device.contacts.isEmpty {
-                ContactsPane(device: device, onSelectSection: onSelectSection)
+                ContactsPane(device: device, onSelectSection: onSelectSection, searchText: searchText)
             } else if !device.isConnected && section == .photos && !device.photos.isEmpty {
-                PhotosPane(device: device)
+                PhotosPane(device: device, searchText: $searchText)
             } else {
                 switch device.status {
                 case .connected:
@@ -49,10 +50,10 @@ struct DeviceDetailView: View {
 
             switch section {
             case .overview: OverviewPane(device: device, openDeviceSettings: { appModel.settingsTab = .devices }, onClipboard: onClipboard, onSelectSection: onSelectSection)
-            case .messages: MessagesPane(device: device)
-            case .photos: PhotosPane(device: device)
-            case .calls: CallsPane(device: device)
-            case .contacts: ContactsPane(device: device, onSelectSection: onSelectSection)
+            case .messages: MessagesPane(device: device, searchText: searchText)
+            case .photos: PhotosPane(device: device, searchText: $searchText)
+            case .calls: CallsPane(device: device, searchText: searchText)
+            case .contacts: ContactsPane(device: device, onSelectSection: onSelectSection, searchText: searchText)
             case .notifications: NotificationsPane(device: device)
             case .files: FilesPane(device: device)
             case .commands: CommandsPane(device: device)

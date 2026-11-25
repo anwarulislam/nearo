@@ -58,10 +58,21 @@ extension View {
             .overlay { shape.strokeBorder(WorkspaceColor.hairline).allowsHitTesting(false) }
     }
 
-    func workspaceListRow() -> some View {
-        padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+    func workspaceSelection(_ selected: Bool) -> some View {
+        background(selected ? Color.primary.opacity(0.06) : .clear, in: .rect(cornerRadius: 7))
+    }
+
+    func workspaceListRow(selected: Bool = false) -> some View {
+        HStack(spacing: 4) {
+            self.frame(maxWidth: .infinity, alignment: .leading)
+            if selected { WorkspaceSelectionCheck() }
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+        .foregroundStyle(Color.primary)
+        .workspaceSelection(selected)
+        .background { if selected { ThemedListSelection() } }
+        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
     }
 
     func workspaceField() -> some View {
@@ -69,6 +80,33 @@ extension View {
         return background { WorkspaceFrost(shape: shape, role: .field) }
             .overlay { shape.strokeBorder(WorkspaceColor.hairline).allowsHitTesting(false) }
     }
+}
+
+struct WorkspaceSelectionCheck: View {
+    var body: some View {
+        WorkspaceIcon.check.view(13).foregroundStyle(WorkspacePaint(role: .accent))
+    }
+}
+
+/// Keep native List keyboard navigation and accessibility while the row paints
+/// its own theme color, including when focus moves to the toolbar search field.
+private struct ThemedListSelection: NSViewRepresentable {
+    final class Marker: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            var ancestor = superview
+            while let view = ancestor {
+                if let table = view as? NSTableView {
+                    table.selectionHighlightStyle = .none
+                    break
+                }
+                ancestor = view.superview
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Marker { Marker() }
+    func updateNSView(_ nsView: Marker, context: Context) {}
 }
 
 struct WorkspaceIconButton: View {
@@ -113,6 +151,10 @@ struct WorkspaceLabel: View {
     }
 }
 
+enum WorkspaceSplitMetrics {
+    static let listInset: CGFloat = 16
+}
+
 struct WorkspaceSplit<ListContent: View, Detail: View>: View {
     @ViewBuilder var list: ListContent
     @ViewBuilder var detail: Detail
@@ -130,21 +172,31 @@ struct WorkspaceSplit<ListContent: View, Detail: View>: View {
 }
 
 struct WorkspaceSearch: View {
+    @Environment(\.workspaceTheme) private var theme
     let placeholder: String
     @Binding var query: String
+    @FocusState private var focused: Bool
+
+    static var toolbarHeight: CGFloat {
+        if #available(macOS 26, *) { return 36 }
+        return 28
+    }
 
     var body: some View {
         HStack(spacing: 6) {
-            WorkspaceIcon.search.view(14)
-            TextField(placeholder, text: $query).textFieldStyle(.plain)
+            WorkspaceIcon.search.view(14).accessibilityHidden(true)
+            TextField(placeholder, text: $query).textFieldStyle(.plain).focused($focused)
+                .accessibilityLabel(placeholder)
                 .foregroundStyle(.primary)
             if !query.isEmpty {
                 Button { query = "" } label: { WorkspaceIcon.close.view(12) }
                     .buttonStyle(.borderless).accessibilityLabel("Clear search")
             }
         }
-        .foregroundStyle(.secondary).padding(.horizontal, 8).frame(height: 29)
-        .workspaceField()
+        .foregroundStyle(theme.color(.accent)).padding(.horizontal, 12).frame(height: Self.toolbarHeight)
+        .background(theme.color(.field).opacity(0.32), in: Capsule())
+        .glassCapsule()
+        .overlay { Capsule().strokeBorder(theme.color(.accent).opacity(focused ? 0.7 : 0.2)) }
     }
 }
 

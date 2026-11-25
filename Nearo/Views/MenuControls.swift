@@ -66,46 +66,57 @@ struct MenuControl: View {
 struct MenuDeviceHeader: View {
     @Environment(\.workspaceTheme) private var theme
     let device: DeviceViewModel
-    let action: () -> Void
+    let openDevice: () -> Void
+    let chooseDevice: () -> Void
     @State private var hovered = false
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
+        HStack(spacing: 0) {
+            Button(action: openDevice) {
                 Image(systemName: device.deviceType.systemImageName)
                     .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(theme.badgeInk)
                     .frame(width: 36, height: 36)
                     .background(.white, in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(device.name).font(.system(size: 13, weight: .semibold))
-                    HStack(spacing: 6) {
-                        Circle().fill(.green).frame(width: 6, height: 6)
-                        Text("Connected")
-                        if let battery = device.batteryPercent {
-                            Label("\(battery)%", systemImage: DeviceSymbols.battery(battery, charging: device.isCharging))
-                        }
-                        if let network = device.networkType { Text(network) }
-                        if device.isViaTailscale {
-                            Image(systemName: "point.3.connected.trianglepath.dotted").accessibilityLabel("Tailscale")
-                        }
-                    }
-                    .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.primary.opacity(0.72))
-                }
-                .lineLimit(1)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                    .opacity(hovered ? 1 : 0)
+                    .padding(.leading, 14).padding(.trailing, 5)
+                    .frame(height: 64).contentShape(.rect)
             }
-            .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+            .accessibilityLabel("Open " + device.name + " in Nearo")
+            .help("Open " + device.name + " in Nearo")
+            Button(action: chooseDevice) {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(device.name).font(.system(size: 13, weight: .semibold))
+                        HStack(spacing: 6) {
+                            ConnectionDot(connected: device.isConnected)
+                            Text(device.isConnected ? "Connected" : device.statusLine)
+                            if device.isConnected, let battery = device.batteryPercent {
+                                Label("\(battery)%", systemImage: DeviceSymbols.battery(battery, charging: device.isCharging))
+                            }
+                            if device.isConnected, let network = device.networkType { Text(network) }
+                            if device.isConnected && device.isViaTailscale {
+                                Image(systemName: "point.3.connected.trianglepath.dotted").accessibilityLabel("Tailscale")
+                            }
+                        }
+                        .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.primary.opacity(0.72))
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                        .opacity(hovered ? 1 : 0)
+                }
+                .padding(.leading, 5).padding(.trailing, 14)
+                .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .onHover { hovered = $0 }
+            .accessibilityLabel("Devices, " + device.name)
+            .accessibilityValue(device.statusLine)
+            .help("Switch device")
         }
-        .buttonStyle(MenuGlassStyle(hovered: hovered, radius: 32))
-        .onHover { hovered = $0 }
-        .accessibilityLabel("Devices, " + device.name)
-        .accessibilityValue(device.statusLine)
-        .help("Switch device")
+        .buttonStyle(.plain)
+        .glassPanel(radius: 32)
     }
 }
 
