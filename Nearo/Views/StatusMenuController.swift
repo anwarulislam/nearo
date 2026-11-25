@@ -7,6 +7,7 @@ final class StatusMenuController: NSObject {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let model: NearoAppModel
     private let openMain: () -> Void
+    private let navigation = MenuNavigation()
     private var panel: NSPanel?
     private var outsideClick: Any?
     private var localEvent: Any?
@@ -35,7 +36,16 @@ final class StatusMenuController: NSObject {
 
     @objc private func toggle() {
         if panel != nil { dismiss(); return }
-        guard let button = item.button, let screen = button.window?.screen else { return }
+        _ = show(.controls)
+    }
+
+    func show(_ page: MenuNavigation.Page) -> Bool {
+        guard let button = item.button, let screen = button.window?.screen else { return false }
+        navigation.page = page
+        if let panel {
+            panel.makeKeyAndOrderFront(nil)
+            return true
+        }
         let panel = StatusPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
@@ -48,7 +58,8 @@ final class StatusMenuController: NSObject {
         panel.setAccessibilityLabel("Nearo controls")
         self.panel = panel
         var controls = MenuBarView(appModel: model)
-        let navigation = controls.navigation
+        let navigation = self.navigation
+        controls.navigation = navigation
         controls.onDismiss = { [weak self] in self?.dismiss() }
         controls.onOpenMain = { [weak self] in
             self?.dismiss()
@@ -90,6 +101,7 @@ final class StatusMenuController: NSObject {
             }
             return event
         }
+        return true
     }
 
     private func position(_ panel: NSPanel, size: CGSize) {

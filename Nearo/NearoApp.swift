@@ -16,6 +16,7 @@ final class NearoAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let menuModel {
             statusMenu = StatusMenuController(model: menuModel) { [weak self] in self?.mainWindowAction?(id: "main") }
+            NearoControlSession.showPanel = { [weak self] page in self?.statusMenu?.show(page) ?? false }
         }
     }
 

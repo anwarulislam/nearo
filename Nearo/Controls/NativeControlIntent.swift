@@ -2,11 +2,12 @@ import AppIntents
 import Foundation
 
 enum NearoControlAction: String, AppEnum {
-    case ring, clipboard, sendFiles, playback
+    case ring, clipboard, sendFiles, playback, switchDevice, nowPlaying
 
     static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Nearo action")
     static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
-        .ring: "Ring Phone", .clipboard: "Send Clipboard", .sendFiles: "Send Files", .playback: "Play or Pause"
+        .ring: "Ring Phone", .clipboard: "Send Clipboard", .sendFiles: "Send Files", .playback: "Play or Pause",
+        .switchDevice: "Switch Device", .nowPlaying: "Now Playing on Phone"
     ]
 }
 
@@ -31,20 +32,31 @@ struct NativeControlIntent: AppIntent {
         #if NEARO_CONTROL_EXTENSION
         throw ControlFailure("Open Nearo to use this control.")
         #else
-        guard let device = NearoControlSession.model?.primaryDevice else {
-            throw ControlFailure("Connect a paired device in Nearo first.")
+        func selectedDevice() throws -> DeviceViewModel {
+            guard let device = NearoControlSession.model?.primaryDevice else {
+                throw ControlFailure("Connect a paired device in Nearo first.")
+            }
+            return device
         }
         switch action {
-        case .ring: device.findMyPhone()
+        case .switchDevice, .nowPlaying:
+            if action == .nowPlaying { _ = try selectedDevice() }
+            guard NearoControlSession.showPanel?(action == .switchDevice ? .devices : .media) == true else {
+                throw ControlFailure("Nearo’s menu is unavailable. Open Nearo and try again.")
+            }
+        case .ring: try selectedDevice().findMyPhone()
         case .clipboard:
+            let device = try selectedDevice()
             guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty,
                   device.shareClipboardText(text) else {
                 throw ControlFailure("Copy some text and enable clipboard sharing for this device.")
             }
         case .sendFiles:
+            let device = try selectedDevice()
             let files = FilePicker.chooseFiles(sendingTo: device.name)
             if !files.isEmpty { device.sendFiles(files) }
         case .playback:
+            let device = try selectedDevice()
             guard device.hasNowPlaying else { throw ControlFailure("Start playing media on the selected device first.") }
             device.playPauseMedia()
         }
@@ -61,6 +73,7 @@ private struct ControlFailure: LocalizedError {
 import AppKit
 
 @MainActor enum NearoControlSession {
+    static var showPanel: ((MenuNavigation.Page) -> Bool)?
     static weak var model: NearoAppModel?
 }
 #endif

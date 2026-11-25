@@ -21,7 +21,16 @@ import Testing
         }
         #expect(rings == model.connectedDevices.map(\.id))
 
+        let previousPanel = NearoControlSession.showPanel
+        defer { NearoControlSession.showPanel = previousPanel }
+        var pages: [MenuNavigation.Page] = []
+        NearoControlSession.showPanel = { pages.append($0); return true }
+        _ = try await NativeControlIntent(.nowPlaying).perform()
         model.connectedDevices = []
+        _ = try await NativeControlIntent(.switchDevice).perform()
+        await #expect(throws: (any Error).self) { try await NativeControlIntent(.nowPlaying).perform() }
+        #expect(pages == [.media, .devices])
+
         await #expect(throws: (any Error).self) { try await NativeControlIntent(.ring).perform() }
     }
 }
