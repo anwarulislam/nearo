@@ -108,7 +108,7 @@ public struct MainWindowView: View {
                 .disabled(appModel.settingsTab != nil)
                 .accessibilityHidden(appModel.settingsTab != nil)
             if let tab = appModel.settingsTab {
-                SettingsView(viewModel: appModel.settingsModel, tab: Binding(get: { appModel.settingsTab ?? tab },
+                SettingsView(viewModel: appModel.settingsModel, webAccess: appModel.webAccess, tab: Binding(get: { appModel.settingsTab ?? tab },
                                                                             set: { appModel.settingsTab = $0 }))
             }
         }

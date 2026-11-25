@@ -24,6 +24,7 @@ enum SettingsTab: String, CaseIterable {
 
 public struct SettingsView: View {
     @Bindable var viewModel: SettingsViewModel
+    private var webAccess: WebAccess?
     private var tab: Binding<SettingsTab>?
     @State private var localTab = SettingsTab.general
 
@@ -31,8 +32,9 @@ public struct SettingsView: View {
         self.viewModel = viewModel
     }
 
-    init(viewModel: SettingsViewModel, tab: Binding<SettingsTab>) {
+    init(viewModel: SettingsViewModel, webAccess: WebAccess, tab: Binding<SettingsTab>) {
         self.viewModel = viewModel
+        self.webAccess = webAccess
         self.tab = tab
     }
 
@@ -50,7 +52,7 @@ public struct SettingsView: View {
             .padding(.horizontal, 24).padding(.vertical, 18)
             Group {
                 switch selection.wrappedValue {
-                case .general: GeneralSettings(viewModel: viewModel)
+                case .general: GeneralSettings(viewModel: viewModel, webAccess: webAccess)
                 case .devices: DevicesSettings(viewModel: viewModel)
                 case .files: FilesSettings(viewModel: viewModel)
                 case .permissions: PermissionsSettings(viewModel: viewModel)
@@ -259,6 +261,7 @@ struct AboutSettings: View {
 
 private struct GeneralSettings: View {
     @Bindable var viewModel: SettingsViewModel
+    var webAccess: WebAccess?
     @State private var name = ""
     @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.system
     @AppStorage(MotionPreference.key) private var reduceMotion = false
@@ -312,6 +315,7 @@ private struct GeneralSettings: View {
                 }
             }
 
+            if let webAccess { WebAccessSettings(access: webAccess) }
             TailscaleSection(viewModel: viewModel)
             BluetoothSection(viewModel: viewModel)
 
@@ -332,6 +336,33 @@ private struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+private struct WebAccessSettings: View {
+    let access: WebAccess
+
+    var body: some View {
+        Section("Web access") {
+            Toggle("Serve Nearo in a browser", isOn: Binding(get: { access.enabled }, set: access.setEnabled))
+            if let link = access.link {
+                LabeledContent("Local address", value: link.absoluteString.components(separatedBy: "#")[0])
+                HStack {
+                    Text("Available only on this Mac while Nearo is running.").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Copy private link") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(link.absoluteString, forType: .string)
+                    }
+                    Link("Open in Browser", destination: link)
+                }
+            } else if let problem = access.problem {
+                Text(problem).foregroundStyle(.secondary)
+                Button("Retry") { access.setEnabled(true) }
+            } else if access.enabled {
+                ProgressView().controlSize(.small)
+            }
+        }
     }
 }
 

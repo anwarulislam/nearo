@@ -1,0 +1,123 @@
+import XCTest
+import WebKit
+@testable import Nearo
+
+@MainActor
+final class WebAccessTests: XCTestCase {
+    private func waitUntil(line: Int = #line, _ condition: () async throws -> Bool) async throws {
+        for _ in 0..<100 {
+            if try await condition() { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw WebFailure("Timed out waiting for the browser workspace at check \(line).")
+    }
+
+    func testBrowserTracksDeviceStateAndDispatchesActions() async throws {
+        let model = NearoAppModel.mock()
+        let phone = try XCTUnwrap(model.selectedDevice)
+        var rings = 0
+        phone.onFindPhone = { rings += 1 }
+        var sentMessage: String?
+        phone.onSendSMS = { _, message, _, _ in sentMessage = message }
+
+        let suite = "NearoWebTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let access = WebAccess(model: model, defaults: defaults)
+        defer {
+            access.setEnabled(false)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        access.restore()
+        XCTAssertFalse(access.enabled)
+        access.setEnabled(true)
+        try await waitUntil { access.link != nil }
+        let link = try XCTUnwrap(access.link)
+        let base = try XCTUnwrap(URL(string: "/", relativeTo: link)?.absoluteURL)
+        XCTAssertEqual(base.host, "127.0.0.1")
+        let (_, unauthorized) = try await URLSession.shared.data(from: base.appendingPathComponent("api/state"))
+        XCTAssertEqual((unauthorized as? HTTPURLResponse)?.statusCode, 401)
+
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let browser = WKWebView(frame: CGRect(x: 0, y: 0, width: 1100, height: 720), configuration: configuration)
+        // WebKit's page-visibility API and image loader require an attached document.
+        let window = NSWindow(contentRect: browser.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = browser
+        window.orderFrontRegardless()
+        defer { window.close() }
+        browser.load(URLRequest(url: link))
+        func js(_ source: String) async throws -> Any? { try await browser.evaluateJavaScript(source) }
+        try await waitUntil {
+            try await js("document.querySelector('.device-description h1')?.textContent === 'Pixel 9 Pro'") as? Bool == true
+        }
+        let screenshot = XCTAttachment(image: try await browser.takeSnapshot(configuration: nil))
+        screenshot.name = "Nearo browser overview"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        _ = try await js("document.querySelector('[data-action=ring]').click()")
+        try await waitUntil { rings == 1 }
+
+        for page in ["Messages", "Photos", "Contacts", "Notifications", "Files", "Commands", "Settings"] {
+            _ = try await js("document.querySelector('#sidebar [data-page=\(page)]').click()")
+            try await waitUntil {
+                try await js("document.querySelector('#content')?.dataset.view === '\(page)' && document.querySelector('#content .wrap') !== null") as? Bool == true
+            }
+            if page == "Messages" {
+                _ = try await js("document.getElementById('draft').value='browser integration test'; document.getElementById('sms').requestSubmit()")
+                try await waitUntil { sentMessage == "browser integration test" }
+            }
+            if page == "Photos" {
+                try await waitUntil { try await js("document.querySelector('.thumb img')?.naturalWidth > 0") as? Bool == true }
+            }
+        }
+        phone.name = "Updated phone"
+        try await waitUntil { try await js("document.querySelector('.device.active b')?.textContent === 'Updated phone'") as? Bool == true }
+        XCTAssertEqual(model.selectedDeviceId, phone.id)
+        _ = try await js("document.querySelector('[data-device=mock_tablet]').click()")
+        try await waitUntil { try await js("document.querySelector('.device-description h1')?.textContent === 'Galaxy Tab S9'") as? Bool == true }
+        XCTAssertEqual(model.selectedDeviceId, phone.id, "Browser navigation is independent of the native selection.")
+
+        let oldToken = try XCTUnwrap(link.fragment)
+        access.setEnabled(false)
+        XCTAssertNil(access.link)
+        XCTAssertFalse(defaults.bool(forKey: WebAccess.preference))
+        try await waitUntil {
+            do { _ = try await URLSession.shared.data(from: base); return false }
+            catch { return true }
+        }
+        defaults.set(true, forKey: WebAccess.preference)
+        access.restore()
+        try await waitUntil { access.link != nil }
+        let newLink = try XCTUnwrap(access.link)
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "/api/state", relativeTo: newLink)))
+        request.setValue("Bearer " + oldToken, forHTTPHeaderField: "Authorization")
+        let (_, expired) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((expired as? HTTPURLResponse)?.statusCode, 401)
+
+        request = URLRequest(url: try XCTUnwrap(URL(string: "/api/action", relativeTo: newLink)))
+        request.httpMethod = "POST"
+        request.setValue("Bearer " + (newLink.fragment ?? ""), forHTTPHeaderField: "Authorization")
+        request.setValue("https://example.invalid", forHTTPHeaderField: "Origin")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(#"{"name":"ring","device":"mock_phone"}"#.utf8)
+        let (_, wrongOrigin) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((wrongOrigin as? HTTPURLResponse)?.statusCode, 403)
+        XCTAssertEqual(rings, 1)
+
+        request.httpBody = Data(#"{"name":"stopWeb"}"#.utf8)
+        request.setValue("http://127.0.0.1:" + String(try XCTUnwrap(newLink.port)), forHTTPHeaderField: "Origin")
+        let (_, stopped) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((stopped as? HTTPURLResponse)?.statusCode, 200)
+        try await waitUntil { !access.enabled && access.link == nil }
+    }
+
+    func testRequestReaderHandlesSplitBodiesAndBoundsHeaders() throws {
+        let head = "POST /api/action HTTP/1.1\r\nHost: 127.0.0.1:9000\r\nContent-Length: 2\r\n\r\n"
+        let query = "GET /api/image?id=A+B%2BC HTTP/1.1\r\nHost: 127.0.0.1:9000\r\n\r\n"
+        XCTAssertEqual(try WebRequest.parse(Data(query.utf8))?.query["id"], "A B+C")
+        XCTAssertNil(try WebRequest.parse(Data((head + "{").utf8)))
+        XCTAssertEqual(try WebRequest.parse(Data((head + "{}").utf8))?.body, Data("{}".utf8))
+        XCTAssertThrowsError(try WebRequest.parse(Data(repeating: 65, count: 20_000)))
+    }
+}
