@@ -35,6 +35,10 @@ A fully native Swift/SwiftUI client with no third-party dependencies, about 1.5 
 - Terminology: devices are "paired" (trusted) or "nearby" (discovered, unpaired); "Find Phone" rings the phone; "Commands" are user-defined Mac shell commands the phone can trigger.
 - Undecided: code signing and notarization; any platform beyond macOS.
 
+## Main window design
+
+The device sidebar and its seven sections follow the Nearo HTML draft. Settings opens in the main window, and Device Settings opens its Devices tab. New sections should use the adaptive colors, original outline icons and shared controls in `Nearo/Views/Components/WorkspaceDesign.swift`. Use grouped surfaces for content and native Liquid Glass for floating actions, with the material fallback on macOS 15.
+
 ## Brand Commitments
 
 - Name: Nearo.

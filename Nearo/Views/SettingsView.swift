@@ -6,35 +6,63 @@
 import SwiftUI
 import UserNotifications
 
+enum WorkspaceAppearance: String, CaseIterable {
+    case system, light, dark
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
+
+enum SettingsTab: String, CaseIterable {
+    case general, devices, files, permissions, about
+}
+
 public struct SettingsView: View {
     @Bindable var viewModel: SettingsViewModel
+    private var tab: Binding<SettingsTab>?
+    @State private var localTab = SettingsTab.general
 
     public init(viewModel: SettingsViewModel) {
         self.viewModel = viewModel
     }
 
+    init(viewModel: SettingsViewModel, tab: Binding<SettingsTab>) {
+        self.viewModel = viewModel
+        self.tab = tab
+    }
+
     public var body: some View {
-        TabView {
-            Tab("General", systemImage: "gearshape") {
-                GeneralSettings(viewModel: viewModel)
+        let selection = tab ?? $localTab
+        VStack(spacing: 0) {
+            Picker("Settings", selection: selection) {
+                ForEach(SettingsTab.allCases, id: \.self) { tab in
+                    Text(tab.rawValue.capitalized).tag(tab)
+                }
             }
-            Tab("Devices", systemImage: "iphone.gen3") {
-                DevicesSettings(viewModel: viewModel)
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 560)
+            .padding(.horizontal, 24).padding(.vertical, 18)
+            Group {
+                switch selection.wrappedValue {
+                case .general: GeneralSettings(viewModel: viewModel)
+                case .devices: DevicesSettings(viewModel: viewModel)
+                case .files: FilesSettings(viewModel: viewModel)
+                case .permissions: PermissionsSettings(viewModel: viewModel)
+                case .about: AboutSettings()
+                }
             }
-            Tab("Files", systemImage: "folder") {
-                FilesSettings(viewModel: viewModel)
-            }
-            Tab("Permissions", systemImage: "hand.raised") {
-                PermissionsSettings(viewModel: viewModel)
-            }
-            Tab("About", systemImage: "info.circle") {
-                AboutSettings()
-            }
+            .scrollContentBackground(.hidden)
+            .frame(maxWidth: 800)
         }
-        .frame(width: 560, height: 460)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(WorkspaceColor.background)
         .onAppear { viewModel.refresh() }
-        .onAppear { AppPresence.windowDidAppear() }
-        .onDisappear { AppPresence.windowDidDisappear() }
     }
 }
 
@@ -232,6 +260,7 @@ struct AboutSettings: View {
 private struct GeneralSettings: View {
     @Bindable var viewModel: SettingsViewModel
     @State private var name = ""
+    @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.system
     @AppStorage(MotionPreference.key) private var reduceMotion = false
     @AppStorage(OneTimeCode.autoCopyKey) private var copyCodes = false
     @AppStorage(CallMediaPauser.settingKey) private var pauseMediaDuringCalls = true
@@ -252,6 +281,11 @@ private struct GeneralSettings: View {
             }
 
             Section {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(WorkspaceAppearance.allCases, id: \.self) { choice in
+                        Text(choice.rawValue.capitalized).tag(choice)
+                    }
+                }
                 Toggle("Open at Login", isOn: Binding(
                     get: { viewModel.launchAtLogin },
                     set: { viewModel.setLaunchAtLogin($0) }

@@ -37,6 +37,13 @@ public final class NearoAppModel {
     public var offlineDevices: [DeviceViewModel] = []
     public var incomingPairRequest: PairRequestViewModel?
     public var selectedDeviceId: String?
+    var settingsTab: SettingsTab?
+    @ObservationIgnored lazy var settingsModel: SettingsViewModel = {
+        #if DEBUG
+        if isMockMode { return .mock() }
+        #endif
+        return .shared
+    }()
     public var isShowingConnectByIP = false
     public var isRunning: Bool = false
     public var notificationAuthStatus: UNAuthorizationStatus = .authorized
@@ -251,6 +258,9 @@ public final class NearoAppModel {
         let service = NearoService.shared
 
         vm.onPing = { service.sendPing(to: deviceId) }
+        vm.onShareClipboardText = { text in
+            service.clipboardPlugin.broadcastClipboard(content: text, to: deviceId)
+        }
         vm.onSendClipboard = {
             if let text = NSPasteboard.general.string(forType: .string) {
                 service.clipboardPlugin.broadcastClipboard(content: text)

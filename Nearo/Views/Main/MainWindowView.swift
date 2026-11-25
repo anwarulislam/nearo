@@ -1,70 +1,38 @@
-//
-//  MainWindowView.swift
-//  Tether
-//
-//  The main window: devices in a sidebar, and the selected device on the
-//  right, with its sections as tabs in the toolbar.
-//
-
 import SwiftUI
 
 enum DeviceSection: String, CaseIterable, Identifiable {
     case overview, messages, photos, contacts, notifications, files, commands
 
     var id: Self { self }
+    var title: String { rawValue.capitalized }
 
-    var title: String {
+    var icon: WorkspaceIcon {
         switch self {
-        case .overview: "Overview"
-        case .messages: "Messages"
-        case .photos: "Photos"
-        case .contacts: "Contacts"
-        case .notifications: "Notifications"
-        case .files: "Files"
-        case .commands: "Commands"
+        case .overview: .home
+        case .messages: .message
+        case .photos: .image
+        case .contacts: .users
+        case .notifications: .bell
+        case .files: .folder
+        case .commands: .terminal
         }
     }
 
-    var systemImage: String {
-        switch self {
-        case .overview: "iphone.gen3"
-        case .messages: "bubble.left.and.bubble.right.fill"
-        case .photos: "photo.stack.fill"
-        case .contacts: "person.2.fill"
-        case .notifications: "bell.fill"
-        case .files: "folder.fill"
-        case .commands: "terminal.fill"
-        }
-    }
-}
-
-/// What the sidebar can select. Selecting a device shows its overview.
-enum SidebarItem: Hashable {
-    case device(String)
-    case section(String, DeviceSection)
-
-    var deviceId: String {
-        switch self {
-        case .device(let id), .section(let id, _): id
-        }
-    }
-
-    var section: DeviceSection {
-        switch self {
-        case .device: .overview
-        case .section(_, let section): section
-        }
-    }
-
-    init(deviceId: String, section: DeviceSection) {
-        self = section == .overview ? .device(deviceId) : .section(deviceId, section)
+    func isAvailable(for device: DeviceViewModel) -> Bool {
+        device.isConnected || self == .overview ||
+            (self == .photos && !device.photos.isEmpty) ||
+            (self == .contacts && !device.contacts.isEmpty)
     }
 }
 
 public struct MainWindowView: View {
     @Bindable var appModel: NearoAppModel
-    @State private var selection: SidebarItem?
     @State private var section: DeviceSection
+    @State private var hidesSidebar = false
+    @State private var compactSidebarOpen = false
+    @State private var clipboardDevice: DeviceViewModel?
+    @State private var deviceToUnpair: DeviceViewModel?
+    @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.system
 
     public init(appModel: NearoAppModel) {
         self.init(appModel: appModel, initialSection: .overview)
@@ -72,205 +40,263 @@ public struct MainWindowView: View {
 
     init(appModel: NearoAppModel, initialSection: DeviceSection) {
         self.appModel = appModel
-        _selection = State(initialValue: appModel.selectedDeviceId.map(SidebarItem.device))
         _section = State(initialValue: initialSection)
     }
 
+    private var visibleSection: DeviceSection {
+        guard let device = appModel.selectedDevice, section.isAvailable(for: device) else { return .overview }
+        return section
+    }
+
     public var body: some View {
-        NavigationSplitView {
-            DeviceSidebar(appModel: appModel, selection: $selection) {
-                appModel.isShowingConnectByIP = true
-            }
-            .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 320)
-        } detail: {
-            detail
-        }
-        .frame(minWidth: 760, minHeight: 520)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                SettingsLink {
-                    Label("Settings", systemImage: "gearshape")
+        GeometryReader { geometry in
+            let compact = geometry.size.width <= 800
+            let showsSidebar = compact ? compactSidebarOpen : !hidesSidebar
+            let sidebarWidth: CGFloat = geometry.size.width <= 1100 ? 210 : 222
+            ZStack(alignment: .leading) {
+                HStack(spacing: 0) {
+                    if showsSidebar && !compact {
+                        sidebar { hidesSidebar = true }.frame(width: sidebarWidth)
+                    }
+                    VStack(spacing: 0) {
+                        toolbar(showsSidebar: showsSidebar) {
+                            if compact { compactSidebarOpen = true } else { hidesSidebar = false }
+                        }
+                        Divider()
+                        detail
+                            .environment(\.isCompactWorkspace, compact)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .background(WorkspaceColor.background)
                 }
-                .help("Settings")
+                if compact && showsSidebar {
+                    Color.black.opacity(0.18).onTapGesture { compactSidebarOpen = false }
+                    sidebar { compactSidebarOpen = false }.frame(width: 222)
+                }
             }
         }
+        .ignoresSafeArea(.container, edges: .top)
+        .frame(minWidth: 760, minHeight: 520)
+        .preferredColorScheme(appearance.colorScheme)
+        .sheet(item: $clipboardDevice) { ClipboardSheet(device: $0) }
         .sheet(isPresented: $appModel.isShowingConnectByIP) {
             ConnectByIPSheet { await appModel.addManualPeer(address: $0) }
         }
-        .sheet(item: pairRequestBinding) { request in
-            PairRequestSheet(
-                request: request,
-                onAccept: { appModel.acceptIncomingPairRequest(request) },
-                onDecline: { appModel.rejectIncomingPairRequest() }
-            )
+        .sheet(item: Binding(get: { appModel.incomingPairRequest }, set: { _ in })) { request in
+            PairRequestSheet(request: request, onAccept: { appModel.acceptIncomingPairRequest(request) },
+                             onDecline: { appModel.rejectIncomingPairRequest() })
         }
-        .onAppear { appModel.checkNotificationStatus() }
-        .onChange(of: selection) {
-            if let id = selection?.deviceId, id != appModel.selectedDeviceId {
-                appModel.selectedDeviceId = id
-            }
-        }
-        .onChange(of: appModel.selectedDeviceId) {
-            // The model may pick a device itself (first launch, menu bar, unpair).
-            if selection?.deviceId != appModel.selectedDeviceId {
-                selection = appModel.selectedDeviceId.map(SidebarItem.device)
-            }
-        }
-        .onAppear { AppPresence.windowDidAppear() }
-        .onDisappear { AppPresence.windowDidDisappear() }
-    }
-
-    @ViewBuilder
-    private var detail: some View {
-        if let selection, let device = appModel.allDevices.first(where: { $0.id == selection.deviceId }) {
-            DeviceDetailView(
-                device: device,
-                appModel: appModel,
-                section: (device.isConnected || section == .contacts || (section == .photos && !device.photos.isEmpty)) ? section : .overview,
-                onSelectSection: { section = $0 },
-                onConnectByIP: { appModel.isShowingConnectByIP = true }
-            )
-        } else if appModel.allDevices.isEmpty {
-            OnboardingView(appModel: appModel) {
-                appModel.isShowingConnectByIP = true
-            }
-        } else {
-            ContentUnavailableView("No Device Selected", systemImage: "iphone.gen3", description: Text("Choose a device in the sidebar."))
-        }
-    }
-
-    /// The sheet can only be closed by answering it, which clears the request in the model.
-    private var pairRequestBinding: Binding<PairRequestViewModel?> {
-        Binding(get: { appModel.incomingPairRequest }, set: { _ in })
-    }
-}
-
-// MARK: - Sidebar
-
-struct DeviceSidebar: View {
-    let appModel: NearoAppModel
-    @Binding var selection: SidebarItem?
-    let onConnectByIP: () -> Void
-
-    @State private var deviceToUnpair: DeviceViewModel?
-
-    private var pairedRows: [SidebarRow] {
-        appModel.pairedDevices.map { SidebarRow(item: .device($0.id), device: $0) }
-    }
-
-    var body: some View {
-        List(selection: $selection) {
-            if !appModel.pairedDevices.isEmpty {
-                Section("My Devices") {
-                    ForEach(pairedRows) { row in
-                        SidebarRowView(row: row)
-                            .tag(row.item)
-                            .contextMenu { contextMenu(for: row.device) }
-                    }
-                }
-            }
-
-            // Discovery runs in the background; the section appears once
-            // an unpaired device has been found.
-            if !appModel.availableDevices.isEmpty {
-                Section("Nearby") {
-                    ForEach(appModel.availableDevices) { device in
-                        SidebarRowView(row: SidebarRow(item: .device(device.id), device: device))
-                            .tag(SidebarItem.device(device.id))
-                    }
-                }
-            }
-        }
-        .listStyle(.sidebar)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            Button(action: onConnectByIP) {
-                Label("Connect by Address…", systemImage: "plus.circle")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.borderless)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-        }
-        .confirmationDialog(
-            "Unpair \(deviceToUnpair?.name ?? "device")?",
-            isPresented: Binding(get: { deviceToUnpair != nil }, set: { if !$0 { deviceToUnpair = nil } }),
-            presenting: deviceToUnpair
-        ) { device in
+        .confirmationDialog("Unpair \(deviceToUnpair?.name ?? "device")?",
+                            isPresented: Binding(get: { deviceToUnpair != nil }, set: { if !$0 { deviceToUnpair = nil } }),
+                            presenting: deviceToUnpair) { device in
             Button("Unpair", role: .destructive) { device.unpair() }
         } message: { device in
             Text("You'll need to pair again from \(device.name) to reconnect.")
         }
+        .onAppear {
+            appModel.checkNotificationStatus()
+            AppPresence.windowDidAppear()
+        }
+        .onDisappear { AppPresence.windowDidDisappear() }
+        .onChange(of: appModel.selectedDeviceId) { section = .overview }
     }
 
-    @ViewBuilder
-    private func contextMenu(for device: DeviceViewModel) -> some View {
-        if device.isConnected {
-            Button("Ring Phone", systemImage: "iphone.radiowaves.left.and.right") { device.findMyPhone() }
-            Button("Send Files…", systemImage: "paperplane") {
-                device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name))
+    @ViewBuilder private var detail: some View {
+        ZStack {
+            devicePage
+                .opacity(appModel.settingsTab == nil ? 1 : 0)
+                .disabled(appModel.settingsTab != nil)
+                .accessibilityHidden(appModel.settingsTab != nil)
+            if let tab = appModel.settingsTab {
+                SettingsView(viewModel: appModel.settingsModel, tab: Binding(get: { appModel.settingsTab ?? tab },
+                                                                            set: { appModel.settingsTab = $0 }))
             }
-            Divider()
-        }
-        Button("Unpair…", systemImage: "link.badge.minus", role: .destructive) { deviceToUnpair = device }
-    }
-}
-
-struct SidebarRow: Identifiable {
-    let item: SidebarItem
-    let device: DeviceViewModel
-    var id: SidebarItem { item }
-}
-
-private struct SidebarRowView: View {
-    let row: SidebarRow
-
-    var body: some View {
-        switch row.item {
-        case .device:
-            DeviceRow(device: row.device)
-        case .section(_, let section):
-            Label(section.title, systemImage: section.systemImage)
-                .padding(.leading, 18)
-                .badge(badgeCount(for: section))
         }
     }
 
-    private func badgeCount(for section: DeviceSection) -> Int {
-        switch section {
-        case .notifications: row.device.notifications.count
-        case .messages: row.device.smsThreads.reduce(0) { $0 + $1.unreadCount }
-        case .files: row.device.activeTransferCount
-        case .overview, .photos, .contacts, .commands: 0
+    @ViewBuilder private var devicePage: some View {
+        if let device = appModel.selectedDevice {
+            DeviceDetailView(device: device, appModel: appModel, section: visibleSection,
+                             onSelectSection: select, onConnectByIP: connect, onClipboard: { clipboardDevice = device })
+                .id(device.id)
+        } else if appModel.allDevices.isEmpty {
+            OnboardingView(appModel: appModel, onConnectByIP: connect)
+        } else {
+            ContentUnavailableView("No Device Selected", systemImage: "iphone",
+                                   description: Text("Choose a device in the sidebar."))
         }
     }
-}
 
-struct DeviceRow: View {
-    let device: DeviceViewModel
-    var body: some View {
-        // A Label lets the sidebar size the icon from the user's
-        // "Sidebar icon size" setting, like every other sidebar on the Mac.
-        Label {
+    private func select(_ destination: DeviceSection) {
+        section = destination
+        appModel.settingsTab = nil
+        compactSidebarOpen = false
+    }
+
+    private func connect() {
+        compactSidebarOpen = false
+        appModel.isShowingConnectByIP = true
+    }
+
+    private func settings() {
+        appModel.settingsTab = .general
+        compactSidebarOpen = false
+    }
+
+    private func sidebar(collapse: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Spacer()
+                WorkspaceIconButton(title: "Hide sidebar", icon: .sidebar, action: collapse)
+            }
+            .padding(.trailing, 5).frame(height: 51)
+            .background { Color.clear.contentShape(.rect).gesture(WindowDragGesture()) }
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        WorkspaceBrand()
+                        Text("Nearo").font(.system(size: 16, weight: .semibold))
+                    }
+                    .padding(.horizontal, 8).padding(.bottom, 20)
+
+                    deviceGroup("My devices", devices: appModel.pairedDevices)
+                    if !appModel.availableDevices.isEmpty {
+                        deviceGroup("Nearby", devices: appModel.availableDevices)
+                    }
+                    if let device = appModel.selectedDevice, device.status != .available {
+                        sidebarHeading(device.name).padding(.top, 18)
+                        ForEach(DeviceSection.allCases) { destination in
+                            sidebarButton(destination.title, icon: destination.icon,
+                                          active: appModel.settingsTab == nil && visibleSection == destination,
+                                          count: destination == .notifications ? device.notifications.count : 0) {
+                                select(destination)
+                            }
+                            .disabled(!destination.isAvailable(for: device))
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Divider().padding(.vertical, 7)
+            sidebarButton("Connect a device", icon: .plus, footer: true, action: connect)
+            sidebarButton("Settings", icon: .settings, active: appModel.settingsTab != nil, footer: true, action: settings)
+            HStack(spacing: 6) {
+                WorkspaceIcon.shield.view(12)
+                Text(appModel.selectedDevice?.isViaTailscale == true ? "Tailscale connection" : "Local connection")
+            }
+            .font(.system(size: 10)).foregroundStyle(.secondary)
+            .padding(.horizontal, 9).padding(.top, 7)
+        }
+        .padding(.horizontal, 10).padding(.bottom, 12)
+        .background(WorkspaceColor.sidebar)
+        .overlay(alignment: .trailing) { Divider() }
+    }
+
+    private func sidebarHeading(_ title: String) -> some View {
+        Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            .padding(.horizontal, 9).padding(.bottom, 3)
+    }
+
+    private func deviceGroup(_ title: String, devices: [DeviceViewModel]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            sidebarHeading(title)
+            ForEach(devices) { device in
+                let selected = device.id == appModel.selectedDeviceId
+                Button {
+                    appModel.selectedDeviceId = device.id
+                    select(.overview)
+                } label: {
+                    HStack(spacing: 8) {
+                        Group {
+                            if device.deviceType == .phone { WorkspaceIcon.phone.view(22) }
+                            else if device.deviceType == .desktop || device.deviceType == .laptop { WorkspaceIcon.monitor.view(22) }
+                            else { Image(systemName: device.deviceType.systemImageName) }
+                        }
+                        .frame(width: 27).foregroundStyle(selected ? WorkspaceColor.blue : .secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(device.name).fontWeight(.medium)
+                            HStack(spacing: 4) {
+                                ConnectionDot(connected: device.isConnected)
+                                Text(device.statusLine).font(.system(size: 10)).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        if selected { WorkspaceIcon.check.view(13).foregroundStyle(WorkspaceColor.blue) }
+                    }
+                    .lineLimit(1).padding(.horizontal, 8).frame(height: 47)
+                    .background(selected ? Color.primary.opacity(0.06) : .clear, in: .rect(cornerRadius: 7))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    if device.isConnected {
+                        Button("Ring Phone") { device.findMyPhone() }
+                        Button("Send Files…") { device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name)) }
+                        if device.canLock { Button { device.lockDevice() } label: { WorkspaceLabel("Lock", .lock) } }
+                    }
+                    if device.status != .available {
+                        Button("Unpair…", role: .destructive) { deviceToUnpair = device }
+                    }
+                }
+            }
+        }
+    }
+
+    private func sidebarButton(_ title: String, icon: WorkspaceIcon, active: Bool = false,
+                               footer: Bool = false, count: Int = 0, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                icon.view().foregroundStyle(active ? .white : footer ? .secondary : WorkspaceColor.blue)
+                Text(title)
+                Spacer()
+                if count > 0 { Text(count, format: .number).font(.caption) }
+            }
+            .foregroundStyle(active ? Color.white : .primary)
+            .padding(.horizontal, 9).frame(height: 31)
+            .background(active ? WorkspaceColor.selection : .clear, in: .rect(cornerRadius: 6))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    private func toolbar(showsSidebar: Bool, expand: @escaping () -> Void) -> some View {
+        HStack(spacing: 6) {
+            if !showsSidebar {
+                WorkspaceIconButton(title: "Show sidebar", icon: .sidebar, action: expand)
+                    .padding(.leading, 65)
+            }
+            if appModel.settingsTab != nil {
+                Button { appModel.settingsTab = nil } label: {
+                    WorkspaceIcon.chevron.view(14).rotationEffect(.degrees(180))
+                }.buttonStyle(.borderless).accessibilityLabel("Back").help("Back")
+            }
             VStack(alignment: .leading, spacing: 1) {
-                Text(device.name)
-                    .lineLimit(1)
-                Text(device.statusLine)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                Text(appModel.settingsTab != nil ? "Settings" : appModel.selectedDevice == nil ? "Nearo" : visibleSection.title)
+                    .font(.system(size: 15, weight: .semibold))
+                Text(appModel.settingsTab != nil ? "Nearo" : appModel.selectedDevice?.name ?? "Devices")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-        } icon: {
-            // Connected devices keep the sidebar's own icon colouring (accent,
-            // white when selected); only devices out of reach are dimmed.
-            if device.isConnected {
-                Image(systemName: device.deviceType.systemImageName)
-            } else {
-                Image(systemName: device.deviceType.systemImageName)
-                    .foregroundStyle(.secondary)
+            Spacer()
+            if let device = appModel.selectedDevice, appModel.settingsTab == nil {
+                ConnectionDot(connected: device.isConnected)
+                Text(device.isConnected ? "Connected" : device.status == .available ? "Nearby" : "Offline")
+                    .font(.caption).foregroundStyle(.secondary)
+                Divider().frame(height: 23).padding(.horizontal, 4)
+                Group {
+                    WorkspaceIconButton(title: "Ring phone", icon: .ring) { device.findMyPhone() }
+                    WorkspaceIconButton(title: "Share clipboard", icon: .clipboard) { clipboardDevice = device }
+                    WorkspaceIconButton(title: "Send files", icon: .send) { device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name)) }
+                }.disabled(!device.isConnected)
+                Divider().frame(height: 23).padding(.horizontal, 4)
+            }
+            if appModel.settingsTab == nil {
+                WorkspaceIconButton(title: "Settings", icon: .settings, action: settings)
             }
         }
-        .accessibilityElement(children: .combine)
+        .padding(.horizontal, 20).frame(height: 57)
+        .background { WorkspaceColor.toolbar.gesture(WindowDragGesture()) }
     }
 }
 
@@ -288,6 +314,15 @@ public struct NearoCommands: Commands {
         CommandGroup(replacing: .appInfo) {
             Button("About Nearo") { NearoCredits.showAboutPanel() }
             Button("Check for Updates…") { UpdateController.shared.checkForUpdates() }
+        }
+
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") {
+                appModel.settingsTab = .general
+                openWindow(id: "main")
+                NSApp.activate()
+            }
+            .keyboardShortcut(",")
         }
 
         CommandGroup(after: .newItem) {

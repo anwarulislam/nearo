@@ -114,18 +114,23 @@ public final class ClipboardPlugin: TetherPlugin, @unchecked Sendable {
         }
     }
 
-    public func broadcastClipboard(content: String) {
+    @discardableResult
+    public func broadcastClipboard(content: String, to recipient: String? = nil) -> Bool {
         let packet = NetworkPacket(
             type: "kdeconnect.clipboard",
             body: ["content": content]
         )
         let targets: [DeviceConnection] = lock.withLock { activeConnections }
+        var sent = false
         for connection in targets {
             if let deviceId = connection.peerDeviceInfo?.deviceId,
+               recipient == nil || recipient == deviceId,
                let paired = TrustStore.shared.pairedDevice(for: deviceId),
                paired.isClipboardSyncEnabled {
                 connection.send(packet: packet)
+                sent = true
             }
         }
+        return sent
     }
 }

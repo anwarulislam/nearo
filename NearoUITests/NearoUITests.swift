@@ -23,14 +23,27 @@ final class NearoUITests: XCTestCase {
     }
 
     @MainActor
-    func testExample() throws {
-        // UI tests must launch the application that they test.
+    func testSettingsOpensInsideMainWindowAndReturnsToDevice() throws {
         let app = XCUIApplication()
+        app.launchArguments = ["-NearoDemoData"]
         app.launch()
 
-        // Use XCTAssert and related functions to verify your tests produce the correct results.
-        // XCUIAutomation Documentation
-        // https://developer.apple.com/documentation/xcuiautomation
+        let window = app.windows.firstMatch
+        let deviceSettings = window.buttons["Device Settings…"]
+        XCTAssertTrue(deviceSettings.waitForExistence(timeout: 8))
+        deviceSettings.click()
+        XCTAssertTrue(window.buttons["Back"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.windows.count, 1)
+
+        window.buttons["Back"].click()
+        XCTAssertTrue(deviceSettings.waitForExistence(timeout: 3))
+        app.typeKey(",", modifierFlags: .command)
+        XCTAssertTrue(window.buttons["Back"].waitForExistence(timeout: 3))
+        XCTAssertEqual(app.windows.count, 1)
+
+        window.buttons["Messages"].click()
+        XCTAssertTrue(window.textFields["Search conversations"].waitForExistence(timeout: 3))
+        XCTAssertFalse(window.buttons["Back"].exists)
     }
 
     @MainActor

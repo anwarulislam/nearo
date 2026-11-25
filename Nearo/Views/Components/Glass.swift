@@ -179,7 +179,7 @@ struct GlassPage<Trailing: View, Content: View>: View {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title)
-                            .font(.title2.weight(.bold))
+                            .font(.system(size: 25, weight: .semibold))
                         Text(subtitle)
                             .foregroundStyle(.secondary)
                     }
@@ -189,7 +189,7 @@ struct GlassPage<Trailing: View, Content: View>: View {
                 .padding(.horizontal, 4)
                 content
             }
-            .frame(maxWidth: 600, alignment: .leading)
+            .frame(maxWidth: 800, alignment: .leading)
             .padding(.horizontal, 32)
             .padding(.vertical, 28)
             .frame(maxWidth: .infinity)
@@ -217,7 +217,7 @@ struct GlassSection<Trailing: View, Content: View>: View {
         VStack(alignment: .leading, spacing: 10) {
             PanelHeader(title) { trailing }
             VStack(spacing: 0) { content }
-                .glassPanel()
+                .workspaceCard()
             if let footer {
                 Text(footer)
                     .font(.callout)

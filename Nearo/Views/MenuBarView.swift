@@ -12,7 +12,6 @@ import AppKit
 public struct MenuBarView: View {
     @Bindable var appModel: NearoAppModel
     @Environment(\.openWindow) private var openWindow
-    @Environment(\.openSettings) private var openSettings
     @State private var isDropTargeted = false
 
     public init(appModel: NearoAppModel) {
@@ -54,8 +53,8 @@ public struct MenuBarView: View {
                 }
                 MenuRow(title: "Open Nearo", systemImage: "macwindow") { openMainWindow() }
                 MenuRow(title: "Settings…", systemImage: "gearshape") {
-                    openSettings()
-                    NSApp.activate()
+                    appModel.settingsTab = .general
+                    openMainWindow()
                 }
                 MenuRow(title: "Quit Nearo", systemImage: "power") { NSApp.terminate(nil) }
             }

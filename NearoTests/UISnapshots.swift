@@ -59,7 +59,9 @@ import ScreenCaptureKit
                          dark: false, titled: false, to: dir.appendingPathComponent("connect-ip-light.png"))
         try await render(MenuBarView(appModel: .mockPairRequest()), size: CGSize(width: 320, height: 560), dark: false,
                          titled: false, to: dir.appendingPathComponent("menubar-pair-light.png"))
-        try await render(SettingsView(viewModel: .mock()), size: CGSize(width: 560, height: 500), dark: false,
+        let settings = NearoAppModel.mock()
+        settings.settingsTab = .general
+        try await render(MainWindowView(appModel: settings), size: windowSize, dark: false,
                          to: dir.appendingPathComponent("settings-light.png"))
         let release = AvailableRelease(
             version: AppVersion("1.6")!, tag: "v1.6",
@@ -100,6 +102,10 @@ import ScreenCaptureKit
             ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             : [.borderless]
         let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: 80, y: 80), size: size), styleMask: style, backing: .buffered, defer: false)
+        if V.self == MainWindowView.self {
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+        }
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.backgroundColor = .windowBackgroundColor

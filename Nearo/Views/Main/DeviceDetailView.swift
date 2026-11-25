@@ -15,13 +15,15 @@ struct DeviceDetailView: View {
     let onSelectSection: (DeviceSection) -> Void
     let onConnectByIP: () -> Void
 
+    let onClipboard: () -> Void
+
     @State private var isDropTargeted = false
 
     var body: some View {
         Group {
-            if section == .contacts && !device.contacts.isEmpty {
+            if !device.isConnected && section == .contacts && !device.contacts.isEmpty {
                 ContactsPane(device: device, onSelectSection: onSelectSection)
-            } else if section == .photos && !device.photos.isEmpty {
+            } else if !device.isConnected && section == .photos && !device.photos.isEmpty {
                 PhotosPane(device: device)
             } else {
                 switch device.status {
@@ -35,38 +37,6 @@ struct DeviceDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle(device.name)
-        .toolbar {
-            if device.isConnected || (section == .contacts && !device.contacts.isEmpty) || (section == .photos && !device.photos.isEmpty) {
-                ToolbarItem(placement: .principal) {
-                    Picker("Section", selection: Binding(get: { section }, set: onSelectSection)) {
-                        ForEach(DeviceSection.allCases) { section in
-                            Text(section.title).tag(section)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                }
-            }
-            // The overview has these on the phone card.
-            if device.isConnected, section != .overview {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button("Ring Phone", systemImage: "iphone.radiowaves.left.and.right") { device.findMyPhone() }
-                        .help("Ring \(device.name) at full volume")
-                    if device.canLock {
-                        Button("Lock", systemImage: "lock") { device.lockDevice() }
-                            .help("Lock \(device.name)")
-                    }
-                    Button("Send Clipboard", systemImage: "doc.on.clipboard") { device.sendClipboard() }
-                        .help("Send this Mac's clipboard to \(device.name)")
-                    Button("Send Files", systemImage: "paperplane") {
-                        device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name))
-                    }
-                    .help("Send files to \(device.name)")
-                }
-            }
-        }
     }
 
     private var connectedContent: some View {
@@ -76,7 +46,7 @@ struct DeviceDetailView: View {
             }
 
             switch section {
-            case .overview: OverviewPane(device: device, onSelectSection: onSelectSection)
+            case .overview: OverviewPane(device: device, openDeviceSettings: { appModel.settingsTab = .devices }, onClipboard: onClipboard, onSelectSection: onSelectSection)
             case .messages: MessagesPane(device: device)
             case .photos: PhotosPane(device: device)
             case .contacts: ContactsPane(device: device, onSelectSection: onSelectSection)
@@ -287,12 +257,7 @@ struct OnboardingView: View {
     var body: some View {
         VStack(spacing: 28) {
             VStack(spacing: 12) {
-                Image("NearoLogo")
-                    .resizable()
-                    .frame(width: 84, height: 84)
-                    .clipShape(.rect(cornerRadius: 19, style: .continuous))
-                    .shadow(color: .black.opacity(0.15), radius: 6, y: 3)
-                    .accessibilityHidden(true)
+                WorkspaceBrand(size: 72)
                 Text("Connect Your Android Phone")
                     .font(.largeTitle.bold())
                 Text("Nearo works with the free KDE Connect app.")

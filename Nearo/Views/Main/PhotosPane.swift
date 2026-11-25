@@ -13,6 +13,9 @@ import SwiftUI
 public struct PhotosPane: View {
     @Bindable var device: DeviceViewModel
 
+    @State private var selectedPhotos: Set<String> = []
+    @State private var isDownloading = false
+    @State private var downloadStatus = ""
     @State private var searchText = ""
     @State private var selectedFolder: String? = nil
     @State private var previewPhoto: PhonePhoto? = nil
@@ -30,7 +33,6 @@ public struct PhotosPane: View {
         ZStack {
             VStack(spacing: 0) {
                 topBar
-                Divider()
 
                 if device.photos.isEmpty && device.isLoadingPhotos {
                     loadingView
@@ -64,7 +66,8 @@ public struct PhotosPane: View {
                 device.refreshPhotos()
             }
         }
-        .onChange(of: device.photos.count) {
+        .onChange(of: device.photos) {
+            selectedPhotos.formIntersection(device.photos.map(\.id))
             recomputeFilters()
         }
         .onChange(of: searchText) {
@@ -107,98 +110,82 @@ public struct PhotosPane: View {
     // MARK: - Top Bar
 
     private var topBar: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 12) {
-                // Search Field
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField("Search photos by name…", text: $searchText)
-                        .textFieldStyle(.plain)
-                    if !searchText.isEmpty {
-                        Button("Clear", systemImage: "xmark.circle.fill") {
-                            searchText = ""
-                        }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(.secondary)
-                    }
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Photos").font(.system(size: 25, weight: .semibold))
+                    Text("Photos and albums on " + device.name).font(.callout).foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .glassCapsule()
-
-                // Photos Count & Sync Status
-                HStack(spacing: 8) {
-                    if device.isLoadingPhotos {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text("Scanning…")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else if !device.photos.isEmpty {
-                        Text(summaryText)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Button {
-                        device.refreshPhotos()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                            .rotationEffect(.degrees(device.isLoadingPhotos ? 360 : 0))
-                            .animation(
-                                device.isLoadingPhotos
-                                    ? .linear(duration: 1).repeatForever(autoreverses: false)
-                                    : .default,
-                                value: device.isLoadingPhotos
-                            )
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Rescan photos from \(device.name)")
-                    .disabled(device.isLoadingPhotos)
-                }
+                Spacer()
+                Button { device.refreshPhotos() } label: { WorkspaceLabel("Refresh", .refresh) }
+                    .glassButton().disabled(device.isLoadingPhotos || !device.isConnected)
             }
 
-            // Folder Filter Pills
-            if availableFolders.count > 1 {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(availableFolders, id: \.self) { folder in
-                            let isSelected = (selectedFolder == nil && folder == "All") || (selectedFolder == folder)
-                            Button {
-                                selectedFolder = (folder == "All") ? nil : folder
-                            } label: {
-                                Text(folder)
-                                    .font(.subheadline)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 4)
-                                    .background(
-                                        isSelected
-                                            ? AnyShapeStyle(.tint.opacity(0.2))
-                                            : AnyShapeStyle(.quaternary.opacity(0.4)),
-                                        in: .capsule
-                                    )
-                                    .overlay(
-                                        Capsule()
-                                            .strokeBorder(
-                                                isSelected ? Color.accentColor : Color.secondary.opacity(0.2),
-                                                lineWidth: isSelected ? 1.2 : 0.5
-                                            )
-                                    )
-                                    .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 2)
-                    .padding(.vertical, 2)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 9) {
+                    WorkspaceSearch(placeholder: "Search photos…", query: $searchText)
+                        .frame(minWidth: 150, maxWidth: 260)
+                    folderPicker
+                    Spacer(minLength: 0)
+                    downloadButton
                 }
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack { WorkspaceSearch(placeholder: "Search photos…", query: $searchText); downloadButton }
+                    ScrollView(.horizontal, showsIndicators: false) { folderPicker }
+                }
+            }
+            HStack {
+                if device.isLoadingPhotos { ProgressView().controlSize(.small) }
+                Text(device.isLoadingPhotos ? "Scanning…" : summaryText)
+                Spacer()
+                Text(downloadStatus.isEmpty ? "Recently added" : downloadStatus)
+            }.font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 12)
+    }
+
+    private var folderPicker: some View {
+        HStack(spacing: 2) {
+            ForEach(availableFolders, id: \.self) { folder in
+                let selected = (selectedFolder ?? "All") == folder
+                Button {
+                    selectedFolder = folder == "All" ? nil : folder
+                } label: {
+                    Text(folder).font(.callout).lineLimit(1)
+                        .padding(.horizontal, 10).frame(height: 24)
+                        .background(selected ? WorkspaceColor.panel : .clear, in: .rect(cornerRadius: 5))
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
+        .fixedSize().padding(2).workspaceField()
+    }
+
+    private var downloadButton: some View {
+        Button {
+            let photos = device.photos.filter { selectedPhotos.contains($0.id) }
+            isDownloading = true
+            downloadStatus = "Downloading…"
+            Task {
+                var saved = Set<String>()
+                for photo in photos {
+                    do {
+                        try await PhotoDownloads.shared.save(photo)
+                        saved.insert(photo.id)
+                    } catch {
+                        downloadStatus = error.localizedDescription
+                    }
+                }
+                selectedPhotos.subtract(saved)
+                isDownloading = false
+                let failed = photos.count - saved.count
+                downloadStatus = failed == 0 ? "Saved to Downloads" : "Saved \(saved.count) · \(failed) failed"
+            }
+        } label: {
+            WorkspaceLabel(selectedPhotos.isEmpty ? "Download" : "Download (\(selectedPhotos.count))", .download)
+        }
+        .buttonStyle(.borderedProminent).disabled(selectedPhotos.isEmpty || isDownloading)
     }
 
     private var summaryText: String {
@@ -218,18 +205,24 @@ public struct PhotosPane: View {
     private var photosGrid: some View {
         ScrollView {
             LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 130, maximum: 170), spacing: 8)],
-                spacing: 8
+                columns: [GridItem(.adaptive(minimum: 133), spacing: 6)],
+                spacing: 6
             ) {
                 ForEach(visiblePhotos) { photo in
                     PhotoGridCell(
                         photo: photo,
                         deviceId: device.id,
+                        isSelected: selectedPhotos.contains(photo.id),
+                        toggle: {
+                            if selectedPhotos.contains(photo.id) { selectedPhotos.remove(photo.id) }
+                            else { selectedPhotos.insert(photo.id) }
+                            downloadStatus = ""
+                        },
                         onSelect: { previewPhoto = photo }
                     )
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 24).padding(.bottom, 18)
 
             // Infinite scroll trigger
             if displayLimit < filteredPhotos.count {
@@ -292,67 +285,52 @@ public struct PhotosPane: View {
 private struct PhotoGridCell: View {
     let photo: PhonePhoto
     let deviceId: String
+    let isSelected: Bool
+    let toggle: () -> Void
     let onSelect: () -> Void
 
     @State private var thumbnail: NSImage?
-    @State private var isHovering = false
 
-    init(photo: PhonePhoto, deviceId: String, onSelect: @escaping () -> Void) {
+    init(photo: PhonePhoto, deviceId: String, isSelected: Bool, toggle: @escaping () -> Void, onSelect: @escaping () -> Void) {
         self.photo = photo
         self.deviceId = deviceId
+        self.toggle = toggle
+        self.isSelected = isSelected
         self.onSelect = onSelect
         // Fast-path: Synchronous RAM cache hit eliminates initial blank flicker
         _thumbnail = State(initialValue: PhotoThumbnailService.shared.cachedThumbnail(for: photo.id))
     }
 
     var body: some View {
-        Button(action: onSelect) {
-            ZStack(alignment: .bottomLeading) {
-                if let thumbnail {
-                    Image(nsImage: thumbnail)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-                        .clipped()
-                } else {
-                    Rectangle()
-                        .fill(Color(nsColor: .controlBackgroundColor).opacity(0.35))
+        ZStack(alignment: .topTrailing) {
+            Button(action: onSelect) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Rectangle().fill(WorkspaceColor.panel)
+                        .aspectRatio(1, contentMode: .fit)
                         .overlay {
-                            Image(systemName: "photo")
-                                .font(.title3)
-                                .foregroundStyle(.tertiary)
+                            if let thumbnail { Image(nsImage: thumbnail).resizable().scaledToFill() }
+                            else { WorkspaceIcon.image.view(22).foregroundStyle(.tertiary) }
                         }
+                        .clipShape(.rect(cornerRadius: 3))
+                    Text(photo.name).font(.caption.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                    Text("\(photo.folder) · \(photo.formattedSize)").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
-
-                if isHovering {
-                    LinearGradient(
-                        colors: [.black.opacity(0.75), .black.opacity(0.0)],
-                        startPoint: .bottom,
-                        endPoint: .center
-                    )
-                    .allowsHitTesting(false)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(photo.name)
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        Text(photo.formattedSize)
-                            .font(.system(size: 9))
-                            .foregroundStyle(.white.opacity(0.8))
-                    }
-                    .padding(6)
-                }
+                .padding(3)
+                .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(isSelected ? WorkspaceColor.blue : .clear, lineWidth: 2) }
+                .contentShape(.rect)
             }
-            .aspectRatio(1, contentMode: .fill)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(isHovering ? Color.accentColor : Color.white.opacity(0.08), lineWidth: isHovering ? 1.5 : 0.5)
-            )
+            .buttonStyle(.plain)
+            Button(action: toggle) {
+                ZStack {
+                    Circle().fill(isSelected ? WorkspaceColor.selection : Color.black.opacity(0.25))
+                    Circle().strokeBorder(.white.opacity(0.9))
+                    if isSelected { WorkspaceIcon.check.view(12).foregroundStyle(.white) }
+                }.frame(width: 18, height: 18)
+            }
+            .buttonStyle(.plain).padding(7)
+            .accessibilityLabel((isSelected ? "Deselect " : "Select ") + photo.name)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
-        .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
         .task(id: photo.id) {
             if thumbnail == nil {
                 let img = await PhotoThumbnailService.shared.thumbnail(for: photo, deviceId: deviceId)
@@ -376,6 +354,7 @@ private struct PhotoPreviewModal: View {
     @State private var fullImage: NSImage?
     @State private var previewThumbnail: NSImage?
     @State private var isLoadingFull = true
+    @State private var downloadError: String?
     @State private var isSavedToDownloads = false
     @State private var keyMonitor: Any?
 
@@ -431,6 +410,9 @@ private struct PhotoPreviewModal: View {
         .task(id: photo.id) {
             loadPhotoData()
         }
+        .alert("Couldn’t save photo", isPresented: Binding(get: { downloadError != nil }, set: { if !$0 { downloadError = nil } })) {
+            Button("OK") { downloadError = nil }
+        } message: { Text(downloadError ?? "") }
         .onAppear {
             installKeyboardMonitor()
         }
@@ -538,10 +520,10 @@ private struct PhotoPreviewModal: View {
                     saveToDownloads()
                 } label: {
                     if isSavedToDownloads {
-                        Label("Saved", systemImage: "checkmark.circle.fill")
+                        WorkspaceLabel("Saved", .check)
                             .foregroundStyle(.green)
                     } else {
-                        Label("Save to Downloads", systemImage: "arrow.down.circle.fill")
+                        WorkspaceLabel("Save to Downloads", .download)
                             .foregroundStyle(.white)
                     }
                 }
@@ -649,28 +631,12 @@ private struct PhotoPreviewModal: View {
     }
 
     private func saveToDownloads() {
-        guard let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first else { return }
-        let dest = downloads.appendingPathComponent(photo.name)
-
-        Task.detached(priority: .userInitiated) {
+        Task {
             do {
-                if FileManager.default.fileExists(atPath: dest.path) {
-                    try FileManager.default.removeItem(at: dest)
-                }
-                try FileManager.default.copyItem(at: photo.url, to: dest)
-                await MainActor.run {
-                    withAnimation {
-                        self.isSavedToDownloads = true
-                    }
-                }
-                try? await Task.sleep(for: .seconds(2.5))
-                await MainActor.run {
-                    withAnimation {
-                        self.isSavedToDownloads = false
-                    }
-                }
+                try await PhotoDownloads.shared.save(photo)
+                isSavedToDownloads = true
             } catch {
-                print("Failed to save photo to Downloads: \(error)")
+                downloadError = error.localizedDescription
             }
         }
     }
@@ -705,5 +671,17 @@ private struct PhotoPreviewModal: View {
             NSEvent.removeMonitor(monitor)
             keyMonitor = nil
         }
+    }
+}
+
+/// Single and multiple selections use the same collision-safe destination on a background actor.
+private actor PhotoDownloads {
+    static let shared = PhotoDownloads()
+
+    func save(_ photo: PhonePhoto) throws {
+        let downloads = try FileManager.default.url(for: .downloadsDirectory, in: .userDomainMask,
+                                                    appropriateFor: nil, create: true)
+        let destination = SafeFilename.uniqueURL(in: downloads, for: photo.name)
+        try FileManager.default.copyItem(at: photo.url, to: destination)
     }
 }

@@ -41,20 +41,20 @@ struct MessagesPane: View {
     }
 
     var body: some View {
-        if device.smsThreads.isEmpty {
+        if device.smsThreads.isEmpty && !isComposing && device.draftRecipient == nil {
             ContentUnavailableView {
                 Label("No Conversations", systemImage: "message")
             } description: {
                 Text("Text messages sync from \(device.name). Make sure KDE Connect has SMS permission on the phone.")
             } actions: {
+                Button("New Message") { startComposing() }
                 Button("Sync Messages") { device.refreshMessages() }
             }
             .task { device.refreshMessages() }
         } else {
-            HStack(spacing: 0) {
+            WorkspaceSplit {
                 threadList
-                    .frame(width: 280)
-                Divider()
+            } detail: {
                 Group {
                     if isComposing && selectedThreadId == Self.draftTag {
                         NewConversationView(device: device, initialRecipient: composingRecipient, onSent: { number in
@@ -75,7 +75,7 @@ struct MessagesPane: View {
                     device.draftRecipient = nil
                     startComposing(to: draft)
                 } else {
-                    if selectedThreadId == nil { selectedThreadId = device.smsThreads.first?.id }
+                    if !isComposing && selectedThreadId == nil { selectedThreadId = device.smsThreads.first?.id }
                     if startsComposing { startComposing() }
                 }
             }
@@ -125,36 +125,16 @@ struct MessagesPane: View {
     private var threadList: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("Search", text: $searchText)
-                    .textFieldStyle(.plain)
-                if !searchText.isEmpty {
-                    Button("Clear", systemImage: "xmark.circle.fill") { searchText = "" }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(.secondary)
-                }
+                WorkspaceSearch(placeholder: "Search conversations", query: $searchText)
+                WorkspaceIconButton(title: "New message", icon: .edit, action: startComposing)
+                    .keyboardShortcut("n", modifiers: .command)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .glassCapsule()
-            .padding([.vertical, .leading], 10)
-
-            Button("New Message", systemImage: "square.and.pencil", action: startComposing)
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .font(.title3)
-                .padding(.trailing, 10)
-                .help("New Message")
-                .keyboardShortcut("n", modifiers: .command)
-            }
+            .padding(10)
 
             List(selection: $selectedThreadId) {
                 if isComposing {
                     HStack(spacing: 10) {
-                        Image(systemName: "square.and.pencil")
+                        WorkspaceIcon.edit.view(15)
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(.tint)
                             .frame(width: 36, height: 36)
@@ -169,6 +149,7 @@ struct MessagesPane: View {
                 if searchText.isEmpty {
                     ForEach(filteredThreads) { thread in
                         ThreadRow(thread: thread, device: device)
+                            .workspaceListRow(selected: selectedThreadId == thread.id)
                             .tag(thread.id)
                     }
                 } else {
@@ -176,6 +157,7 @@ struct MessagesPane: View {
                         Section("Conversations") {
                             ForEach(filteredThreads) { thread in
                                 ThreadRow(thread: thread, device: device)
+                                    .workspaceListRow(selected: selectedThreadId == thread.id)
                                     .tag(thread.id)
                             }
                         }
@@ -202,7 +184,7 @@ struct MessagesPane: View {
                                             }
                                         }
                                         Spacer()
-                                        Image(systemName: "square.and.pencil")
+                                        WorkspaceIcon.edit.view(15)
                                             .font(.caption)
                                             .foregroundStyle(.tint)
                                     }
@@ -267,14 +249,23 @@ private struct ConversationView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                InitialsAvatar(name: device.title(for: thread), size: 28, photo: device.photo(for: thread))
-                Text(device.title(for: thread))
-                    .font(.headline)
-                    .lineLimit(1)
+                InitialsAvatar(name: device.title(for: thread), size: 33, photo: device.photo(for: thread))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(device.title(for: thread)).font(.headline).lineLimit(1)
+                    Text((thread.addresses + ["SMS"]).joined(separator: " · "))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
                 Spacer()
+                Menu {
+                    Button("Copy phone number") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(thread.addresses.joined(separator: ", "), forType: .string)
+                    }.disabled(thread.addresses.isEmpty)
+                } label: { WorkspaceIcon.more.view() }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Conversation options")
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 16).frame(height: 55).background(WorkspaceColor.toolbar)
 
             Divider()
 
@@ -367,11 +358,12 @@ private struct MessageComposer: View {
             // Centred on the send button, which stays level with the field's last line.
             HStack(alignment: .center, spacing: 8) {
                 SIMPicker(device: device, selection: $sim)
-                Button("Send", systemImage: "arrow.up.circle.fill", action: submit)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .font(.title)
-                    .foregroundStyle(.tint)
+                Button(action: submit) {
+                    WorkspaceIcon.send.view(15).foregroundStyle(.white).frame(width: 29, height: 29)
+                        .background(Color(red: 0.20, green: 0.73, blue: 0.31), in: .circle)
+                }
+                    .accessibilityLabel("Send message")
+                    .buttonStyle(.plain)
                     .disabled(!isEnabled || trimmedDraft.isEmpty)
                     .keyboardShortcut(.return, modifiers: .command)
             }
@@ -407,16 +399,16 @@ private struct MessageBubble: View {
                         .font(.caption)
                 }
                 if !message.body.isEmpty {
-                    Text(message.body)
-                        .textSelection(.enabled)
+                    Text(message.body).textSelection(.enabled)
                 }
+                Text(message.date, style: .time).font(.system(size: 9)).opacity(0.8)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .foregroundStyle(message.isOutgoing ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .background(
-                message.isOutgoing ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.primary.opacity(0.08)),
-                in: .rect(cornerRadius: 17, style: .continuous)
+                message.isOutgoing ? AnyShapeStyle(Color(red: 0.20, green: 0.73, blue: 0.31)) : AnyShapeStyle(WorkspaceColor.field),
+                in: UnevenRoundedRectangle(topLeadingRadius: 15, bottomLeadingRadius: message.isOutgoing ? 15 : 5, bottomTrailingRadius: message.isOutgoing ? 5 : 15, topTrailingRadius: 15)
             )
             .help(message.date.formatted(date: .abbreviated, time: .shortened))
 

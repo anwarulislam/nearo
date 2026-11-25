@@ -10,21 +10,23 @@ struct FilesPane: View {
     let device: DeviceViewModel
 
     var body: some View {
-        GlassPage("Files", subtitle: "Send files to \(device.name), or drop them anywhere in this window.") {
-            Button("Choose Files…") {
+        GlassPage("Files", subtitle: "Send files and browse phone storage.") {
+            Button {
                 device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name))
-            }
-            .glassButton()
+            } label: { WorkspaceLabel("Choose files", .plus) }
+            .buttonStyle(.borderedProminent)
         } content: {
             PhoneDriveSection(device: device)
 
-            GlassSection("Transfers", footer: "Files from \(device.name) are saved to your Downloads folder.") {
-                Button("Open Downloads") {
+            GlassSection("Send to phone") { SendDropArea(device: device).padding(13) }
+
+            GlassSection("Transfer activity", footer: "Files from \(device.name) are saved to your Downloads folder.") {
+                Button {
                     if let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first {
                         NSWorkspace.shared.open(downloads)
                     }
-                }
-                .buttonStyle(.link)
+                } label: { WorkspaceLabel("Open downloads", .folder) }
+                .glassButton()
             } content: {
                 if device.transfers.isEmpty {
                     Label("Nothing sent or received yet.", systemImage: "arrow.up.arrow.down")
@@ -49,45 +51,43 @@ private struct PhoneDriveSection: View {
 
     var body: some View {
         let state = files.driveState(for: device.id)
-        GlassSection("Phone Drive") {
-            HStack(spacing: 14) {
-                Image(systemName: state == .mounted ? "externaldrive.fill.badge.checkmark" : "externaldrive")
-                    .font(.title2)
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(state == .mounted ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title(for: state))
-                        .fontWeight(.semibold)
-                    Text(detail(for: state))
-                        .font(.callout)
-                        .foregroundStyle(.primary.opacity(0.7))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
-                HStack(spacing: 8) {
-                    switch state {
-                    case .mounted:
-                        Button("Eject") { files.eject(device.id) }
-                            .glassButton()
-                        Button("Show in Finder") { files.showInFinder(device.id) }
-                            .buttonStyle(.borderedProminent)
-                    case .ejected, .failed:
-                        Button("Mount") { files.mountAgain(device.id) }
-                            .buttonStyle(.borderedProminent)
-                    case .turnedOff:
-                        Button("Turn On") { files.isEnabled = true }
-                            .glassButton()
-                    case .mounting:
-                        ProgressView().controlSize(.small)
-                    case .notConnected:
-                        EmptyView()
-                    }
+        VStack(alignment: .leading, spacing: 13) {
+            HStack {
+                Text("Phone drive").font(.headline)
+                Spacer()
+                ConnectionDot(connected: state == .mounted)
+                Text(title(for: state)).font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 12) {
+                WorkspaceIcon.drive.view(23).foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(Color.gray.gradient, in: .rect(cornerRadius: 9))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(device.name) storage").fontWeight(.semibold)
+                    Text(detail(for: state)).font(.callout).foregroundStyle(.secondary)
                 }
             }
-            .glassRow()
+            HStack(spacing: 8) {
+                switch state {
+                case .mounted:
+                    Button("Eject") { files.eject(device.id) }
+                        .glassButton()
+                    Button("Show in Finder") { files.showInFinder(device.id) }
+                        .buttonStyle(.borderedProminent)
+                case .ejected, .failed:
+                    Button("Mount") { files.mountAgain(device.id) }
+                        .buttonStyle(.borderedProminent)
+                case .turnedOff:
+                    Button("Turn On") { files.isEnabled = true }
+                        .glassButton()
+                case .mounting:
+                    ProgressView().controlSize(.small)
+                case .notConnected:
+                    EmptyView()
+                }
+            }
         }
+        .padding(15).workspaceCard()
     }
 
     private func title(for state: PhoneFilesController.DriveState) -> String {
@@ -118,10 +118,8 @@ struct TransferRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(nsImage: FileIcon.image(for: item.filename))
-                .resizable()
-                .frame(width: 28, height: 28)
-                .accessibilityHidden(true)
+            WorkspaceIcon.file.view(17).foregroundStyle(.white)
+                .frame(width: 30, height: 30).background(Color.gray.gradient, in: .rect(cornerRadius: 7))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.filename)
