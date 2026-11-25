@@ -1,6 +1,6 @@
 //
 //  NotificationsPane.swift
-//  Tether
+//  Nearo
 //
 
 import SwiftUI

@@ -1,6 +1,6 @@
 //
 //  UpdaterTests.swift
-//  TetherTests
+//  NearoTests
 //
 
 import Foundation
@@ -35,7 +35,7 @@ struct ReleaseFeedTests {
         GitHubRelease(
             tag_name: tag,
             body: "### New\n- A thing\n\n<!-- tether:install -->\n### Install\n- brew",
-            html_url: URL(string: "https://github.com/subhashhhhhh/Tether/releases/tag/\(tag)")!,
+            html_url: URL(string: "https://github.com/\(ReleaseFeed.repository)/releases/tag/\(tag)")!,
             draft: false,
             prerelease: prerelease,
             assets: assets.map {
@@ -100,11 +100,11 @@ struct ReleaseFeedTests {
 /// Installs a real signed build over another, end to end. Needs fixtures that
 /// scripts/test-updater.sh builds, so it's skipped otherwise:
 ///
-///   TETHER_UPDATE_FIXTURE  folder with old.app, new.zip (1.5.1) and adhoc.zip
-///   TETHER_UPDATE_SERVER   http:// URL serving that folder
+///   NEARO_UPDATE_FIXTURE  folder with old.app, new.zip (1.5.1) and adhoc.zip
+///   NEARO_UPDATE_SERVER   http:// URL serving that folder
 @Suite(.serialized) struct UpdateInstallerTests {
-    static let fixture = ProcessInfo.processInfo.environment["TETHER_UPDATE_FIXTURE"].map(URL.init(fileURLWithPath:))
-    static let server = ProcessInfo.processInfo.environment["TETHER_UPDATE_SERVER"].flatMap(URL.init(string:))
+    static let fixture = testEnvironmentValue("UPDATE_FIXTURE").map(URL.init(fileURLWithPath:))
+    static let server = testEnvironmentValue("UPDATE_SERVER").flatMap(URL.init(string:))
 
     private func prepare() throws -> (UpdateInstaller, URL) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

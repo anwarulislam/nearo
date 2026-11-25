@@ -1,6 +1,6 @@
 //
 //  SSHSocket.swift
-//  Tether
+//  Nearo
 //
 //  A TCP connection with async send and exact-length receive, on Network.framework.
 //
@@ -24,7 +24,7 @@ nonisolated enum SSHSocketError: LocalizedError {
 
 nonisolated final class SSHSocket: @unchecked Sendable {
     private let connection: NWConnection
-    private let queue = DispatchQueue(label: "com.subhashh.tether.ssh.socket")
+    private let queue = DispatchQueue(label: "com.nearo.ssh.socket")
     /// Bytes received but not yet consumed. Only touched on `queue`.
     private var buffer = Data()
     /// Whether connect() has answered. Only touched on `queue`.

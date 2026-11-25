@@ -1,6 +1,6 @@
 //
 //  CallMediaPauser.swift
-//  Tether
+//  Nearo
 //
 //  Pauses whatever is playing on the Mac while the phone rings or a call is
 //  under way, and resumes it afterwards, like desktop KDE Connect's "Pause
@@ -36,7 +36,7 @@ final class CallMediaPauser {
         guard isEnabled, !pausedForCall, isPlaying else { return }
         Self.press(.pause)
         pausedForCall = true
-        TetherLog("[Calls] Paused media for a call")
+        NearoLog("[Calls] Paused media for a call")
     }
 
     func callEnded(_ key: String) {
@@ -50,7 +50,7 @@ final class CallMediaPauser {
             guard !Task.isCancelled, activeCalls.isEmpty, pausedForCall else { return }
             pausedForCall = false
             Self.press(.play)
-            TetherLog("[Calls] Resumed media after the call")
+            NearoLog("[Calls] Resumed media after the call")
         }
     }
 

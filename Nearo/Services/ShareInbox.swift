@@ -1,9 +1,9 @@
 //
 //  ShareInbox.swift
-//  Tether
+//  Nearo
 //
-//  Receives what the "Tether" Share-menu extension hands over and sends it to
-//  the connected phone. The writing side is TetherShare/ShareHandoff.swift;
+//  Receives what the "Nearo" Share-menu extension hands over and sends it to
+//  the connected phone. The writing side is NearoShare/ShareHandoff.swift;
 //  the names below must match it.
 //
 
@@ -61,7 +61,7 @@ final class ShareInbox {
         ) { _ in
             Task { @MainActor in ShareInbox.shared.drain() }
         }
-        // The extension launches Tether when it isn't running; pick up what it left.
+        // The extension launches Nearo when it isn't running; pick up what it left.
         // Give discovery a moment so a known phone has reconnected first.
         Task {
             try? await Task.sleep(for: .seconds(4))
@@ -178,7 +178,7 @@ final class ShareInbox {
             try data.write(to: url, options: .atomic)
             return url
         } catch {
-            TetherLog("[ShareInbox] Could not stage shared data: \(error)")
+            NearoLog("[ShareInbox] Could not stage shared data: \(error)")
             return nil
         }
     }

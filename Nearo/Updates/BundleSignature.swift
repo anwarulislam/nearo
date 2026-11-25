@@ -1,10 +1,10 @@
 //
 //  BundleSignature.swift
-//  Tether
+//  Nearo
 //
-//  Proves a downloaded Tether is ours before it replaces the running one.
+//  Proves a downloaded Nearo is ours before it replaces the running one.
 //
-//  Releases are signed with the "Tether Self-Signed" certificate, whose private
+//  Releases are signed with the "Nearo Self-Signed" certificate, whose private
 //  key only the maintainer holds. A download is trusted when its signature is
 //  intact, the Share extension included, and it was signed with exactly the
 //  certificate the running app was signed with. A tampered or re-signed copy

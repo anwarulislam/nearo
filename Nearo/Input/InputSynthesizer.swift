@@ -1,6 +1,6 @@
 //
 //  InputSynthesizer.swift
-//  Tether
+//  Nearo
 //
 //  Synthesizes mouse and keyboard events using CoreGraphics.
 //  Direct port of upstream macOS remote input (macosremoteinput.mm).
@@ -79,7 +79,7 @@ public final class InputSynthesizer: @unchecked Sendable {
     @discardableResult
     public func handlePacket(_ packet: NetworkPacket) -> Bool {
         guard isAccessibilityTrusted else {
-            TetherLog("[InputSynthesizer] Dropped event: Accessibility permission not granted")
+            NearoLog("[InputSynthesizer] Dropped event: Accessibility permission not granted")
             return false
         }
 

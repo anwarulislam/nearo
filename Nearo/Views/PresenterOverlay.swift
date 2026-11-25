@@ -1,6 +1,6 @@
 //
 //  PresenterOverlay.swift
-//  Tether
+//  Nearo
 //
 //  Full-screen, transparent, click-through overlay showing a red laser pointer dot.
 //

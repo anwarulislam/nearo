@@ -1,6 +1,6 @@
 //
 //  AppPresence.swift
-//  Tether
+//  Nearo
 //
 
 import AppKit

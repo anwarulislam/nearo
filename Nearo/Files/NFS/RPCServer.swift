@@ -1,6 +1,6 @@
 //
 //  RPCServer.swift
-//  Tether
+//  Nearo
 //
 //  ONC RPC over TCP (RFC 5531) on the loopback interface: XDR encoding,
 //  record marking, and dispatch to a handler. Requests on a connection are
@@ -101,7 +101,7 @@ nonisolated final class RPCServer: @unchecked Sendable {
     typealias Handler = @Sendable (RPCCall) async -> RPCResult
 
     private let handler: Handler
-    private let queue = DispatchQueue(label: "com.subhashh.tether.nfs.rpc")
+    private let queue = DispatchQueue(label: "com.anwarulislam.nearo.nfs.rpc")
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: NWConnection] = [:]
 

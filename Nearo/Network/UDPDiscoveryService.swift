@@ -1,6 +1,6 @@
 //
 //  UDPDiscoveryService.swift
-//  Tether
+//  Nearo
 //
 
 import Foundation
@@ -19,11 +19,11 @@ public final class UDPDiscoveryService: @unchecked Sendable {
 
     private var socketFD: Int32 = -1
     private var readSource: DispatchSourceRead?
-    private let queue = DispatchQueue(label: "com.subhashh.tether.udp", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.nearo.udp", qos: .userInitiated)
     private var broadcastTimer: DispatchSourceTimer?
     private var isRunning = false
     private var knownTargetIPs = Set<String>()
-    /// The user's phones on their Tailscale network, refreshed by TetherService.
+    /// The user's phones on their Tailscale network, refreshed by NearoService.
     private var tailscaleTargetIPs = Set<String>()
     private var lastDirectResponse: [String: Date] = [:]
     /// Which device each address belongs to. A phone has several (Wi-Fi,
@@ -92,7 +92,7 @@ public final class UDPDiscoveryService: @unchecked Sendable {
             self.tailscaleTargetIPs = ips
             guard !added.isEmpty,
                   let data = try? DeviceIdentity.shared.toDeviceInfo().toUdpDiscoveryPacket().serialize() else { return }
-            TetherLog("[UDPDiscovery] Announcing to Tailscale peers: \(added.sorted().joined(separator: ", "))")
+            NearoLog("[UDPDiscovery] Announcing to Tailscale peers: \(added.sorted().joined(separator: ", "))")
             for ip in added {
                 self.sendDatagram(data: data, toIP: ip)
             }
@@ -123,7 +123,7 @@ public final class UDPDiscoveryService: @unchecked Sendable {
     private func setupSocket(port: UInt16) {
         let fd = socket(AF_INET, SOCK_DGRAM, 0)
         guard fd >= 0 else {
-            TetherLog("[UDPDiscovery] Failed to create UDP socket: \(errno)")
+            NearoLog("[UDPDiscovery] Failed to create UDP socket: \(errno)")
             return
         }
 
@@ -151,7 +151,7 @@ public final class UDPDiscoveryService: @unchecked Sendable {
         }
 
         if bindResult < 0 {
-            TetherLog("[UDPDiscovery] Failed to bind UDP socket on port \(port): \(errno)")
+            NearoLog("[UDPDiscovery] Failed to bind UDP socket on port \(port): \(errno)")
             close(fd)
             return
         }
@@ -167,7 +167,7 @@ public final class UDPDiscoveryService: @unchecked Sendable {
         }
         source.resume()
         self.readSource = source
-        TetherLog("[UDPDiscovery] Listening for UDP discovery broadcasts on port \(port)")
+        NearoLog("[UDPDiscovery] Listening for UDP discovery broadcasts on port \(port)")
     }
 
     private func readDatagram() {
@@ -197,7 +197,7 @@ public final class UDPDiscoveryService: @unchecked Sendable {
         }
 
         let tcpPort = deviceInfo.tcpPort ?? Int(UDPDiscoveryService.defaultPort)
-        TetherLog("[UDPDiscovery] Received UDP discovery from: \(deviceInfo.deviceName) (\(deviceInfo.deviceId)) at \(senderIP):\(tcpPort)")
+        NearoLog("[UDPDiscovery] Received UDP discovery from: \(deviceInfo.deviceName) (\(deviceInfo.deviceId)) at \(senderIP):\(tcpPort)")
 
         knownTargetIPs.insert(senderIP)
         noteHost(senderIP, belongsTo: deviceInfo.deviceId)
@@ -230,7 +230,7 @@ public final class UDPDiscoveryService: @unchecked Sendable {
         if !hasLoggedOutboundPacket {
             hasLoggedOutboundPacket = true
             let json = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "<undecodable>"
-            TetherLog("[UDPDiscovery] Outbound discovery packet: \(json)")
+            NearoLog("[UDPDiscovery] Outbound discovery packet: \(json)")
         }
 
         queue.async {
@@ -351,7 +351,7 @@ public final class UDPDiscoveryService: @unchecked Sendable {
         let targets = getLocalSubnetSweepTargets().filter { !sent.contains($0) }
         guard !targets.isEmpty else { return }
         sweepGeneration += 1
-        TetherLog("[UDPDiscovery] Sweeping \(targets.count) local subnet addresses")
+        NearoLog("[UDPDiscovery] Sweeping \(targets.count) local subnet addresses")
         continueSweep(data, targets: targets, from: 0, generation: sweepGeneration, started: Date(), pauses: 0)
     }
 
@@ -365,7 +365,7 @@ public final class UDPDiscoveryService: @unchecked Sendable {
         }
         let elapsed = Date().timeIntervalSince(started)
         guard index < targets.count, elapsed < 5 else {
-            TetherLog("[UDPDiscovery] Sweep sent \(index) of \(targets.count) in \(String(format: "%.1f", elapsed)) s, pausing \(pauses) times for a full send buffer")
+            NearoLog("[UDPDiscovery] Sweep sent \(index) of \(targets.count) in \(String(format: "%.1f", elapsed)) s, pausing \(pauses) times for a full send buffer")
             return
         }
         queue.asyncAfter(deadline: .now() + .milliseconds(50)) {
@@ -431,7 +431,7 @@ public final class UDPDiscoveryService: @unchecked Sendable {
 
         if Set(targets) != lastLoggedBroadcastTargets {
             lastLoggedBroadcastTargets = Set(targets)
-            TetherLog("[UDPDiscovery] Broadcasting discovery to \(targets.joined(separator: ", "))")
+            NearoLog("[UDPDiscovery] Broadcasting discovery to \(targets.joined(separator: ", "))")
         }
 
         var sentCount = 0
@@ -466,12 +466,12 @@ public final class UDPDiscoveryService: @unchecked Sendable {
         guard sent < 0 else { return true }
         if err == EAGAIN || err == ENOBUFS {
             if logFull {
-                TetherLog("[UDPDiscovery] Send buffer full at \(ip) (errno \(err)); skipping the rest of this round")
+                NearoLog("[UDPDiscovery] Send buffer full at \(ip) (errno \(err)); skipping the rest of this round")
             }
             return false
         }
         if err != EHOSTUNREACH && err != ENETUNREACH && err != EHOSTDOWN {
-            TetherLog("[UDPDiscovery] Failed to send discovery to \(ip): errno \(err)")
+            NearoLog("[UDPDiscovery] Failed to send discovery to \(ip): errno \(err)")
         }
         return true
     }

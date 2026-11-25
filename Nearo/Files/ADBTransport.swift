@@ -1,6 +1,6 @@
 //
 //  ADBTransport.swift
-//  Tether
+//  Nearo
 //
 //  Phone storage over ADB, using the phone's wireless debugging and the `adb`
 //  tool installed on the Mac (Android SDK or `brew install android-platform-tools`).

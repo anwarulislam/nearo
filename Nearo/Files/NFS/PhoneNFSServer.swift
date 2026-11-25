@@ -1,6 +1,6 @@
 //
 //  PhoneNFSServer.swift
-//  Tether
+//  Nearo
 //
 //  An NFS version 3 server (RFC 1813, plus the MOUNT protocol) on the Mac's
 //  loopback interface, backed by the phone's storage through SFTP or ADB.

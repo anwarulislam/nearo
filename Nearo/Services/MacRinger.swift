@@ -1,6 +1,6 @@
 //
 //  MacRinger.swift
-//  Tether
+//  Nearo
 //
 //  "Ring" in KDE Connect on the phone: the Mac plays a ringtone at full
 //  volume until it's stopped here, rung again from the phone, or a minute
@@ -33,7 +33,7 @@ final class MacRinger {
 
     func start(from deviceName: String) {
         guard !isRinging else { return }
-        TetherLog("[Ring] \(deviceName) is ringing this Mac")
+        NearoLog("[Ring] \(deviceName) is ringing this Mac")
 
         if let output = SystemAudio.defaultOutputDevice() {
             savedVolume = SystemAudio.volume(of: output)

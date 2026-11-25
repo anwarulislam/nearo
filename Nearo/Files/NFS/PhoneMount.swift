@@ -1,14 +1,14 @@
 //
 //  PhoneMount.swift
-//  Tether
+//  Nearo
 //
 //  Mounts a phone as a drive: starts its NFS server on loopback, gives it a
 //  local-only Bonjour name (so Finder shows "motorola-edge-50.local" rather
 //  than 127.0.0.1), and mounts the share, named after the phone, with
 //  mount_nfs. No administrator password is needed for any of it.
 //
-//  The mount is "soft": if Tether stops answering, file operations fail after
-//  a timeout instead of hanging Finder. Tether unmounts when the phone
+//  The mount is "soft": if Nearo stops answering, file operations fail after
+//  a timeout instead of hanging Finder. Nearo unmounts when the phone
 //  disconnects and when it quits, and cleans up after a crash at launch.
 //
 
@@ -60,7 +60,7 @@ final class PhoneMount {
             "vers=3", "tcp", "port=\(port)", "mountport=\(port)",
             "soft", "intr", "timeo=100", "retrans=5",       // give up after ~50 s, never hang
             "locallocks", "nonegnamecache",
-            "rsize=131072", "wsize=262144", "readahead=1",   // Tether decides how far to read ahead
+            "rsize=131072", "wsize=262144", "readahead=1",   // Nearo decides how far to read ahead
             "acregmax=10", "acdirmax=10",
         ].joined(separator: ",")
         let result = await Self.run("/sbin/mount_nfs", ["-o", options, "\(serverName):/\(name)", mountPoint.path])

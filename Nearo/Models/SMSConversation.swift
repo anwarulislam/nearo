@@ -1,6 +1,6 @@
 //
 //  SMSConversation.swift
-//  Tether
+//  Nearo
 //
 //  Data model representing an SMS conversation thread.
 //

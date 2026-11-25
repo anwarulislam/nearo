@@ -1,6 +1,6 @@
 //
 //  SettingsViewModel.swift
-//  Tether
+//  Nearo
 //
 //  Native macOS SwiftUI @Observable view model for app settings and preferences.
 //
@@ -134,7 +134,7 @@ public final class SettingsViewModel {
             }
             self.launchAtLogin = (service.status == .enabled)
         } catch {
-            TetherLog("[SettingsViewModel] Failed to toggle launch at login: \(error)")
+            NearoLog("[SettingsViewModel] Failed to toggle launch at login: \(error)")
             self.launchAtLogin = (service.status == .enabled)
         }
     }

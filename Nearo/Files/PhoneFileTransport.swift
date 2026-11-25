@@ -1,8 +1,8 @@
 //
 //  PhoneFileTransport.swift
-//  Tether
+//  Nearo
 //
-//  How Tether reaches a phone's storage for Finder: SFTP through KDE Connect
+//  How Nearo reaches a phone's storage for Finder: SFTP through KDE Connect
 //  (the default, works on any network including Tailscale), or ADB through
 //  wireless debugging (opt-in, for people who already use it).
 //
@@ -76,7 +76,7 @@ actor SFTPTransport: PhoneFileTransport {
                     let defaults = UserDefaults.standard
                     if let pinned = defaults.string(forKey: pinKey) {
                         if pinned != key.fingerprint {
-                            TetherLog("[Files] SFTP host key changed: expected \(pinned), got \(key.fingerprint)")
+                            NearoLog("[Files] SFTP host key changed: expected \(pinned), got \(key.fingerprint)")
                         }
                         return pinned == key.fingerprint
                     }
@@ -92,7 +92,7 @@ actor SFTPTransport: PhoneFileTransport {
         let (session, sessionVolumes) = try await task.value
         volumes = sessionVolumes
         client = session
-        TetherLog("[Files] SFTP session open (\(volumes.count) storage volume(s))")
+        NearoLog("[Files] SFTP session open (\(volumes.count) storage volume(s))")
         return session
     }
 

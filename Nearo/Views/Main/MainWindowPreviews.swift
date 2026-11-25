@@ -1,6 +1,6 @@
 //
 //  MainWindowPreviews.swift
-//  Tether
+//  Nearo
 //
 //  Previews for views built on a selectable List live apart from those views on
 //  purpose: previewing such a List from the file that declares it trips a
