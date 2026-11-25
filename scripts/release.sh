@@ -36,6 +36,16 @@ fi
 mkdir -p "$DIST"
 echo "Nearo $VERSION (macOS $MIN_MACOS+)"
 
+# A freshly created image can stay busy briefly on hosted macOS runners.
+run_hdiutil() {
+  local attempt
+  for attempt in 1 2 3 4; do
+    if hdiutil "$@"; then return 0; fi
+    (( attempt < 4 )) || return 1
+    sleep $((attempt * 5))
+  done
+}
+
 # arch   label (used in the file name)
 for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
   arch=${pair%% *}
@@ -81,15 +91,9 @@ for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
   dmg="$DIST/Nearo-$VERSION-$label.dmg"
   rm -f "$dmg"
   echo "Creating $(basename "$dmg")"
-  for attempt in 1 2 3; do
-    if hdiutil create -ov -volname "Nearo $VERSION" -srcfolder "$staging" \
-      -format UDZO -imagekey zlib-level=9 "$dmg"; then
-      break
-    fi
-    (( attempt < 3 )) || exit 1
-    sleep 5
-  done
-  hdiutil verify "$dmg"
+  run_hdiutil create -ov -volname "Nearo $VERSION" -srcfolder "$staging" \
+    -format UDZO -imagekey zlib-level=9 "$dmg"
+  run_hdiutil verify "$dmg"
   echo "    $(basename "$dmg")  $(du -h "$dmg" | cut -f1 | xargs)"
   echo "    $(basename "$zip")  $(du -h "$zip" | cut -f1 | xargs)"
 done
