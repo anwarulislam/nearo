@@ -64,7 +64,7 @@ struct DeviceDetailView: View {
             return true
         } isTargeted: { isDropTargeted = $0 }
         .overlay {
-            if isDropTargeted {
+            if isDropTargeted && section != .overview {
                 DropOverlay(deviceName: device.name)
                     .transition(.opacity)
             }
