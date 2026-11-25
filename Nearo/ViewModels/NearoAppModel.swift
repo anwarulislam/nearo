@@ -106,6 +106,13 @@ public final class NearoAppModel {
     private func setupLiveSubscriptions() {
         let service = NearoService.shared
 
+        service.photoLibrary.changes.sink { [weak self] id in
+            guard let self, let device = self.deviceCache[id] else { return }
+            let snapshot = device.status == .available ? nil : service.photoLibrary.snapshot(for: id)
+            self.update(device, \.photos, snapshot?.photos ?? [])
+            self.update(device, \.isLoadingPhotos, snapshot?.loading ?? false)
+        }.store(in: &cancellables)
+
         service.$isRunning
             .receive(on: DispatchQueue.main)
             .sink { [weak self] running in self?.isRunning = running }
@@ -191,16 +198,13 @@ public final class NearoAppModel {
             case .connected:
                 guard let connection = service.connectedDevices[id] else { continue }
                 wireConnectedActions(to: vm, connection: connection)
-                refreshPhotos(for: vm)
                 connected.append(vm)
             case .offline:
                 vm.lastSeen = summary.lastSeen
                 vm.onUnpair = { [weak self] in self?.unpair(deviceId: id) }
-                if vm.photos.isEmpty, let cached = PhotosScanner.shared.loadCachedPhotos(for: id) {
-                    vm.photos = cached
-                }
                 offline.append(vm)
             case .available:
+                service.photoLibrary.clear(id)
                 vm.sims = []
                 vm.draftRecipient = nil
                 vm.calls = []
@@ -226,6 +230,7 @@ public final class NearoAppModel {
         }
 
         for previous in pairedDevices where trustStore.pairedDevice(for: previous.id) == nil {
+            service.photoLibrary.clear(previous.id)
             previous.smsThreads = []
             previous.sims = []
             previous.draftRecipient = nil
@@ -240,8 +245,11 @@ public final class NearoAppModel {
         ShareInbox.shared.publishConnectedDevices(connectedDevices)
         PhoneFilesController.shared.update(
             paired: trustStore.pairedDevices.mapValues(\.deviceName),
-            connected: Set(connected.map(\.id))
+            connected: Set(connected.map(\.id)),
+            pairedSince: trustStore.pairedDevices.mapValues(\.pairedDate)
         )
+
+        for device in pairedDevices { refreshPhotos(for: device) }
 
         if selectedDeviceId == nil || !allDevices.contains(where: { $0.id == selectedDeviceId }) {
             selectedDeviceId = connectedDevices.first?.id ?? offlineDevices.first?.id ?? availableDevices.first?.id
@@ -457,28 +465,8 @@ public final class NearoAppModel {
     }
 
     public func refreshPhotos(for device: DeviceViewModel, forceRescan: Bool = false) {
-        if device.photos.isEmpty, let cached = PhotosScanner.shared.loadCachedPhotos(for: device.id) {
-            device.photos = cached
-        }
-
-        // Avoid hammering NFS if we already have indexed photos unless explicitly requested
-        if !device.photos.isEmpty && !forceRescan {
-            return
-        }
-
-        guard let mountURL = PhotosScanner.shared.mountURL(for: device.id, deviceName: device.name) else {
-            return
-        }
-
-        device.isLoadingPhotos = true
-        Task.detached(priority: .utility) {
-            let scanned = await PhotosScanner.shared.scan(mountURL: mountURL)
-            PhotosScanner.shared.saveCachedPhotos(scanned, for: device.id)
-            await MainActor.run {
-                device.photos = scanned
-                device.isLoadingPhotos = false
-            }
-        }
+        guard !isMockMode, device.status != .available, let library = PhotoLibraryID.current(for: device.id) else { return }
+        NearoService.shared.photoLibrary.refresh(library, connected: device.isConnected, force: forceRescan)
     }
 
     public func refreshDiscovery(thorough: Bool = true) {

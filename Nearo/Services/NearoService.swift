@@ -36,6 +36,7 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
     public let mousepadPlugin = MousepadPlugin()
     public let presenterPlugin = PresenterPlugin()
     public let smsPlugin = SMSPlugin()
+    let photoLibrary = PhotoLibraryService()
     public let contactsPlugin = ContactsPlugin()
     public let runCommandPlugin = RunCommandPlugin()
     public let sftpPlugin = SftpPlugin()
@@ -61,6 +62,10 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
     private var activatedConnections = Set<ObjectIdentifier>()
 
     private init() {
+        PhoneFilesController.shared.onMount = { [weak self] id in
+            guard let library = PhotoLibraryID.current(for: id) else { return }
+            self?.photoLibrary.refresh(library, connected: true)
+        }
         self.plugins = [
             pingPlugin,
             clipboardPlugin,
@@ -440,6 +445,8 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
                 if !self.trustStore.isTrusted(deviceId: info.deviceId) {
                     self.telephonyPlugin.history.forget(info.deviceId)
                     self.smsPlugin.forget(DeviceID(rawValue: info.deviceId))
+                    self.photoLibrary.clear(info.deviceId)
+                    PhotoThumbnailService.shared.forget(deviceID: info.deviceId)
                 }
                 if let req = self.incomingPairRequest, req.connection === connection {
                     self.incomingPairRequest = nil
@@ -511,6 +518,8 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
     public func unpair(deviceId: String) {
         telephonyPlugin.history.forget(deviceId)
         smsPlugin.forget(DeviceID(rawValue: deviceId))
+        photoLibrary.clear(deviceId)
+        PhotoThumbnailService.shared.forget(deviceID: deviceId)
         contactsPlugin.forget(deviceId: deviceId)
         dismissPairingRequestNotification(deviceId: deviceId)
         connectionLock.withLock {

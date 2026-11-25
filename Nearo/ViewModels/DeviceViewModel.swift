@@ -328,8 +328,8 @@ extension DeviceViewModel {
             let (title, folder) = item
             guard let url = Bundle.main.url(forResource: "PreviewPhoto-" + title, withExtension: "jpg") else { return nil }
             let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize
-            return PhonePhoto(id: "demo-" + title, name: title + ".jpg", relativePath: folder + "/" + title + ".jpg",
-                              fullPath: url.path, fileSize: Int64(size ?? 0),
+            return PhonePhoto(library: .demo, name: title + ".jpg", relativePath: folder + "/" + title + ".jpg",
+                              fileSize: Int64(size ?? 0),
                               modifiedDate: now.addingTimeInterval(Double(-index * 3600)), folder: folder)
         }
         phone.timeline = PlaybackTimeline(length: 244_000, position: 62_000, reportedAt: .now, canSeek: true)

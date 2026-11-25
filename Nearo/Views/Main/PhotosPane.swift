@@ -9,6 +9,7 @@
 
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 public struct PhotosPane: View {
     @Environment(\.workspaceTheme) private var theme
@@ -20,6 +21,7 @@ public struct PhotosPane: View {
     @Binding private var searchText: String
     @State private var selectedFolder: String? = nil
     @State private var previewPhoto: PhonePhoto? = nil
+    @State private var openingThumbnail: NSImage?
 
     // Performance: Paginate rendered cells to maintain silky smooth 120 FPS
     @State private var displayLimit = 90
@@ -52,11 +54,12 @@ public struct PhotosPane: View {
             if let photo = previewPhoto {
                 PhotoPreviewModal(
                     photo: photo,
-                    deviceId: device.id,
+                    openingThumbnail: openingThumbnail,
                     photosList: filteredPhotos,
-                    onSelectPhoto: { previewPhoto = $0 },
-                    onDismiss: { previewPhoto = nil }
+                    onSelectPhoto: { openingThumbnail = nil; previewPhoto = $0 },
+                    onDismiss: { previewPhoto = nil; openingThumbnail = nil }
                 )
+                .id(photo)
                 .transition(.opacity)
                 .zIndex(10)
             }
@@ -70,6 +73,10 @@ public struct PhotosPane: View {
         }
         .onChange(of: device.photos) {
             selectedPhotos.formIntersection(device.photos.map(\.id))
+            if let current = previewPhoto {
+                let refreshed = device.photos.first { $0.id == current.id }
+                if refreshed != current { openingThumbnail = nil; previewPhoto = refreshed }
+            }
             recomputeFilters()
         }
         .onChange(of: searchText) {
@@ -205,15 +212,14 @@ public struct PhotosPane: View {
                 ForEach(visiblePhotos) { photo in
                     PhotoGridCell(
                         photo: photo,
-                        deviceId: device.id,
                         isSelected: selectedPhotos.contains(photo.id),
                         toggle: {
                             if selectedPhotos.contains(photo.id) { selectedPhotos.remove(photo.id) }
                             else { selectedPhotos.insert(photo.id) }
                             downloadStatus = ""
                         },
-                        onSelect: { previewPhoto = photo }
-                    )
+                        onSelect: { openingThumbnail = $0; previewPhoto = photo }
+                    ).id(photo)
                 }
             }
             .padding(.horizontal, 24).padding(.bottom, 18)
@@ -279,26 +285,24 @@ public struct PhotosPane: View {
 private struct PhotoGridCell: View {
     @Environment(\.workspaceTheme) private var theme
     let photo: PhonePhoto
-    let deviceId: String
     let isSelected: Bool
     let toggle: () -> Void
-    let onSelect: () -> Void
+    let onSelect: (NSImage?) -> Void
 
     @State private var thumbnail: NSImage?
 
-    init(photo: PhonePhoto, deviceId: String, isSelected: Bool, toggle: @escaping () -> Void, onSelect: @escaping () -> Void) {
+    init(photo: PhonePhoto, isSelected: Bool, toggle: @escaping () -> Void, onSelect: @escaping (NSImage?) -> Void) {
         self.photo = photo
-        self.deviceId = deviceId
         self.toggle = toggle
         self.isSelected = isSelected
         self.onSelect = onSelect
         // Fast-path: Synchronous RAM cache hit eliminates initial blank flicker
-        _thumbnail = State(initialValue: PhotoThumbnailService.shared.cachedThumbnail(for: photo.id))
+        _thumbnail = State(initialValue: PhotoThumbnailService.shared.cached(photo, size: .grid)?.image)
     }
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            Button(action: onSelect) {
+            Button(action: { onSelect(thumbnail) }) {
                 VStack(alignment: .leading, spacing: 3) {
                     Rectangle().fill(theme.color(.panel))
                         .aspectRatio(1, contentMode: .fit)
@@ -328,7 +332,7 @@ private struct PhotoGridCell: View {
         }
         .task(id: photo.id) {
             if thumbnail == nil {
-                let img = await PhotoThumbnailService.shared.thumbnail(for: photo, deviceId: deviceId)
+                let img = await PhotoThumbnailService.shared.rendition(photo, size: .grid)?.image
                 if !Task.isCancelled {
                     self.thumbnail = img
                 }
@@ -341,7 +345,7 @@ private struct PhotoGridCell: View {
 
 private struct PhotoPreviewModal: View {
     let photo: PhonePhoto
-    let deviceId: String
+    let openingThumbnail: NSImage?
     let photosList: [PhonePhoto]
     let onSelectPhoto: (PhonePhoto) -> Void
     let onDismiss: () -> Void
@@ -402,10 +406,8 @@ private struct PhotoPreviewModal: View {
                     .padding(.bottom, 16)
             }
         }
-        .task(id: photo.id) {
-            loadPhotoData()
-        }
-        .alert("Couldn’t save photo", isPresented: Binding(get: { downloadError != nil }, set: { if !$0 { downloadError = nil } })) {
+        .task(id: photo) { await loadPhotoData() }
+        .alert("Photo unavailable", isPresented: Binding(get: { downloadError != nil }, set: { if !$0 { downloadError = nil } })) {
             Button("OK") { downloadError = nil }
         } message: { Text(downloadError ?? "") }
         .onAppear {
@@ -473,21 +475,16 @@ private struct PhotoPreviewModal: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .shadow(color: .black.opacity(0.5), radius: 16, y: 6)
                     .transition(.opacity)
-            } else if let previewThumbnail {
+            } else if let previewThumbnail = previewThumbnail ?? openingThumbnail {
                 Image(nsImage: previewThumbnail)
                     .resizable()
                     .scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .blur(radius: 2)
-                    .overlay {
-                        if isLoadingFull {
-                            ProgressView()
-                                .controlSize(.large)
-                        }
-                    }
+
+            } else if isLoadingFull {
+                ProgressView().controlSize(.large)
             } else {
-                ProgressView()
-                    .controlSize(.large)
+                Text("Connect the phone drive to load this photo.").foregroundStyle(.white)
             }
         }
     }
@@ -527,7 +524,9 @@ private struct PhotoPreviewModal: View {
 
                 // Reveal in Finder
                 Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([photo.url])
+                    if let url = PhoneFilesController.shared.photoSource(for: photo)?.url {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }
                 } label: {
                     Label("Finder", systemImage: "folder.fill")
                         .foregroundStyle(.white)
@@ -546,7 +545,7 @@ private struct PhotoPreviewModal: View {
                 .help("Copy image to clipboard")
 
                 // Native Share Link
-                ShareLink(item: photo.url) {
+                ShareLink(item: ShareablePhoto(photo: photo), preview: SharePreview(photo.name)) {
                     Label("Share", systemImage: "square.and.arrow.up")
                         .foregroundStyle(.white)
                 }
@@ -599,30 +598,18 @@ private struct PhotoPreviewModal: View {
         onSelectPhoto(photosList[currentIndex + 1])
     }
 
-    private func loadPhotoData() {
-        isLoadingFull = true
-        fullImage = nil
-        isSavedToDownloads = false
-
-        previewThumbnail = PhotoThumbnailService.shared.cachedThumbnail(for: photo.id)
-
-        let fileURL = photo.url
-        Task.detached(priority: .userInitiated) {
-            let loaded: NSImage?
-            if let source = CGImageSourceCreateWithURL(fileURL as CFURL, nil),
-               let cgImage = CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) {
-                loaded = NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
-            } else {
-                loaded = NSImage(contentsOf: fileURL)
-            }
-
-            await MainActor.run {
-                if !Task.isCancelled {
-                    self.fullImage = loaded
-                    self.isLoadingFull = false
-                }
-            }
+    private func loadPhotoData() async {
+        let service = PhotoThumbnailService.shared
+        if let cached = service.cached(photo, size: .preview) {
+            fullImage = cached.image
+        } else {
+            if openingThumbnail == nil { previewThumbnail = await service.cachedGrid(photo)?.image }
+            guard !Task.isCancelled else { return }
+            let rendered = await service.rendition(photo, size: .preview)
+            guard !Task.isCancelled else { return }
+            fullImage = rendered?.image
         }
+        isLoadingFull = false
     }
 
     private func saveToDownloads() {
@@ -637,9 +624,14 @@ private struct PhotoPreviewModal: View {
     }
 
     private func copyImageToClipboard() {
-        if let image = fullImage ?? previewThumbnail {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.writeObjects([image])
+        Task {
+            do {
+                guard let source = PhoneFilesController.shared.photoSource(for: photo) else { throw CocoaError(.fileReadNoSuchFile) }
+                let data = try await source.withLocalOriginal { try Data(contentsOf: $0) }
+                guard photo.library.isCurrent, let image = NSImage(data: data) else { throw CocoaError(.fileReadCorruptFile) }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.writeObjects([image])
+            } catch { downloadError = error.localizedDescription }
         }
     }
 
@@ -669,14 +661,13 @@ private struct PhotoPreviewModal: View {
     }
 }
 
-/// Single and multiple selections use the same collision-safe destination on a background actor.
-actor PhotoDownloads {
-    static let shared = PhotoDownloads()
-
-    func save(_ photo: PhonePhoto) throws {
-        let downloads = try FileManager.default.url(for: .downloadsDirectory, in: .userDomainMask,
-                                                    appropriateFor: nil, create: true)
-        let destination = SafeFilename.uniqueURL(in: downloads, for: photo.name)
-        try FileManager.default.copyItem(at: photo.url, to: destination)
+/// Resolve the original only when the user chooses a share destination.
+private struct ShareablePhoto: Transferable {
+    let photo: PhonePhoto
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .image) { item in
+            guard let url = await PhoneFilesController.shared.photoSource(for: item.photo)?.url else { throw CocoaError(.fileReadNoSuchFile) }
+            return SentTransferredFile(url)
+        }
     }
 }

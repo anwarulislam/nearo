@@ -177,6 +177,10 @@ actor ADBTransport: PhoneFileTransport {
 
     private static let statFormat = "'%s|%Y|%f|%n'"
 
+    func storageVolumes() -> [RemoteFile] {
+        [RemoteFile(path: Self.storagePath, name: Self.storageName, isDirectory: true, size: 0, modified: nil)]
+    }
+
     // MARK: - PhoneFileTransport
 
     func list(_ path: String) async throws -> [RemoteFile] {

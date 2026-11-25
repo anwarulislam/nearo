@@ -164,6 +164,11 @@ enum SocketTLS {
 // MARK: - Untrusted file names
 
 nonisolated enum SafeFilename {
+    /// Stable path component for identifiers that may contain separators or collide after sanitizing.
+    static func digest(_ value: String) -> String {
+        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
     /// Reduces a peer-supplied name to a single path component that cannot
     /// escape the directory it is joined to.
     static func sanitize(_ raw: String?, fallback: String = "ReceivedFile") -> String {

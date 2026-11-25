@@ -28,8 +28,11 @@ nonisolated enum MountError: LocalizedError {
 
 @MainActor
 final class PhoneMount {
+    let generation = UUID()
+    let pairedSince: Date?
     let deviceId: String
     let name: String
+    let router: PhoneFilesRouter
     let mountPoint: URL
     private let server: PhoneNFSServer
     private var hostName: LocalHostName?
@@ -40,15 +43,28 @@ final class PhoneMount {
             .appendingPathComponent("Nearo/Mounts", isDirectory: true)
     }
 
-    init(deviceId: String, name: String, router: PhoneFilesRouter) {
+    init(deviceId: String, name: String, pairedSince: Date?, router: PhoneFilesRouter) {
+        self.router = router
+        self.pairedSince = pairedSince
         self.deviceId = deviceId
-        // A slash would split the path; macOS shows ":" for "/" in names anyway.
-        self.name = name.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespaces)
-        mountPoint = Self.mountsDirectory.appendingPathComponent(self.name, isDirectory: true)
+        self.name = Self.displayName(name)
+        mountPoint = Self.mountPoint(for: deviceId, name: self.name, pairedSince: pairedSince)
         server = PhoneNFSServer(name: self.name, deviceId: deviceId, router: router)
     }
 
+    nonisolated static func displayName(_ name: String?) -> String {
+        let safe = SafeFilename.sanitize(name?.replacingOccurrences(of: "/", with: "-"), fallback: "Phone")
+        return String(decoding: safe.utf8.prefix(160), as: UTF8.self)
+    }
+
+    nonisolated static func mountPoint(for deviceID: String, name: String, pairedSince: Date? = nil) -> URL {
+        let epoch = pairedSince.map { String($0.timeIntervalSinceReferenceDate.bitPattern) } ?? ""
+        let suffix = SafeFilename.digest("\(deviceID):\(epoch)").prefix(16)
+        return mountsDirectory.appending(component: "\(displayName(name)) - \(suffix)", directoryHint: .isDirectory)
+    }
+
     func mount() async throws {
+        guard !Self.isMounted(mountPoint) else { throw MountError.mountFailed("This drive is already mounted.") }
         let port = try await server.start()
 
         let host = LocalHostName.register(for: name)
