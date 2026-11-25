@@ -538,7 +538,7 @@ function photos() {
           `<div class="gallery-item"><button class="photo ${
             state.selection.has(p.id) ? "selected" : ""
           }" data-action="preview" data-id="${esc(p.id)}"><span class="thumb">${img(
-            imagePath("thumb", p.id, p.modified),
+            imagePath("thumb", p.id, p.revision),
             p.name
           )}</span><div class="photo-info"><b>${esc(p.name)}</b><small>${esc(p.album)} · ${esc(
             p.size
@@ -899,6 +899,9 @@ async function refresh() {
     state.device = next.device || "";
     d = next.devices.find((p) => p.id === state.device) || {};
     info = next.detail || {};
+    const modal = $("modal");
+    if (modal.open && modal.dataset.photoId &&
+        !(info.photos || []).some((p) => p.id === modal.dataset.photoId && p.revision === modal.dataset.revision)) modal.close();
     if (state.page !== "Settings" && !available(state.page)) {
       navigate("Overview");
       return;
@@ -951,7 +954,7 @@ async function loadImage(el) {
       .catch(() => null);
   }
   const url = await entry.promise;
-  if (url && el.isConnected) el.src = url;
+  if (url && el.isConnected) { el.src = url; el.dataset.loaded = path; }
   else if (el.isConnected) el.alt = "Image unavailable";
 }
 const observer = new IntersectionObserver(
@@ -969,7 +972,7 @@ function watchImages() {
   const used = new Set();
   for (const el of document.querySelectorAll("[data-image]")) {
     used.add(el.dataset.image);
-    if (!el.hasAttribute("src")) observer.observe(el);
+    if (el.dataset.loaded !== el.dataset.image) observer.observe(el);
   }
   for (const [path, entry] of imageCache)
     if (!used.has(path)) {
@@ -988,6 +991,8 @@ const field = (label, name, value = "", area = false) =>
 function dialog(title, body, submit = "", handler = null) {
   const modal = $("modal");
   if (modal.open) modal.close();
+  delete modal.dataset.photoId;
+  delete modal.dataset.revision;
   modal.innerHTML = `<form><h2>${esc(
     title
   )}</h2>${body}<p class="error" role="alert"></p><div class="modal-actions">${button(
@@ -1026,10 +1031,11 @@ function preview(id) {
   const index = photos.findIndex((p) => p.id === id),
     p = photos[index];
   if (!p) return;
+  const thumb = imageCache.get(imagePath("thumb", p.id, p.revision))?.url;
   dialog(
     p.name,
-    `<p>${esc(p.album)} · ${esc(p.size)}</p><img class="modal-image" alt="${esc(p.name)}" data-image="${esc(
-      imagePath("preview", p.id, p.modified)
+    `<p>${esc(p.album)} · ${esc(p.size)}</p><img class="modal-image" ${thumb ? `src="${esc(thumb)}"` : ""} alt="${esc(p.name)}" data-image="${esc(
+      imagePath("preview", p.id, p.revision)
     )}"><div class="actionrow">${button(
       "Previous",
       null,
@@ -1044,6 +1050,8 @@ function preview(id) {
       p.id
     )}</div>`
   );
+  $("modal").dataset.photoId = p.id;
+  $("modal").dataset.revision = p.revision;
 }
 async function action(name, id, el) {
   const device = d.id;

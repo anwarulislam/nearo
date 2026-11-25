@@ -111,7 +111,7 @@ struct WebWorkspace {
         case "Photos":
             info["loading"] = d.isLoadingPhotos
             info["photos"] = d.photos.map { ["id": $0.id, "name": $0.name, "album": $0.folder, "size": $0.formattedSize,
-                                             "modified": $0.modifiedDate.timeIntervalSince1970] as Object }
+                                             "modified": $0.modifiedDate.timeIntervalSince1970, "revision": $0.revision] as Object }
         case "Notifications": info["notices"] = d.notifications.map(notice)
         case "Files": info["transfers"] = d.transfers.map { item -> Object in
             let status: String
@@ -183,21 +183,14 @@ struct WebWorkspace {
                   let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { throw missing }
             return WebResponse(png, mime: "image/png")
         default:
-            guard let photo = d.photos.first(where: { $0.id == id }) else { throw missing }
-            if query["kind"] == "preview" {
-                let jpeg = await Task.detached(priority: .userInitiated) { () -> Data? in
-                    guard let src = CGImageSourceCreateWithURL(photo.url as CFURL, nil),
-                          let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                              kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 1920] as CFDictionary) else { return nil }
-                    return NSBitmapImageRep(cgImage: cg).representation(using: .jpeg, properties: [.compressionFactor: 0.88])
-                }.value
-                guard let jpeg else { throw WebFailure("Connect the phone drive to preview this photo.") }
-                return WebResponse(jpeg, mime: "image/jpeg")
-            }
-            guard let image = await PhotoThumbnailService.shared.thumbnail(for: photo, deviceId: d.id),
-                  let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff),
-                  let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) else { throw missing }
-            return WebResponse(jpeg, mime: "image/jpeg")
+            guard d.status != .available, let photo = d.photos.first(where: { $0.id == id }),
+                  photo.library.deviceID == d.id else { throw missing }
+            if let version = query["v"], version != photo.revision,
+               Double(version) != photo.modifiedDate.timeIntervalSince1970 { throw missing }
+            let size: PhotoThumbnailService.Size = query["kind"] == "preview" ? .preview : .grid
+            guard let rendered = await PhotoThumbnailService.shared.rendition(photo, size: size),
+                  photo.library.isCurrent else { throw WebFailure("Connect the phone drive to load this photo.") }
+            return WebResponse(rendered.jpeg, mime: "image/jpeg")
         }
     }
 

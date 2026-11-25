@@ -1,5 +1,4 @@
 import Combine
-import CryptoKit
 import Foundation
 import NearoAPI
 import NearoCore
@@ -63,11 +62,7 @@ public final class SMSPlugin: ObservableObject, NearoPlugin {
     }
 
     private func directory(for device: DeviceID) -> URL {
-        attachmentRoot.appending(component: Self.digest(device.rawValue), directoryHint: .isDirectory)
-    }
-
-    private static func digest(_ value: String) -> String {
-        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+        attachmentRoot.appending(component: SafeFilename.digest(device.rawValue), directoryHint: .isDirectory)
     }
 
     public func handlePayload(connection: DeviceConnection, packet: NetworkPacket, fileURL payloadURL: URL) {
@@ -77,7 +72,7 @@ public final class SMSPlugin: ObservableObject, NearoPlugin {
         let folder = directory(for: session.device).appending(component: threadID.map(String.init) ?? "unscoped")
         // Hash the original identifier so two names which sanitize alike still have distinct files.
         let suffix = (filename as NSString).pathExtension
-        var destination = folder.appending(component: Self.digest(filename))
+        var destination = folder.appending(component: SafeFilename.digest(filename))
         if !suffix.isEmpty, suffix.count <= 16, suffix.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) {
             destination.appendPathExtension(suffix)
         }

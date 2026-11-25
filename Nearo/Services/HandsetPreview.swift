@@ -1,5 +1,4 @@
 import AppKit
-import CryptoKit
 import ImageIO
 import Observation
 import UniformTypeIdentifiers
@@ -41,7 +40,7 @@ final class HandsetPreview {
 
     init(deviceID: String, cacheDirectory: URL = URL.cachesDirectory.appending(path: "Nearo/Handsets")) {
         self.deviceID = deviceID
-        let key = SHA256.hash(data: Data(deviceID.utf8)).map { String(format: "%02x", $0) }.joined()
+        let key = SafeFilename.digest(deviceID)
         cache = cacheDirectory.appendingPathComponent(key + ".jpg")
     }
 

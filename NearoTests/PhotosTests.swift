@@ -1,177 +1,187 @@
-//
-//  PhotosTests.swift
-//  NearoTests
-//
-//  Unit tests for PhonePhoto, PhotosScanner, and PhotoThumbnailService.
-//
-
 import AppKit
 import Foundation
+import ImageIO
 import Testing
+import UniformTypeIdentifiers
 @testable import Nearo
 
+@MainActor
 struct PhotosTests {
-    @Test func phonePhotoModelPropertiesAndFormatting() {
-        let date = Date(timeIntervalSince1970: 1731600000)
-        let photo = PhonePhoto(
-            id: "DCIM/Camera/IMG_001.jpg",
-            name: "IMG_001.jpg",
-            relativePath: "DCIM/Camera/IMG_001.jpg",
-            fullPath: "/Volumes/Phone/DCIM/Camera/IMG_001.jpg",
-            fileSize: 4_500_000,
-            modifiedDate: date,
-            folder: "Camera"
-        )
+    private func library(_ id: String = UUID().uuidString) -> PhotoLibraryID { .init(deviceID: id, pairedSince: .now) }
 
-        #expect(photo.id == "DCIM/Camera/IMG_001.jpg")
-        #expect(photo.name == "IMG_001.jpg")
-        #expect(photo.folder == "Camera")
-        #expect(photo.url.path == "/Volumes/Phone/DCIM/Camera/IMG_001.jpg")
-        #expect(!photo.formattedSize.isEmpty)
+    private func photo(_ library: PhotoLibraryID, size: Int64 = 4096, date: Date = .distantPast) -> PhonePhoto {
+        PhonePhoto(library: library, name: "camera.jpg", relativePath: "DCIM/Camera/camera.jpg",
+                   fileSize: size, modifiedDate: date, folder: "Camera")
     }
 
-    @Test func phonePhotoCodableRoundtrip() throws {
-        let original = [
-            PhonePhoto(
-                id: "p1",
-                name: "pic1.jpg",
-                relativePath: "DCIM/Camera/pic1.jpg",
-                fullPath: "/test/pic1.jpg",
-                fileSize: 1024,
-                modifiedDate: Date(timeIntervalSince1970: 1700000000),
-                folder: "Camera"
-            ),
-            PhonePhoto(
-                id: "p2",
-                name: "pic2.png",
-                relativePath: "Pictures/Screenshots/pic2.png",
-                fullPath: "/test/pic2.png",
-                fileSize: 2048,
-                modifiedDate: Date(timeIntervalSince1970: 1700001000),
-                folder: "Screenshots"
-            )
-        ]
-
-        let encoded = try JSONEncoder().encode(original)
-        let decoded = try JSONDecoder().decode([PhonePhoto].self, from: encoded)
-
-        #expect(decoded.count == 2)
-        #expect(decoded[0].id == "p1")
-        #expect(decoded[0].name == "pic1.jpg")
-        #expect(decoded[1].id == "p2")
-        #expect(decoded[1].folder == "Screenshots")
+    @Test func indexKeepsOnlyItsPairedPhonesMetadata() throws {
+        let a = library(), b = library()
+        defer { PhotoThumbnailService.shared.forget(deviceID: a.deviceID) }
+        let image = photo(a)
+        #expect(!image.formattedSize.isEmpty)
+        #expect(try JSONDecoder().decode(PhonePhoto.self, from: JSONEncoder().encode(image)) == image)
+        let scanner = PhotosScanner.shared
+        try scanner.commitIndex(scanner.stageIndex([image], for: a), for: a)
+        #expect(scanner.loadCachedPhotos(for: a) == [image])
+        #expect(scanner.loadCachedPhotos(for: b) == nil)
+        #expect(scanner.loadCachedPhotos(for: .init(deviceID: a.deviceID, pairedSince: .distantPast)) == nil)
+        // Even a misplaced index cannot supply another phone's source paths.
+        try JSONEncoder().encode([photo(b)]).write(to: a.directory.appending(component: "index.json"))
+        #expect(scanner.loadCachedPhotos(for: a) == nil)
+        let legacy = Data(#"[{"id":"x","name":"x","fullPath":"/old/mount/x"}]"#.utf8)
+        try legacy.write(to: a.directory.appending(component: "index.json"))
+        #expect(scanner.loadCachedPhotos(for: a) == nil)
+        #expect(PhoneMount.mountPoint(for: a.deviceID, name: "Pixel") != PhoneMount.mountPoint(for: b.deviceID, name: "Pixel"))
     }
 
-    @Test func photosScannerSavesAndLoadsCache() {
-        let testDeviceId = "test_device_\(UUID().uuidString)"
-        let photos = [
-            PhonePhoto(
-                id: "test1",
-                name: "cached_img.jpg",
-                relativePath: "DCIM/cached_img.jpg",
-                fullPath: "/tmp/cached_img.jpg",
-                fileSize: 5000,
-                modifiedDate: Date(),
-                folder: "Camera"
-            )
-        ]
-
-        PhotosScanner.shared.saveCachedPhotos(photos, for: testDeviceId)
-        let loaded = PhotosScanner.shared.loadCachedPhotos(for: testDeviceId)
-
-        #expect(loaded != nil)
-        #expect(loaded?.count == 1)
-        #expect(loaded?.first?.name == "cached_img.jpg")
+    @Test func transportIndexBatchesListingsAndResolvesMultipleVolumes() async throws {
+        func dir(_ path: String, name: String? = nil) -> RemoteFile {
+            RemoteFile(path: path, name: name ?? (path as NSString).lastPathComponent, isDirectory: true, size: 0, modified: nil)
+        }
+        func file(_ path: String, date: TimeInterval) -> RemoteFile {
+            RemoteFile(path: path, name: (path as NSString).lastPathComponent, isDirectory: false, size: 8000,
+                       modified: Date(timeIntervalSince1970: date))
+        }
+        let volumes = [dir("/storage/0", name: "Internal"), dir("/storage/1", name: "Card")]
+        let folders = ["/storage/0": [dir("/storage/0/DCIM"), dir("/storage/0/Music")],
+                       "/storage/1": [dir("/storage/1/Pictures")], "/storage/0/DCIM": [dir("/storage/0/DCIM/Camera")],
+                       "/storage/0/DCIM/Camera": [file("/storage/0/DCIM/Camera/photo.jpg", date: 10),
+                                                  file("/storage/0/DCIM/Camera/.hidden.jpg", date: 20)],
+                       "/storage/1/Pictures": [file("/storage/1/Pictures/photo.jpg", date: 30), file("/storage/1/Pictures/ignore.txt", date: 40)]]
+        actor Reads {
+            var visited: [String] = []
+            func count(_ path: String) { visited.append(path) }
+        }
+        let reads = Reads(), owner = library()
+        let images = try await PhotosScanner.shared.scan(library: owner, volumes: volumes) { path in
+            await reads.count(path)
+            return try #require(folders[path])
+        }
+        #expect(await reads.visited.count == 5)
+        #expect(images.map(\.relativePath) == ["Card/Pictures/photo.jpg", "Internal/DCIM/Camera/photo.jpg"])
+        #expect(images.map(\.folder) == ["Pictures", "Camera"])
+        #expect(try images[0].remotePath(in: volumes) == "/storage/1/Pictures/photo.jpg")
+        #expect(try photo(owner).remotePath(in: [volumes[0]]) == "/storage/0/DCIM/Camera/camera.jpg")
     }
 
-    @Test func photosScannerDiscoversAndSortsPhotos() async throws {
-        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("PhotosScannerTest_\(UUID().uuidString)")
-        let cameraDir = tempDir.appendingPathComponent("DCIM/Camera")
-        let picturesDir = tempDir.appendingPathComponent("Pictures")
-        let downloadDir = tempDir.appendingPathComponent("Download")
-
-        try FileManager.default.createDirectory(at: cameraDir, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: picturesDir, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: downloadDir, withIntermediateDirectories: true)
-
-        defer {
-            try? FileManager.default.removeItem(at: tempDir)
-        }
-
-        // Create dummy test images
-        let file1 = cameraDir.appendingPathComponent("IMG_01.jpg")
-        let file2 = picturesDir.appendingPathComponent("Art.png")
-        let file3 = downloadDir.appendingPathComponent("Wallpaper.webp")
-        let ignoredTextFile = downloadDir.appendingPathComponent("Notes.txt")
-        let hiddenFile = cameraDir.appendingPathComponent(".hidden.jpg")
-
-        try "image1".write(to: file1, atomically: true, encoding: .utf8)
-        try "image2".write(to: file2, atomically: true, encoding: .utf8)
-        try "image3".write(to: file3, atomically: true, encoding: .utf8)
-        try "text".write(to: ignoredTextFile, atomically: true, encoding: .utf8)
-        try "hidden".write(to: hiddenFile, atomically: true, encoding: .utf8)
-
-        var streamedCount = 0
-        let scanned = await PhotosScanner.shared.scan(mountURL: tempDir) { batch in
-            streamedCount += batch.count
-        }
-
-        #expect(scanned.count == 3)
-        let names = Set(scanned.map(\.name))
-        #expect(names.contains("IMG_01.jpg"))
-        #expect(names.contains("Art.png"))
-        #expect(names.contains("Wallpaper.webp"))
-        #expect(!names.contains("Notes.txt"))
-        #expect(!names.contains(".hidden.jpg"))
+    private func jpeg(red: CGFloat, embedded: Bool = false) throws -> Data {
+        let ctx = try #require(CGContext(data: nil, width: 3000, height: 2000, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        ctx.setFillColor(red: red, green: 0, blue: 1 - red, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: 3000, height: 2000))
+        let data = NSMutableData()
+        let out = try #require(CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(out, try #require(ctx.makeImage()), [kCGImageDestinationEmbedThumbnail: embedded] as CFDictionary)
+        try #require(CGImageDestinationFinalize(out))
+        return data as Data
     }
 
-    @Test func photoThumbnailServiceGeneratesAndCachesThumbnails() async throws {
-        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("ThumbnailTest_\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-        defer {
-            try? FileManager.default.removeItem(at: tempDir)
+    private actor Downloads {
+        var count = 0
+        func write(_ bytes: Data, to url: URL) throws {
+            count += 1
+            try bytes.write(to: url)
         }
+    }
 
-        // Create a real test bitmap image (800x600)
-        let imageSize = NSSize(width: 800, height: 600)
-        let image = NSImage(size: imageSize)
-        image.lockFocus()
-        NSColor.systemBlue.setFill()
-        NSRect(origin: .zero, size: imageSize).fill()
-        image.unlockFocus()
-
-        guard let tiff = image.tiffRepresentation,
-              let rep = NSBitmapImageRep(data: tiff),
-              let jpg = rep.representation(using: .jpeg, properties: [:]) else {
-            Issue.record("Failed to create test JPEG")
-            return
+    @Test func previewsCoalesceAndReopenFromDiskByDeviceRevisionAndSize() async throws {
+        let a = library(), b = library(), red = try jpeg(red: 1), blue = try jpeg(red: 0)
+        let reads = Downloads()
+        let source: @MainActor (PhonePhoto) -> PhotoSource? = { photo in
+            PhotoSource(url: URL(filePath: "/unused"), download: { url in
+                try await reads.write(photo.library == a ? red : blue, to: url)
+            })
         }
+        let service = PhotoThumbnailService(source: source, isCurrent: { _ in true })
+        defer { service.forget(deviceID: a.deviceID); service.forget(deviceID: b.deviceID) }
+        let first = photo(a), second = photo(b)
+        async let one = service.rendition(first, size: .preview)
+        async let again = service.rendition(first, size: .preview)
+        async let two = service.rendition(second, size: .preview)
+        let (firstResult, repeated, secondResult) = await (one, again, two)
+        let rendered = try #require(firstResult)
+        #expect(rendered === repeated)
+        #expect(rendered.image.size.width == 2048)
+        #expect(secondResult?.jpeg != nil && rendered.jpeg != secondResult?.jpeg)
+        #expect(await reads.count == 2)
+        let grid = try #require(await service.rendition(first, size: .grid))
+        #expect(grid.image.size.width == 320)
+        #expect(service.cached(first, size: .preview) === rendered)
+        let changed = photo(a, size: 8000)
+        #expect(service.cached(changed, size: .preview) == nil)
+        _ = await service.rendition(changed, size: .preview)
+        #expect(await reads.count == 3)
+        let offline = PhotoThumbnailService(source: { _ in nil }, isCurrent: { _ in true })
+        #expect(await offline.rendition(first, size: .preview)?.jpeg == rendered.jpeg)
+        service.forget(deviceID: a.deviceID)
+        #expect(service.cached(first, size: .preview) == nil)
+        let reopened = PhotoThumbnailService(source: { _ in nil }, isCurrent: { _ in true })
+        #expect(await reopened.rendition(first, size: .preview) == nil)
+        #expect(await reopened.rendition(second, size: .preview)?.jpeg == secondResult?.jpeg)
+    }
 
-        let testImageURL = tempDir.appendingPathComponent("large_photo.jpg")
-        try jpg.write(to: testImageURL)
+    @Test func embeddedGridThumbnailAvoidsDownloadingTheOriginal() async throws {
+        let owner = library(), reads = Downloads()
+        let header = try jpeg(red: 1, embedded: true)
+        let service = PhotoThumbnailService(source: { _ in
+            PhotoSource(url: URL(filePath: "/unused"), prefix: { Data(header.prefix($0)) },
+                        download: { try await reads.write(header, to: $0) })
+        }, isCurrent: { _ in true })
+        defer { service.forget(deviceID: owner.deviceID) }
+        let grid = try #require(await service.rendition(photo(owner, size: 4_000_000), size: .grid))
+        #expect(grid.image.size.width <= 320)
+        #expect(await reads.count == 0)
+    }
 
-        let photo = PhonePhoto(
-            id: "thumb_test_01",
-            name: "large_photo.jpg",
-            relativePath: "large_photo.jpg",
-            fullPath: testImageURL.path,
-            fileSize: Int64(jpg.count),
-            modifiedDate: Date(),
-            folder: "Test"
-        )
+    private actor Gate {
+        var waiting: CheckedContinuation<Void, Never>?
+        func pause() async { await withCheckedContinuation { waiting = $0 } }
+        func waitForStart() async { while waiting == nil { await Task.yield() } }
+        func resume() { waiting?.resume(); waiting = nil }
+    }
 
-        let testDeviceId = "thumb_device_\(UUID().uuidString)"
+    @Test func unpairingDuringAScanAndDownloadDiscardsLateResults() async throws {
+        let owner = library(), item = photo(owner), bytes = try jpeg(red: 1)
+        let scanGate = Gate(), downloadGate = Gate(), mount = UUID()
+        let index = PhotoLibraryService(source: { _ in
+            PhotoLibraryService.Source(generation: mount) {
+                await scanGate.pause()
+                return [item]
+            }
+        }, isCurrent: { _ in true })
+        let service = PhotoThumbnailService(source: { _ in
+            PhotoSource(url: URL(filePath: "/unused"), download: { url in
+                await downloadGate.pause()
+                try bytes.write(to: url)
+            })
+        }, isCurrent: { _ in true })
+        let scan = try #require(index.refresh(owner, connected: true))
+        let download = Task { await service.rendition(item, size: .preview) }
+        await scanGate.waitForStart()
+        await downloadGate.waitForStart()
+        index.clear(owner.deviceID)
+        service.forget(deviceID: owner.deviceID)
+        await scanGate.resume()
+        await downloadGate.resume()
+        await scan.value
+        #expect(await download.value == nil)
+        #expect(index.snapshot(for: owner.deviceID) == nil)
+        #expect(PhotosScanner.shared.loadCachedPhotos(for: owner) == nil)
+        #expect(service.cached(item, size: .preview) == nil)
+    }
 
-        // Generate downsampled thumbnail (target max 160)
-        let thumb = await PhotoThumbnailService.shared.thumbnail(for: photo, deviceId: testDeviceId, maxPixelSize: 160)
-        #expect(thumb != nil)
-        if let thumb {
-            #expect(thumb.size.width <= 160)
-            #expect(thumb.size.height <= 160)
-        }
-
-        // Test RAM cache hit
-        let ramThumb = await PhotoThumbnailService.shared.cachedThumbnail(for: photo)
-        #expect(ramThumb != nil)
+    // Read-only timing on an explicitly selected, already mounted camera original.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["NEARO_TEST_PHOTO_TIMING_PATH"] != nil))
+    func timesOpeningAMountedPhoto() async throws {
+        let url = URL(filePath: try #require(ProcessInfo.processInfo.environment["NEARO_TEST_PHOTO_TIMING_PATH"]), directoryHint: .notDirectory)
+        let owner = library(), item = photo(owner, size: Int64(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0))
+        let service = PhotoThumbnailService(source: { _ in PhotoSource(url: url) }, isCurrent: { _ in true })
+        defer { service.forget(deviceID: owner.deviceID) }
+        let clock = ContinuousClock()
+        let first = await clock.measure { #expect(await service.rendition(item, size: .preview) != nil) }
+        let warm = await clock.measure { #expect(await service.rendition(item, size: .preview) != nil) }
+        let offline = PhotoThumbnailService(source: { _ in nil }, isCurrent: { _ in true })
+        let disk = await clock.measure { #expect(await offline.rendition(item, size: .preview) != nil) }
+        print("[Photo timing] Original \(item.fileSize) bytes; mounted first open \(first); RAM reopen \(warm); disk reopen \(disk)")
     }
 }

@@ -13,6 +13,7 @@
 import Foundation
 
 protocol PhoneFileTransport: Actor {
+    func storageVolumes() async throws -> [RemoteFile]
     func list(_ path: String) async throws -> [RemoteFile]
     func info(_ path: String) async throws -> RemoteFile
     /// Writes the file into `fileDescriptor`, from offset 0.
@@ -66,7 +67,7 @@ actor SFTPTransport: PhoneFileTransport {
         if let connecting { return try await connecting.value }
 
         let plugin = plugin, deviceId = deviceId
-        let task = Task { () throws -> (SFTPClient, [(path: String, name: String)]) in
+        let task = Task { () throws -> SFTPClient in
             let credentials = try await plugin.requestCredentials(deviceId: deviceId)
             let pinKey = Self.hostKeyDefaultsKey(deviceId)
             let client = try await SFTPClient.connect(
@@ -84,16 +85,18 @@ actor SFTPTransport: PhoneFileTransport {
                     return true
                 }
             )
-            return (client, credentials.volumes)
+            if Task.isCancelled {
+                await client.close()
+                throw CancellationError()
+            }
+            volumes = credentials.volumes
+            self.client = client
+            NearoLog("[Files] SFTP session open (\(volumes.count) storage volume(s))")
+            return client
         }
-        let waiting = Task { try await task.value.0 }
-        connecting = waiting
-        defer { connecting = nil }
-        let (session, sessionVolumes) = try await task.value
-        volumes = sessionVolumes
-        client = session
-        NearoLog("[Files] SFTP session open (\(volumes.count) storage volume(s))")
-        return session
+        connecting = task
+        defer { if connecting == task { connecting = nil } }
+        return try await task.value
     }
 
     /// Runs an operation, reconnecting once if the session had dropped.
@@ -105,6 +108,8 @@ actor SFTPTransport: PhoneFileTransport {
         } catch SSHError.hostKeyMismatch {
             throw SSHError.hostKeyMismatch
         } catch {
+            try Task.checkCancellation()
+            if error is CancellationError { throw error }
             await client?.close()
             client = nil
             openFiles.removeAll()
@@ -119,12 +124,15 @@ actor SFTPTransport: PhoneFileTransport {
         return volumes[0].path
     }
 
+    func storageVolumes() async throws -> [RemoteFile] {
+        _ = try await session()
+        return volumes.map { RemoteFile(path: $0.path, name: $0.name, isDirectory: true, size: 0, modified: nil) }
+    }
+
     func list(_ path: String) async throws -> [RemoteFile] {
         if path == PhoneFiles.rootPath {
-            _ = try await session()
-            if volumes.count != 1 {
-                return volumes.map { RemoteFile(path: $0.path, name: $0.name, isDirectory: true, size: 0, modified: nil) }
-            }
+            let roots = try await storageVolumes()
+            if roots.count != 1 { return roots }
         }
         let folder = try await resolve(path)
         return try await perform { try await $0.list(folder) }
@@ -200,8 +208,12 @@ actor SFTPTransport: PhoneFileTransport {
     }
 
     func close() async {
-        await client?.close()
+        connecting?.cancel()
+        connecting = nil
+        let previous = client
         client = nil
+        volumes = []
         openFiles.removeAll()
+        await previous?.close()
     }
 }

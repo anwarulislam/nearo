@@ -292,6 +292,7 @@ actor SFTPClient {
     /// Writes the remote file into `fileDescriptor` from offset 0, keeping
     /// many reads in flight. Returns the number of bytes written.
     func download(_ path: String, to fileDescriptor: Int32, progress: @escaping @Sendable (Int64) -> Void) async throws -> Int64 {
+        try Task.checkCancellation()
         let handle = try handle(from: try await request(Packet.open) {
             $0.string(path)
             $0.uint32(OpenFlag.read)
@@ -314,6 +315,7 @@ actor SFTPClient {
                     nextOffset += Int64(Self.chunkSize)
                 }
                 while inFlight > 0, let (offset, requested, got) = try await group.next() {
+                    try Task.checkCancellation()
                     inFlight -= 1
                     if got < 0 {
                         reachedEnd = true // EOF at `offset`

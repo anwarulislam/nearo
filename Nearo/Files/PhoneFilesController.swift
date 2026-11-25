@@ -73,6 +73,7 @@ final class PhoneFilesController {
 
     private var paired: [String: String] = [:]
     private var connected = Set<String>()
+    private var pairedSince: [String: Date] = [:]
     /// When each phone last disconnected. Its drive stays mounted this long, so
     /// a phone switching networks (Wi-Fi to Tailscale, say) doesn't lose it.
     private var disconnectedAt: [String: Date] = [:]
@@ -139,7 +140,7 @@ final class PhoneFilesController {
             ejectedDevices.insert(deviceId)
             Task {
                 await mount.stopAfterEject()
-                if let router = routers[deviceId] { await router.close() }
+                await mount.router.close()
             }
         }
     }
@@ -208,12 +209,12 @@ final class PhoneFilesController {
     // MARK: - Devices
 
     /// Called whenever the device list changes.
-    func update(paired newPaired: [String: String], connected newConnected: Set<String>) {
-        guard newPaired != paired || newConnected != connected else { return }
-        for deviceId in paired.keys where newPaired[deviceId] == nil {
+    func update(paired newPaired: [String: String], connected newConnected: Set<String>, pairedSince dates: [String: Date] = [:]) {
+        guard newPaired != paired || newConnected != connected || dates != pairedSince else { return }
+        for deviceId in paired.keys where newPaired[deviceId] == nil || dates[deviceId] != pairedSince[deviceId] {
             // Unpaired: forget its server's pinned key too.
             UserDefaults.standard.removeObject(forKey: SFTPTransport.hostKeyDefaultsKey(deviceId))
-            routers.removeValue(forKey: deviceId)
+            if let old = routers.removeValue(forKey: deviceId) { Task { await old.close() } }
         }
         // A phone that disconnected gets its drive back automatically next time.
         ejectedDevices.subtract(connected.subtracting(newConnected))
@@ -225,6 +226,7 @@ final class PhoneFilesController {
             if let router = routers[deviceId] { Task { await router.close() } }
         }
         for deviceId in newConnected { disconnectedAt[deviceId] = nil }
+        pairedSince = dates
         paired = newPaired
         connected = newConnected
         Task { await syncMounts() }
@@ -244,16 +246,12 @@ final class PhoneFilesController {
                 await syncMounts()
             }
         }
-        for deviceId in Array(mounts.keys) where !wanted.contains(deviceId) || mounts[deviceId]?.name != Self.mountName(paired[deviceId]) {
+        for deviceId in Array(mounts.keys) where !wanted.contains(deviceId) || mounts[deviceId]?.name != PhoneMount.displayName(paired[deviceId]) || mounts[deviceId]?.pairedSince != pairedSince[deviceId] {
             await unmount(deviceId)
         }
         for deviceId in wanted where mounts[deviceId] == nil {
             await mount(deviceId)
         }
-    }
-
-    private static func mountName(_ name: String?) -> String {
-        (name ?? "Phone").replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespaces)
     }
 
     private func router(for deviceId: String) -> PhoneFilesRouter {
@@ -275,13 +273,18 @@ final class PhoneFilesController {
             finishQuitIfReady()
         }
 
-        let mount = PhoneMount(deviceId: deviceId, name: name, router: router(for: deviceId))
+        let mount = PhoneMount(deviceId: deviceId, name: name, pairedSince: pairedSince[deviceId], router: router(for: deviceId))
         do {
             try await mount.mount()
             mounts[deviceId] = mount
             mountedDevices.insert(deviceId)
             mountError[deviceId] = nil
-            if quitting { await unmount(deviceId) }
+            if quitting || paired[deviceId] == nil || !isEnabled || ejectedDevices.contains(deviceId) || mount.pairedSince != pairedSince[deviceId] {
+                await unmount(deviceId)
+                if !quitting { Task { await syncMounts() } }
+            } else {
+                onMount?(deviceId)
+            }
         } catch {
             NearoLog("[Files] \(error.localizedDescription)")
             mountError[deviceId] = error.localizedDescription
@@ -297,11 +300,48 @@ final class PhoneFilesController {
             finishQuitIfReady()
         }
         await mount.unmount()
-        if !quitting, let router = routers[deviceId] { await router.close() }
+        if !quitting { await mount.router.close() }
     }
 
     func mountedURL(for deviceId: String) -> URL? {
         mounts[deviceId]?.mountPoint
+    }
+
+    /// Published only after mount_nfs succeeds, so clients can start background indexing.
+    var onMount: ((String) -> Void)?
+
+    func photoMount(for deviceID: String) -> PhoneMount? {
+        guard isEnabled, connected.contains(deviceID), paired[deviceID] != nil, !ejectedDevices.contains(deviceID) else { return nil }
+        guard let mount = mounts[deviceID], mount.pairedSince == pairedSince[deviceID] else { return nil }
+        return mount
+    }
+
+    func photoSource(for photo: PhonePhoto) -> PhotoSource? {
+        guard photo.library.isCurrent, photo.pathComponents != nil else { return nil }
+        #if DEBUG
+        if photo.library == .demo,
+           let url = Bundle.main.url(forResource: "PreviewPhoto-" + (photo.name as NSString).deletingPathExtension, withExtension: "jpg") {
+            return PhotoSource(url: url)
+        }
+        #endif
+        let id = photo.library.deviceID
+        guard let mount = photoMount(for: id), mount.pairedSince == photo.library.pairedSince else { return nil }
+        let url = mount.mountPoint.appending(path: photo.relativePath, directoryHint: .notDirectory)
+        let router = mount.router
+        return PhotoSource(url: url, prefix: { length in
+            try await router.run { transport in
+                let path = try await photo.remotePath(in: transport.storageVolumes())
+                return try await transport.read(path, offset: 0, length: length)
+            }
+        }, download: { target in
+            try await router.run { transport in
+                let path = try await photo.remotePath(in: transport.storageVolumes())
+                let file = try FileHandle(forWritingTo: target)
+                defer { try? file.close() }
+                try file.truncate(atOffset: 0)
+                try await transport.download(path, to: file.fileDescriptor)
+            }
+        })
     }
 
     /// Opens the phone's drive in Finder. Through `open` on another thread:

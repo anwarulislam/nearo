@@ -148,8 +148,10 @@ final class WebAccessTests: XCTestCase {
                 })()
                 """) as? Bool == true
         }
-        let clock = try await js("document.querySelector('.phone-time').textContent") as? String
-        XCTAssertEqual(clock, phone.handset.time(at: .now))
+        try await waitUntil {
+            let clock = try await js("document.querySelector('.phone-time').textContent") as? String
+            return clock == phone.handset.time(at: .now)
+        }
         let round = try await js("""
             [...document.querySelectorAll('.native-quick .quick-icon')].every(icon =>
               icon.offsetWidth === icon.offsetHeight && getComputedStyle(icon).borderRadius === '50%')
@@ -189,6 +191,13 @@ final class WebAccessTests: XCTestCase {
             }
             if page == "Photos" {
                 try await waitUntil { try await js("document.querySelector('.thumb img')?.naturalWidth > 0") as? Bool == true }
+                let usedThumbnail = try await js("""
+                    document.querySelector('[data-action=preview]').click();
+                    !!document.querySelector('.modal-image')?.getAttribute('src')
+                    """) as? Bool
+                XCTAssertEqual(usedThumbnail, true)
+                try await waitUntil { try await js("!!document.querySelector('.modal-image')?.dataset.loaded") as? Bool == true }
+                _ = try await js("document.getElementById('modal').close()")
             }
         }
         phone.name = "Updated phone"
