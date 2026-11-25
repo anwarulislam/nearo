@@ -5,6 +5,8 @@ import WidgetKit
 @main
 struct NearoControls: WidgetBundle {
     var body: some Widget {
+        SwitchDeviceControl()
+        NowPlayingControl()
         RingControl()
         ClipboardControl()
         SendFilesControl()
@@ -53,4 +55,16 @@ private struct PlaybackControl: DeviceControl {
     let action = NearoControlAction.playback
     let title: LocalizedStringResource = "Play or Pause"
     let icon = "playpause"
+}
+
+private struct SwitchDeviceControl: DeviceControl {
+    let action = NearoControlAction.switchDevice
+    let title: LocalizedStringResource = "Switch Device"
+    let icon = "ipad.and.iphone"
+}
+
+private struct NowPlayingControl: DeviceControl {
+    let action = NearoControlAction.nowPlaying
+    let title: LocalizedStringResource = "Now Playing on Phone"
+    let icon = "music.note"
 }

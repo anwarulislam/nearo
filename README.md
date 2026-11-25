@@ -24,7 +24,7 @@
 
 Pair once. Whenever your phone is nearby or connected to your Tailscale network, it appears automatically in your Mac's menu bar.
 
-On macOS 26 or later, open **Control Center → Edit Controls** and search for **Nearo** to add Ring Phone, Send Clipboard, Send Files, or Play or Pause. Each control acts on the same connected device as the Nearo menu.
+On macOS 26 or later, open **Control Center → Edit Controls** and search for **Nearo** to add Ring Phone, Send Clipboard, Send Files, or Play or Pause. Add **Switch Device** to open the device picker or **Now Playing on Phone** to open the selected device’s track, playback, volume, and seek controls.
 
 ---
 
