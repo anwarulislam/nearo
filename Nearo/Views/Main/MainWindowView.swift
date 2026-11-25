@@ -1,3 +1,4 @@
+import NearoAPI
 import SwiftUI
 
 enum DeviceSection: String, CaseIterable, Identifiable {

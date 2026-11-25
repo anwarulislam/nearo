@@ -10,6 +10,8 @@ import Observation
 import Combine
 import AppKit
 import UserNotifications
+import NearoAPI
+import NearoCore
 
 public struct PairRequestViewModel: Identifiable, Sendable {
     public let id: String
@@ -55,7 +57,9 @@ public final class NearoAppModel {
 
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
     @ObservationIgnored private var deviceCache: [String: DeviceViewModel] = [:]
-    @ObservationIgnored private var isMockMode: Bool = false
+    private let isMockMode: Bool
+    @ObservationIgnored private(set) lazy var deviceAccess: any DeviceAccess = mockDeviceController()
+    @ObservationIgnored private var onMockDeviceCommand: ((DeviceID, DeviceCommand) -> Void)?
 
     /// Paired devices first (connected, then offline), as shown in the sidebar.
     public var pairedDevices: [DeviceViewModel] {
@@ -85,9 +89,14 @@ public final class NearoAppModel {
         connectedDevices.isEmpty ? "iphone.slash" : "iphone.radiowaves.left.and.right"
     }
 
-    public init(isMock: Bool = false) {
-        self.isMockMode = isMock
-        if !isMock {
+    public convenience init(isMock: Bool = false) {
+        self.init(liveDeviceAccess: isMock ? nil : NearoService.shared.deviceController())
+    }
+
+    init(liveDeviceAccess: (any DeviceAccess)?) {
+        isMockMode = liveDeviceAccess == nil
+        if let liveDeviceAccess {
+            deviceAccess = liveDeviceAccess
             setupLiveSubscriptions()
             rebuildDeviceLists()
             checkNotificationStatus()
@@ -148,14 +157,16 @@ public final class NearoAppModel {
     }
 
     /// Returns the cached view model for `id`, creating it once.
-    private func device(id: String, name: String, type: DeviceType, status: DeviceStatus) -> DeviceViewModel {
-        let vm = deviceCache[id] ?? DeviceViewModel(id: id, name: name, deviceType: type, status: status)
+    private func device(for summary: DeviceSummary) -> DeviceViewModel {
+        let id = summary.id.rawValue
+        let vm = deviceCache[id] ?? DeviceViewModel(id: id, name: summary.name, deviceType: summary.type, status: summary.status)
         deviceCache[id] = vm
-        if vm.name != name { vm.name = name }
-        if vm.deviceType != type { vm.deviceType = type }
-        if vm.status != status {
+        vm.deviceAccess = deviceAccess
+        if vm.name != summary.name { vm.name = summary.name }
+        if vm.deviceType != summary.type { vm.deviceType = summary.type }
+        if vm.status != summary.status {
             vm.callSyncMessage = nil
-            vm.status = status
+            vm.status = summary.status
             vm.isAwaitingPairing = false
         }
         return vm
@@ -169,43 +180,32 @@ public final class NearoAppModel {
         var connected: [DeviceViewModel] = []
         var available: [DeviceViewModel] = []
         var offline: [DeviceViewModel] = []
-        var connectedIds = Set<String>()
-
-        // A connection only counts once its certificate has been verified.
-        for (deviceId, conn) in service.connectedDevices where !conn.isDisconnected && conn.pairState == .paired {
-            connectedIds.insert(deviceId)
-            let paired = trustStore.pairedDevice(for: deviceId)
-            let vm = device(
-                id: deviceId,
-                name: conn.peerDeviceInfo?.deviceName ?? paired?.deviceName ?? "Device",
-                type: conn.peerDeviceInfo?.deviceType ?? paired?.deviceType ?? .phone,
-                status: .connected
-            )
-            wireConnectedActions(to: vm, connection: conn)
-            if vm.photos.isEmpty, let cached = PhotosScanner.shared.loadCachedPhotos(for: deviceId) {
-                vm.photos = cached
-            }
-            if vm.photos.isEmpty {
+        for summary in deviceAccess.listDevices() {
+            let id = summary.id.rawValue
+            let vm = device(for: summary)
+            switch summary.status {
+            case .connected:
+                guard let connection = service.connectedDevices[id] else { continue }
+                wireConnectedActions(to: vm, connection: connection)
                 refreshPhotos(for: vm)
+                connected.append(vm)
+            case .offline:
+                vm.lastSeen = summary.lastSeen
+                vm.onUnpair = { [weak self] in self?.unpair(deviceId: id) }
+                if vm.photos.isEmpty, let cached = PhotosScanner.shared.loadCachedPhotos(for: id) {
+                    vm.photos = cached
+                }
+                offline.append(vm)
+            case .available:
+                vm.calls = []
+                vm.onSyncCalls = nil
+                vm.onPair = { [weak self, weak vm] in
+                    self?.pair(with: id)
+                    vm?.pairingVerificationCode = service.connectedDevices[id]?.pairingVerificationCode
+                }
+                vm.pairingVerificationCode = service.connectedDevices[id]?.pairingVerificationCode
+                available.append(vm)
             }
-            connected.append(vm)
-        }
-
-        // Connected but not verified: never paired, or presenting a different
-        // certificate than the pinned one (e.g. KDE Connect was reinstalled).
-        // Either way the fix is to pair, so these show as nearby, not offline.
-        let unverifiedIds = Set(service.connectedDevices.compactMap { id, conn in
-            !conn.isDisconnected && conn.pairState != .paired ? id : nil
-        })
-
-        for (pairedId, paired) in trustStore.pairedDevices where !connectedIds.contains(pairedId) && !unverifiedIds.contains(pairedId) {
-            let vm = device(id: pairedId, name: paired.deviceName, type: paired.deviceType, status: .offline)
-            vm.lastSeen = paired.lastSeenDate
-            vm.onUnpair = { [weak self] in self?.unpair(deviceId: pairedId) }
-            if vm.photos.isEmpty, let cached = PhotosScanner.shared.loadCachedPhotos(for: pairedId) {
-                vm.photos = cached
-            }
-            offline.append(vm)
         }
 
         for vm in connected + offline where vm.deviceType == .phone || vm.deviceType == .tablet {
@@ -219,48 +219,18 @@ public final class NearoAppModel {
             service.contactsPlugin.ensureLoaded(for: pairedId)
         }
 
-        // Nearby, unpaired: anything heard through discovery, plus devices that
-        // connected straight in without broadcasting first (common over
-        // Tailscale or when the phone was given this Mac's address).
-        var nearby: [String: DeviceInfo] = [:]
-        for disc in service.discoveredDevices { nearby[disc.deviceId] = disc }
-        for (deviceId, conn) in service.connectedDevices where !conn.isDisconnected && conn.pairState != .paired {
-            if let info = conn.peerDeviceInfo { nearby[deviceId] = info }
-        }
-        let knownIds = connectedIds.union(Set(trustStore.pairedDevices.keys).subtracting(unverifiedIds))
-        for info in nearby.values where !knownIds.contains(info.deviceId) {
-            let vm = device(id: info.deviceId, name: info.deviceName, type: info.deviceType, status: .available)
-            vm.calls = []
-            vm.onSyncCalls = nil
-            let nearbyId = info.deviceId
-            vm.onPair = { [weak self] in
-                vm.isAwaitingPairing = true
-                self?.pair(with: nearbyId)
-                if let conn = NearoService.shared.connectedDevices[nearbyId] {
-                    vm.pairingVerificationCode = conn.pairingVerificationCode
-                }
-            }
-            if let conn = service.connectedDevices[info.deviceId] {
-                vm.pairingVerificationCode = conn.pairingVerificationCode
-            }
-            available.append(vm)
-        }
-
-        let byName: (DeviceViewModel, DeviceViewModel) -> Bool = {
-            $0.name.localizedStandardCompare($1.name) == .orderedAscending
-        }
         for previous in pairedDevices where trustStore.pairedDevice(for: previous.id) == nil {
             previous.handset.forget()
         }
-        connectedDevices = connected.sorted(by: byName)
-        availableDevices = available.sorted(by: byName)
-        offlineDevices = offline.sorted(by: byName)
+        connectedDevices = connected
+        availableDevices = available
+        offlineDevices = offline
 
         updateDevicePluginStates()
         ShareInbox.shared.publishConnectedDevices(connectedDevices)
         PhoneFilesController.shared.update(
             paired: trustStore.pairedDevices.mapValues(\.deviceName),
-            connected: connectedIds
+            connected: Set(connected.map(\.id))
         )
 
         if selectedDeviceId == nil || !allDevices.contains(where: { $0.id == selectedDeviceId }) {
@@ -303,16 +273,7 @@ public final class NearoAppModel {
         let service = NearoService.shared
 
         vm.onPing = { service.sendPing(to: deviceId) }
-        vm.onShareClipboardText = { text in
-            service.clipboardPlugin.broadcastClipboard(content: text, to: deviceId)
-        }
-        vm.onSendClipboard = {
-            if let text = NSPasteboard.general.string(forType: .string) {
-                service.clipboardPlugin.broadcastClipboard(content: text)
-            }
-        }
         vm.onSendFiles = { urls in service.sendFiles(urls, to: deviceId) }
-        vm.onFindPhone = { service.ringPhone(deviceId) }
         vm.onLockDevice = { service.lockPhone(deviceId) }
         let canLock = connection.peerDeviceInfo?.incomingCapabilities.contains("kdeconnect.lock.request") ?? false
         if vm.canLock != canLock { vm.canLock = canLock }
@@ -532,19 +493,38 @@ public final class NearoAppModel {
             NSWorkspace.shared.open(url)
         }
     }
+
+    private func mockDeviceController() -> DeviceController {
+        DeviceController(directory: { [weak self] in
+            @MainActor func summaries(_ devices: [DeviceViewModel]) -> [DeviceSummary] {
+                devices.map { DeviceSummary(id: DeviceID(rawValue: $0.id), name: $0.name,
+                                            type: $0.deviceType, status: $0.status, lastSeen: $0.lastSeen) }
+            }
+            return DeviceDirectory(discovered: summaries(self?.availableDevices ?? []),
+                                   paired: summaries(self?.offlineDevices ?? []),
+                                   sessions: summaries(self?.connectedDevices ?? []))
+        }, session: { [weak self] id in
+            guard let self, connectedDevices.contains(where: { $0.id == id.rawValue && $0.isConnected }) else { return nil }
+            let record = onMockDeviceCommand
+            return DeviceCommandSession(clipboardEnabled: true, ring: { record?(id, .ring) },
+                                        sendClipboard: { record?(id, .sendClipboard($0)) })
+        })
+    }
 }
 
 #if DEBUG
 // MARK: - Mocks for Previews
 
 extension NearoAppModel {
-    public static func mock() -> NearoAppModel {
+    public static func mock(onDeviceCommand: ((DeviceID, DeviceCommand) -> Void)? = nil) -> NearoAppModel {
         let model = NearoAppModel(isMock: true)
         model.isRunning = true
         model.connectedDevices = [.mockConnectedPhone(), .mockConnectedTablet()]
         model.availableDevices = [.mockAvailablePhone()]
         model.offlineDevices = [.mockOfflinePhone()]
         model.selectedDeviceId = "mock_phone"
+        model.onMockDeviceCommand = onDeviceCommand
+        for device in model.allDevices { device.deviceAccess = model.deviceAccess }
         return model
     }
 

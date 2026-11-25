@@ -1,3 +1,4 @@
+import NearoAPI
 import Network
 import XCTest
 import WebKit
@@ -60,10 +61,13 @@ final class WebAccessTests: XCTestCase {
     }
 
     func testBrowserTracksDeviceStateAndDispatchesActions() async throws {
-        let model = NearoAppModel.mock()
-        let phone = try XCTUnwrap(model.selectedDevice)
         var rings = 0
-        phone.onFindPhone = { rings += 1 }
+        var clipboardRecipients: [String] = []
+        let model = NearoAppModel.mock { id, command in
+            if id.rawValue == "mock_phone", command == .ring { rings += 1 }
+            if command == .sendClipboard("browser selection") { clipboardRecipients.append(id.rawValue) }
+        }
+        let phone = try XCTUnwrap(model.selectedDevice)
         var sentMessage: String?
         phone.onSendSMS = { _, message, _, _ in sentMessage = message }
 
@@ -102,6 +106,17 @@ final class WebAccessTests: XCTestCase {
         XCTAssertEqual((fromIP as? HTTPURLResponse)?.statusCode, 200)
         let (_, unauthorized) = try await URLSession.shared.data(from: base.appendingPathComponent("api/state"))
         XCTAssertEqual((unauthorized as? HTTPURLResponse)?.statusCode, 401)
+        var devicesRequest = URLRequest(url: base.appendingPathComponent("api/v1/devices"))
+        let (_, denied) = try await URLSession.shared.data(for: devicesRequest)
+        XCTAssertEqual((denied as? HTTPURLResponse)?.statusCode, 401)
+        devicesRequest.setValue("Bearer " + (link.fragment ?? ""), forHTTPHeaderField: "Authorization")
+        let (body, response) = try await URLSession.shared.data(for: devicesRequest)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let directory = try decoder.decode([DeviceSummary].self, from: body)
+        XCTAssertEqual(directory.map(\.id.rawValue), ["mock_tablet", "mock_phone", "mock_available", "mock_offline"])
+        XCTAssertEqual(directory.map(\.status), [.connected, .connected, .available, .offline])
 
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
@@ -179,6 +194,16 @@ final class WebAccessTests: XCTestCase {
         _ = try await js("document.querySelector('[data-device=mock_tablet]').click()")
         try await waitUntil { try await js("document.querySelector('.device-description h1')?.textContent === 'Galaxy Tab S9'") as? Bool == true }
         XCTAssertEqual(model.selectedDeviceId, phone.id, "Browser navigation is independent of the native selection.")
+
+        var clipboardRequest = URLRequest(url: try XCTUnwrap(URL(string: "/api/action", relativeTo: base)))
+        clipboardRequest.httpMethod = "POST"
+        clipboardRequest.setValue("Bearer " + (link.fragment ?? ""), forHTTPHeaderField: "Authorization")
+        clipboardRequest.setValue(String(base.absoluteString.dropLast()), forHTTPHeaderField: "Origin")
+        clipboardRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        clipboardRequest.httpBody = Data(#"{"name":"clipboard","device":"mock_tablet","text":"browser selection"}"#.utf8)
+        let (_, clipboardResponse) = try await URLSession.shared.data(for: clipboardRequest)
+        XCTAssertEqual((clipboardResponse as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(clipboardRecipients, ["mock_tablet"])
 
         let oldToken = try XCTUnwrap(link.fragment)
         access.setEnabled(false)

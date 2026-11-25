@@ -4,15 +4,11 @@
 //
 
 import Foundation
+import NearoAPI
 
-public enum DeviceType: String, Codable, Sendable {
-    case desktop
-    case laptop
-    case phone
-    case tablet
-    case tv
-    case unknown
+public typealias DeviceType = NearoAPI.DeviceType
 
+extension DeviceType {
     public static func from(string: String) -> DeviceType {
         let lower = string.lowercased()
         if lower == "phone" || lower == "smartphone" {

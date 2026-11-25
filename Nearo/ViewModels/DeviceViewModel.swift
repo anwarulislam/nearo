@@ -9,12 +9,9 @@
 import SwiftUI
 import AppKit
 import Observation
+import NearoAPI
 
-public enum DeviceStatus: String, CaseIterable, Sendable {
-    case connected = "Connected"
-    case available = "Nearby"
-    case offline = "Offline"
-}
+public typealias DeviceStatus = NearoAPI.DeviceStatus
 
 @Observable
 @MainActor
@@ -82,11 +79,9 @@ public final class DeviceViewModel: Identifiable, Hashable {
     public var bluetoothAddress: String?
 
     // Action handlers injected by NearoAppModel or mocked
+    @ObservationIgnored var deviceAccess: (any DeviceAccess)?
     public var onPing: (() -> Void)?
-    var onShareClipboardText: ((String) -> Bool)?
-    public var onSendClipboard: (() -> Void)?
     public var onSendFiles: (([URL]) -> Void)?
-    public var onFindPhone: (() -> Void)?
     public var onLockDevice: (() -> Void)?
     public var onPair: (() -> Void)?
     public var onUnpair: (() -> Void)?
@@ -191,10 +186,21 @@ public final class DeviceViewModel: Identifiable, Hashable {
 
     // Actions
     public func ping() { onPing?() }
-    func shareClipboardText(_ text: String) -> Bool { onShareClipboardText?(text) ?? false }
-    public func sendClipboard() { onSendClipboard?() }
+    func perform(_ command: DeviceCommand) throws {
+        guard let deviceAccess else { throw DeviceActionError.unavailable }
+        try deviceAccess.perform(command, on: DeviceID(rawValue: id))
+    }
+
+    func sendClipboardContents(of pasteboard: NSPasteboard) throws {
+        try perform(.sendClipboard(pasteboard.string(forType: .string) ?? ""))
+    }
+    public func sendClipboard() { presentActionError { try sendClipboardContents(of: .general) } }
     public func sendFiles(_ urls: [URL]) { onSendFiles?(urls) }
-    public func findMyPhone() { onFindPhone?() }
+    public func findMyPhone() { presentActionError { try perform(.ring) } }
+
+    private func presentActionError(_ action: () throws -> Void) {
+        do { try action() } catch { NSApp.presentError(error) }
+    }
     public func lockDevice() { onLockDevice?() }
     public func pair() {
         isAwaitingPairing = true

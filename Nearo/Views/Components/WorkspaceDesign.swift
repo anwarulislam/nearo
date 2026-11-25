@@ -1,3 +1,4 @@
+import NearoAPI
 import SwiftUI
 
 extension EnvironmentValues {
@@ -216,7 +217,7 @@ struct WorkspaceBrand: View {
 
 struct ClipboardSheet: View {
     let device: DeviceViewModel
-    @State private var couldNotSend = false
+    @State private var sendError: String?
     @State private var text = NSPasteboard.general.string(forType: .string) ?? ""
     @Environment(\.dismiss) private var dismiss
 
@@ -228,15 +229,20 @@ struct ClipboardSheet: View {
                 .scrollContentBackground(.hidden)
                 .padding(7).workspaceField().frame(height: 100)
                 .accessibilityLabel("Text to share")
-            if couldNotSend {
-                Text("Check the connection and enable Share clipboard in Device Settings.")
+            if let sendError {
+                Text(sendError)
                     .font(.callout).foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Send to phone") {
-                    if device.shareClipboardText(text) { dismiss() } else { couldNotSend = true }
+                    do {
+                        try device.perform(.sendClipboard(text))
+                        dismiss()
+                    } catch {
+                        sendError = error.localizedDescription
+                    }
                 }.keyboardShortcut(.defaultAction).disabled(text.isEmpty || !device.isConnected)
             }
         }

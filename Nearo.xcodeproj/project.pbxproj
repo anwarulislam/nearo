@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		CE2200000000000000000003 /* NearoKit in Frameworks */ = {isa = PBXBuildFile; productRef = CE2200000000000000000002 /* NearoKit */; };
 		3800AD02308A000000A0B001 /* MediaRemoteAdapter.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 3800AD01308A000000A0B001 /* MediaRemoteAdapter.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		38226D9A307CF7BF00449642 /* NearoShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 38226D8E307CF7BE00449642 /* NearoShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		CF00CC9A307CF7BF00449642 /* NearoControls.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CF00CC8E307CF7BE00449642 /* NearoControls.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -170,6 +171,7 @@
 		380DA5A3306B8D3000598FE4 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
+				CE2200000000000000000003 /* NearoKit in Frameworks */,
 			);
 		};
 		380DA5B0306B8D3200598FE4 /* Frameworks */ = {
@@ -268,6 +270,9 @@
 				380DA5A8306B8D3000598FE4 /* Nearo */,
 			);
 			name = Nearo;
+			packageProductDependencies = (
+				CE2200000000000000000002 /* NearoKit */,
+			);
 			productName = Nearo;
 			productReference = 380DA5A6306B8D3000598FE4 /* Nearo.app */;
 			productType = "com.apple.product-type.application";
@@ -403,6 +408,9 @@
 			);
 			mainGroup = 380DA59D306B8D3000598FE4;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				CE2200000000000000000001 /* XCLocalSwiftPackageReference "NearoKit" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 380DA5A7306B8D3000598FE4 /* Products */;
 			projectDirPath = "";
@@ -417,6 +425,21 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		CE2200000000000000000001 /* XCLocalSwiftPackageReference "NearoKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/NearoKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		CE2200000000000000000002 /* NearoKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CE2200000000000000000001 /* XCLocalSwiftPackageReference "NearoKit" */;
+			productName = NearoKit;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin PBXResourcesBuildPhase section */
 		380DA5A4306B8D3000598FE4 /* Resources */ = {

@@ -1,21 +1,36 @@
+import NearoAPI
 import Foundation
 import AppIntents
+import AppKit
 import Testing
 @testable import Nearo
 
 @MainActor struct NativeControlTests {
+    @Test func manualClipboardTargetsOnlyTheChosenDevice() throws {
+        var recipients: [String] = []
+        let model = NearoAppModel.mock { id, command in
+            if command == .sendClipboard("from Mac") { recipients.append(id.rawValue) }
+        }
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.setString("from Mac", forType: .string)
+        for target in model.connectedDevices {
+            model.selectedDeviceId = target.id
+            try #require(model.primaryDevice).sendClipboardContents(of: board)
+        }
+        #expect(recipients == ["mock_phone", "mock_tablet"])
+    }
+
     @Test func ringUsesTheSelectedConnectedDevice() async throws {
         guard #available(macOS 26.0, *) else { return }
-        let model = NearoAppModel.mock()
+        var rings: [String] = []
+        let model = NearoAppModel.mock { id, command in
+            if command == .ring { rings.append(id.rawValue) }
+        }
         let previous = NearoControlSession.model
         NearoControlSession.model = model
         defer { NearoControlSession.model = previous }
 
-        var rings: [String] = []
-        for device in model.connectedDevices {
-            let id = device.id
-            device.onFindPhone = { rings.append(id) }
-        }
         for device in model.connectedDevices {
             model.selectedDeviceId = device.id
             _ = try await NativeControlIntent(.ring).perform()

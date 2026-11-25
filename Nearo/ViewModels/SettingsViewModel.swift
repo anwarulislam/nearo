@@ -5,6 +5,7 @@
 //  Native macOS SwiftUI @Observable view model for app settings and preferences.
 //
 
+import NearoAPI
 import SwiftUI
 import Combine
 import Observation

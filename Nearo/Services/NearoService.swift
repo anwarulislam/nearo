@@ -3,9 +3,10 @@
 //  Nearo
 //
 
+import NearoAPI
+import NearoCore
 import Foundation
 import Combine
-import SwiftUI
 import UserNotifications
 
 @MainActor
@@ -84,6 +85,10 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
         udpDiscovery.delegate = self
         mdnsDiscovery.delegate = self
         tcpListener.delegate = self
+        clipboardPlugin.onLocalChange = { [weak self] text in
+            guard let self else { return }
+            deviceController().synchronizeClipboard(text, to: connectedDevices.keys.map(DeviceID.init(rawValue:)))
+        }
     }
 
     public func start() {
@@ -510,11 +515,6 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
     }
 
     // MARK: - Remote device actions
-
-    public func ringPhone(_ deviceId: String) {
-        guard let conn = connectedDevices[deviceId] else { return }
-        findMyPhonePlugin.ring(deviceId: deviceId, connection: conn)
-    }
 
     public func lockPhone(_ deviceId: String) {
         guard let conn = connectedDevices[deviceId] else { return }

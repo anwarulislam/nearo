@@ -6,6 +6,7 @@
 //  when that device is nearby-but-unpaired, offline, or when there are none.
 //
 
+import NearoAPI
 import SwiftUI
 
 struct DeviceDetailView: View {
