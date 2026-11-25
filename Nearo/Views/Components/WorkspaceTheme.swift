@@ -86,12 +86,20 @@ struct WorkspacePaint: ShapeStyle {
 /// Sample the desktop behind this window for the continuous frosted surface.
 struct WorkspaceBackdrop: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .underWindowBackground
+        let view = WindowBlurView()
+        view.material = .popover
         view.blendingMode = .behindWindow
-        view.state = .followsWindowActiveState
+        view.state = .active
         return view
     }
 
     func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
+private final class WindowBlurView: NSVisualEffectView {
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.isOpaque = false
+        window?.backgroundColor = .clear
+    }
 }
