@@ -136,6 +136,17 @@ final class WebAccessTests: XCTestCase {
             try await waitUntil {
                 try await js("document.querySelector('#content')?.dataset.view === '\(page)' && document.querySelector('#content .wrap') !== null") as? Bool == true
             }
+            if ["Messages", "Contacts", "Photos", "Calls"].contains(page) {
+                try await waitUntil {
+                    try await js("document.querySelectorAll('#topbar #search').length === 1 && !document.querySelector('#content #search')") as? Bool == true
+                }
+            }
+            if page == "Contacts" {
+                _ = try await js("(() => { const input = document.querySelector('#topbar #search'); input.focus(); input.value = 'Rivera'; input.dispatchEvent(new Event('input', {bubbles:true})); })()")
+                try await waitUntil {
+                    try await js("document.activeElement.id === 'search' && document.querySelectorAll('.list-scroll .person').length === 1 && document.querySelector('.list-scroll .person').textContent.includes('Rivera')") as? Bool == true
+                }
+            }
             if page == "Messages" {
                 _ = try await js("document.getElementById('draft').value='browser integration test'; document.getElementById('sms').requestSubmit()")
                 try await waitUntil { sentMessage == "browser integration test" }

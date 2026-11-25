@@ -3,18 +3,34 @@ import SwiftUI
 struct CallsPane: View {
     let device: DeviceViewModel
 
+    var searchText = ""
+
+    private var filtered: [CallEntry] {
+        guard !searchText.isEmpty else { return device.calls }
+        return device.calls.filter { call in
+            [call.caller(in: device.contacts), call.number ?? "", call.kind.label]
+                .contains { $0.localizedCaseInsensitiveContains(searchText) }
+        }
+    }
+
     var body: some View {
-        GlassPage("Calls", subtitle: "Calls received by Nearo while \(device.name) is connected.") {
+        GlassPage("Calls", subtitle: device.isSyncingCalls ? "Reading call history over Bluetooth…" :
+                      device.callSyncMessage ?? "Recent calls on \(device.name)") {
+            Button { device.onSyncCalls?(false) } label: { WorkspaceLabel("Sync calls", .refresh) }
+                .glassButton().disabled(device.onSyncCalls == nil || device.isSyncingCalls)
+        } content: {
             if device.calls.isEmpty {
                 ContentUnavailableView {
                     WorkspaceLabel("No calls yet", .call)
                 } description: {
-                    Text("Enable call notifications and grant KDE Connect phone and call log permissions on your phone.")
+                    Text("Allow contact and call history sharing for this Mac in your phone’s Bluetooth settings. KDE Connect also reports new calls while connected.")
                 }
                 .frame(maxWidth: .infinity).workspaceCard()
+            } else if filtered.isEmpty {
+                ContentUnavailableView.search(text: searchText)
             } else {
                 LazyVStack(spacing: 8) {
-                    ForEach(device.calls) { call in
+                    ForEach(filtered) { call in
                         let caller = call.caller(in: device.contacts)
                         HStack(spacing: 12) {
                             WorkspaceIcon.call.view(19)
@@ -38,5 +54,6 @@ struct CallsPane: View {
                 }
             }
         }
+        .task(id: device.status) { device.onSyncCalls?(true) }
     }
 }

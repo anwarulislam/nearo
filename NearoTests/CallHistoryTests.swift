@@ -81,4 +81,48 @@ struct CallHistoryTests {
         history.record(packet("talking", number: "222"), for: "a")
         #expect(history.entries["a"]?.map(\.kind) == [.connected, .incoming])
     }
+
+    @Test func mergesBluetoothCallsWithLiveEventsAndKeepsTheirIdentityOnRefresh() throws {
+        let data = Data("""
+            BEGIN:VCARD
+            VERSION:3.0
+            FN:Alex
+            TEL;TYPE=CELL:1234
+            X-IRMC-CALL-DATETIME;MISSED:20261125T120000Z
+            END:VCARD
+            BEGIN:VCARD
+            VERSION:3.0
+            N:;
+            TEL:5678
+            X-IRMC-CALL-DATETIME;TYPE=DIALED:20261125T110000
+            END:VCARD
+            """.utf8)
+        let utc = try #require(TimeZone(secondsFromGMT: 0))
+        let calls = try BluetoothCallHistory.parse(data, timeZone: utc)
+        #expect(calls.map(\.kind) == [.missed, .outgoing])
+        #expect(calls.map(\.number) == ["1234", "5678"])
+        #expect(calls[0].date.timeIntervalSince(calls[1].date) == 3600)
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let history = CallHistory(defaults: defaults)
+        history.record(packet("missedCall", number: "1234"), for: "a", at: calls[0].date.addingTimeInterval(2))
+        let id = history.entries["a"]?.first?.id
+        history.mergePhoneHistory(calls, for: "a")
+        let once = history.entries["a"]
+        history.mergePhoneHistory(try BluetoothCallHistory.parse(data, timeZone: utc), for: "a")
+        #expect(history.entries["a"] == once)
+        #expect(once?.count == 2 && once?.first?.id == id && once?.first?.name == "Alex")
+        history.mergePhoneHistory([], for: "a")
+        #expect(history.entries["a"] == [])
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["NEARO_TEST_PBAP_PHONE"] != nil))
+    func readsPairedPhoneHistory() async throws {
+        let name = try #require(ProcessInfo.processInfo.environment["NEARO_TEST_PBAP_PHONE"])
+        let source = try BluetoothCallHistory(name: name, address: nil)
+        let calls = try await source.fetch()
+        #expect(calls.count <= CallHistory.limit)
+        print("Phone shared \(calls.count) call history entries.")
+    }
 }

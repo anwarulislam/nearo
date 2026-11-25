@@ -3,11 +3,12 @@ import Foundation
 
 struct CallEntry: Codable, Equatable, Identifiable {
     enum Kind: String, Codable {
-        case incoming, answered, missed, connected
+        case incoming, outgoing, answered, missed, connected
 
         var label: String {
             switch self {
             case .incoming: "Incoming call"
+            case .outgoing: "Outgoing call"
             case .answered: "Answered call"
             case .missed: "Missed call"
             case .connected: "Connected call"
@@ -20,6 +21,7 @@ struct CallEntry: Codable, Equatable, Identifiable {
     var kind: Kind
     var number: String?
     var name: String?
+    var fromPhone: Bool?
 
     func caller(in contacts: ContactBook) -> String {
         if let name, name != number { return name }
@@ -32,6 +34,7 @@ final class CallHistory: ObservableObject {
     private enum Event: String { case ringing, talking, missedCall }
 
     private struct Pending {
+        let entryID: UUID
         var event: Event
         var cancelledAt: Date?
 
@@ -84,7 +87,9 @@ final class CallHistory: ObservableObject {
         load(device)
         var calls = entries[device] ?? []
         let previous = pending[device]
-        let sameCaller = number == nil || calls.first?.number == nil || calls.first?.number == number
+        let activeIndex = previous.flatMap { active in calls.firstIndex { $0.id == active.entryID } }
+        let activeNumber = activeIndex.flatMap { calls[$0].number }
+        let sameCaller = number == nil || activeNumber == nil || activeNumber == number
         if packet.bool(for: "isCancel") {
             guard sameCaller, previous?.event == event else { return }
             if event == .ringing {
@@ -98,25 +103,63 @@ final class CallHistory: ObservableObject {
 
         if event == .missedCall, lastMissedPacket[device] == packet.id { return }
         lastMissedPacket[device] = event == .missedCall ? packet.id : nil
-        let continuesCall = sameCaller && !calls.isEmpty && previous?.continues(with: event, at: date) == true
+        let index = sameCaller && previous?.continues(with: event, at: date) == true ? activeIndex : nil
         let kind: CallEntry.Kind
         switch event {
         case .ringing: kind = .incoming
         case .missedCall: kind = .missed
         case .talking:
             // "talking" alone carries no direction.
-            kind = continuesCall && calls[0].kind != .connected ? .answered : .connected
+            kind = index.map { calls[$0].kind == .connected ? .connected : .answered } ?? .connected
         }
 
-        if continuesCall {
-            calls[0].kind = kind
-            if let name, name != number || calls[0].name == nil { calls[0].name = name }
-            if let number { calls[0].number = number }
+        let entryID: UUID
+        if let index {
+            entryID = calls[index].id
+            calls[index].kind = kind
+            if let name, name != number || calls[index].name == nil { calls[index].name = name }
+            if let number { calls[index].number = number }
         } else {
-            calls.insert(CallEntry(date: date, kind: kind, number: number, name: name), at: 0)
+            let call = CallEntry(date: date, kind: kind, number: number, name: name)
+            entryID = call.id
+            calls.insert(call, at: 0)
             if calls.count > Self.limit { calls.removeLast(calls.count - Self.limit) }
         }
-        pending[device] = event == .missedCall ? nil : Pending(event: event)
+        pending[device] = event == .missedCall ? nil : Pending(entryID: entryID, event: event)
+        save(calls, for: device)
+    }
+
+    func mergePhoneHistory(_ snapshot: [CallEntry], for device: String) {
+        load(device)
+        var remaining = entries[device] ?? []
+        var merged: [CallEntry] = []
+        for var call in snapshot {
+            // PBAP timestamps have second precision. Preserve the row identity on
+            // repeated pulls and reconcile a matching, locally observed call once.
+            let exact = remaining.firstIndex {
+                $0.fromPhone == true && $0.date == call.date && $0.number == call.number && $0.kind == call.kind
+            }
+            let match = exact ?? remaining.indices.filter { index in
+                let live = remaining[index]
+                guard live.fromPhone != true, abs(live.date.timeIntervalSince(call.date)) <= 5 else { return false }
+                let sameNumber = live.number == call.number ||
+                    (live.number.flatMap(ContactBook.key) != nil && live.number.flatMap(ContactBook.key) == call.number.flatMap(ContactBook.key))
+                return sameNumber && (live.kind == call.kind || live.kind == .incoming ||
+                    live.kind == .connected || (live.kind == .answered && call.kind == .incoming))
+            }.min { abs(remaining[$0].date.timeIntervalSince(call.date)) < abs(remaining[$1].date.timeIntervalSince(call.date)) }
+            if let match {
+                let previous = remaining.remove(at: match)
+                call.id = previous.id
+                if call.name == nil { call.name = previous.name }
+            }
+            merged.append(call)
+        }
+        merged += remaining.filter { $0.fromPhone != true }
+        let newest = merged.sorted { $0.date > $1.date }.prefix(Self.limit)
+        save(Array(newest), for: device)
+    }
+
+    private func save(_ calls: [CallEntry], for device: String) {
         guard calls != entries[device] else { return }
         if let data = try? JSONEncoder().encode(calls) { defaults.set(data, forKey: key(device)) }
         entries[device] = calls

@@ -154,6 +154,7 @@ public final class NearoAppModel {
         if vm.name != name { vm.name = name }
         if vm.deviceType != type { vm.deviceType = type }
         if vm.status != status {
+            vm.callSyncMessage = nil
             vm.status = status
             vm.isAwaitingPairing = false
         }
@@ -207,6 +208,12 @@ public final class NearoAppModel {
             offline.append(vm)
         }
 
+        for vm in connected + offline where vm.deviceType == .phone || vm.deviceType == .tablet {
+            vm.onSyncCalls = { [weak self, weak vm] automatic in
+                guard let vm else { return }
+                self?.syncCalls(for: vm, automatic: automatic)
+            }
+        }
         for pairedId in trustStore.pairedDevices.keys {
             service.telephonyPlugin.history.load(pairedId)
             service.contactsPlugin.ensureLoaded(for: pairedId)
@@ -224,6 +231,7 @@ public final class NearoAppModel {
         for info in nearby.values where !knownIds.contains(info.deviceId) {
             let vm = device(id: info.deviceId, name: info.deviceName, type: info.deviceType, status: .available)
             vm.calls = []
+            vm.onSyncCalls = nil
             let nearbyId = info.deviceId
             vm.onPair = { [weak self] in
                 vm.isAwaitingPairing = true
@@ -257,6 +265,34 @@ public final class NearoAppModel {
 
         if selectedDeviceId == nil || !allDevices.contains(where: { $0.id == selectedDeviceId }) {
             selectedDeviceId = connectedDevices.first?.id ?? offlineDevices.first?.id ?? availableDevices.first?.id
+        }
+    }
+
+    private func syncCalls(for device: DeviceViewModel, automatic: Bool) {
+        let service = NearoService.shared
+        guard device.status != .available, !device.isSyncingCalls, !automatic || device.callSyncMessage == nil,
+              let pairing = service.trustStore.pairedDevice(for: device.id) else { return }
+        func stillPaired() -> Bool {
+            let current = service.trustStore.pairedDevice(for: device.id)
+            return device.status != .available && current?.pairedDate == pairing.pairedDate &&
+                current?.certificateFingerprint == pairing.certificateFingerprint
+        }
+        device.isSyncingCalls = true
+        device.callSyncMessage = nil
+        Task {
+            defer { device.isSyncingCalls = false }
+            do {
+                let connection = service.connection(for: device.id)
+                let address = connection?.pairState == .paired ? connection?.bluetoothAddress : nil
+                let source = try BluetoothCallHistory(name: pairing.deviceName, address: address,
+                                                      timeZone: device.handset.clock?.zone ?? .current)
+                let calls = try await source.fetch()
+                guard stillPaired() else { return }
+                service.telephonyPlugin.history.mergePhoneHistory(calls, for: device.id)
+                device.callSyncMessage = calls.isEmpty ? "The phone shared an empty call history." : "Synced from the phone over Bluetooth."
+            } catch {
+                if stillPaired() { device.callSyncMessage = error.localizedDescription }
+            }
         }
     }
 

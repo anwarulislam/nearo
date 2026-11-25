@@ -51,6 +51,7 @@ struct WebWorkspace {
         ["id": d.id, "name": d.name, "type": d.deviceType.rawValue, "status": d.status.rawValue, "online": d.isConnected,
          "statusLine": d.statusLine, "battery": d.batteryPercent as Any, "charging": d.isCharging, "network": d.networkType ?? "",
          "connection": d.isViaBluetooth ? "Bluetooth" : d.isViaTailscale ? "Tailscale" : "Wi-Fi", "canLock": d.canLock,
+         "canSyncCalls": d.status != .available && d.onSyncCalls != nil,
          "calls": d.status == .available ? 0 : d.calls.count, "contacts": d.contacts.count, "photos": d.photos.count, "commands": d.commands.count, "notifications": d.notifications.count,
          "awaiting": d.isAwaitingPairing, "pairCode": d.pairingVerificationCode ?? ""]
     }
@@ -95,6 +96,9 @@ struct WebWorkspace {
                 info["defaultSIM"] = d.defaultSIM(for: conversation).map(String.init)
             }
         case "Calls" where d.status != .available:
+            info["syncMessage"] = d.callSyncMessage ?? ""
+            info["syncing"] = d.isSyncingCalls
+            info["needsSync"] = d.onSyncCalls != nil && !d.isSyncingCalls && d.callSyncMessage == nil
             info["calls"] = d.calls.map { call in
                 ["caller": call.caller(in: d.contacts), "number": call.number ?? "", "kind": call.kind.label,
                  "date": call.date.timeIntervalSince1970] as Object
@@ -216,6 +220,10 @@ struct WebWorkspace {
         guard let d = model.allDevices.first(where: { $0.id == a.device }) else { throw missing }
         if a.name == "pair", d.status == .available { d.pair(); return }
         if a.name == "unpair", d.status != .available { d.unpair(); return }
+        if ["syncCalls", "loadCalls"].contains(a.name), d.status != .available, let sync = d.onSyncCalls {
+            sync(a.name == "loadCalls")
+            return
+        }
         if a.name == "savePhoto", let photo = d.photos.first(where: { $0.id == id }) {
             try await PhotoDownloads.shared.save(photo); return
         }
