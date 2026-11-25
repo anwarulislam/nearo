@@ -10,6 +10,7 @@
 import Foundation
 import Combine
 import IOBluetooth
+import CoreBluetooth
 
 @MainActor
 public final class BluetoothService: NSObject, ObservableObject, @unchecked Sendable {
@@ -33,26 +34,43 @@ public final class BluetoothService: NSObject, ObservableObject, @unchecked Send
     private var activeChannels: [IOBluetoothRFCOMMChannel] = []
     private var pollTimer: Timer?
 
-    public override init() {
+    private let authorization: () -> CBManagerAuthorization
+    private var wantsToListen = false
+    private var permissionManager: CBCentralManager?
+    private var permissionWaiters: [CheckedContinuation<Bool, Never>] = []
+
+    public override convenience init() {
+        self.init(enabled: UserDefaults.standard.bool(forKey: Self.userDefaultsKey),
+                  authorization: { CBManager.authorization })
+    }
+
+    init(enabled: Bool, authorization: @escaping () -> CBManagerAuthorization) {
+        self.authorization = authorization
         super.init()
-        self.isEnabled = UserDefaults.standard.bool(forKey: Self.userDefaultsKey)
-        if isEnabled {
-            self.localAddress = IOBluetoothHostController.default()?.addressAsString()
-            refreshPairedDevices()
-        } else {
-            self.statusText = "Disabled (Beta)"
-        }
+        isEnabled = enabled
+        statusText = enabled ? "Not listening" : "Disabled (Beta)"
     }
 
     // MARK: - Lifecycle
 
     public func start() {
-        self.isEnabled = UserDefaults.standard.bool(forKey: Self.userDefaultsKey)
-        guard isEnabled else {
-            statusText = "Disabled (Beta)"
+        wantsToListen = true
+        restoreListener()
+    }
+
+    /// Launch can restore an already authorized listener. Only a feature action
+    /// may create a Core Bluetooth manager and bring up the system prompt.
+    private func restoreListener() {
+        guard wantsToListen, isEnabled, pollTimer == nil else { return }
+        switch authorization() {
+        case .allowedAlways: break
+        case .notDetermined:
+            statusText = "Bluetooth access hasn’t been requested."
+            return
+        default:
+            statusText = "Bluetooth access is unavailable. Check System Settings › Privacy & Security › Bluetooth."
             return
         }
-
         self.localAddress = IOBluetoothHostController.default()?.addressAsString()
         refreshPairedDevices()
         startListening()
@@ -60,6 +78,9 @@ public final class BluetoothService: NSObject, ObservableObject, @unchecked Send
     }
 
     public func stop() {
+        wantsToListen = false
+        localAddress = nil
+        pairedBluetoothDevices = [:]
         stopListening()
         pollTimer?.invalidate()
         pollTimer = nil
@@ -71,6 +92,12 @@ public final class BluetoothService: NSObject, ObservableObject, @unchecked Send
         isEnabled = enabled
         if enabled {
             start()
+            if authorization() == .notDetermined {
+                Task { @MainActor in
+                    guard self.isEnabled, self.wantsToListen else { return }
+                    _ = await self.requestAccessForFeature()
+                }
+            }
             NearoLog("[Bluetooth] Bluetooth (Beta) link provider enabled.")
         } else {
             stop()
@@ -78,9 +105,30 @@ public final class BluetoothService: NSObject, ObservableObject, @unchecked Send
         }
     }
 
+    /// Called when opening Calls or explicitly enabling the Bluetooth transport.
+    func requestAccessForFeature() async -> Bool {
+        switch authorization() {
+        case .allowedAlways:
+            restoreListener()
+            return true
+        case .notDetermined:
+            return await withCheckedContinuation { continuation in
+                permissionWaiters.append(continuation)
+                if permissionManager == nil {
+                    permissionManager = CBCentralManager(delegate: self, queue: .main, options: [
+                        CBCentralManagerOptionShowPowerAlertKey: false
+                    ])
+                }
+            }
+        default:
+            return false
+        }
+    }
+
     // MARK: - Paired Devices
 
     public func refreshPairedDevices() {
+        guard wantsToListen, isEnabled, authorization() == .allowedAlways else { return }
         var map: [String: String] = [:]
         if let devices = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] {
             for device in devices {
@@ -97,7 +145,6 @@ public final class BluetoothService: NSObject, ObservableObject, @unchecked Send
     /// Looks up a known Bluetooth MAC address for a given device name or identity
     public func bluetoothAddress(forDeviceName name: String) -> String? {
         guard isEnabled else { return nil }
-        refreshPairedDevices()
 
         // 1. Direct match in paired devices
         if let direct = pairedBluetoothDevices[name] {
@@ -206,6 +253,7 @@ public final class BluetoothService: NSObject, ObservableObject, @unchecked Send
     }
 
     private func checkConnectedDevices() {
+        guard wantsToListen, isEnabled, authorization() == .allowedAlways else { return }
         var connected: Set<String> = []
         if let devices = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] {
             for device in devices {
@@ -227,6 +275,20 @@ public final class BluetoothService: NSObject, ObservableObject, @unchecked Send
         if let addr = channel.getDevice()?.addressString {
             connectedBluetoothAddresses.insert(addr)
         }
+    }
+}
+
+extension BluetoothService: @preconcurrency CBCentralManagerDelegate {
+    public func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        guard central === permissionManager else { return }
+        let status = authorization()
+        guard status != .notDetermined || central.state == .unsupported else { return }
+        let waiters = permissionWaiters
+        permissionWaiters.removeAll()
+        central.delegate = nil
+        permissionManager = nil
+        restoreListener()
+        for waiter in waiters { waiter.resume(returning: status == .allowedAlways) }
     }
 }
 

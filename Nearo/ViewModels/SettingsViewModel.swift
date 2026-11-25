@@ -58,6 +58,10 @@ public final class SettingsViewModel {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] in self?.tailscaleStatus = $0 }
                 .store(in: &cancellables)
+            BluetoothService.shared.$localAddress
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] in self?.localBluetoothAddress = $0 }
+                .store(in: &cancellables)
             BluetoothService.shared.$pairedBluetoothDevices
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] in self?.pairedBluetoothDevices = $0 }

@@ -35,7 +35,7 @@ final class BluetoothCallHistory: NSObject, IOBluetoothRFCOMMChannelDelegate {
 
     init(name: String, address: String?, timeZone: TimeZone = .current) throws {
         self.timeZone = timeZone
-        guard CBManager.authorization != .denied && CBManager.authorization != .restricted else {
+        guard CBManager.authorization == .allowedAlways else {
             throw PhoneHistoryError.permission
         }
         let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []
