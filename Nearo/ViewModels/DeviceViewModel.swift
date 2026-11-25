@@ -50,6 +50,7 @@ public final class DeviceViewModel: Identifiable, Hashable {
     public var smsThreads: [SMSConversation]
     /// The phone's contacts, for names and photos instead of numbers.
     public var contacts = ContactBook()
+    var calls: [CallEntry] = []
     /// The phone's photos gallery.
     public var photos: [PhonePhoto] = []
     public var isLoadingPhotos: Bool = false
@@ -300,6 +301,10 @@ extension DeviceViewModel {
             ]
         )
         phone.contacts = mockBook
+        phone.calls = [
+            CallEntry(date: now.addingTimeInterval(-300), kind: .missed, number: "+1 555 0101"),
+            CallEntry(date: now.addingTimeInterval(-7200), kind: .answered, number: "+1 555 0102")
+        ]
         let gallery = [
             ("Mountain escape", "Camera"),
             ("Evening coast", "Camera"),

@@ -31,6 +31,10 @@ import ScreenCaptureKit
                 try await render(MainWindowView(appModel: .mock(), initialSection: section),
                                  size: windowSize, dark: dark, to: dir.appendingPathComponent("main-\(section.rawValue)-\(suffix).png"))
             }
+            let settings = NearoAppModel.mock()
+            settings.settingsTab = .themes
+            try await render(MainWindowView(appModel: settings), size: windowSize, dark: dark,
+                             to: dir.appendingPathComponent("settings-themes-\(suffix).png"))
             if let phone = TetherAppModel.mock().connectedDevices.first(where: { $0.id == "mock_phone" }) {
                 try await render(MessagesPane(device: phone, startsComposing: true), size: CGSize(width: 820, height: 560),
                                  dark: dark, to: dir.appendingPathComponent("messages-compose-\(suffix).png"))

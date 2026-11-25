@@ -4,6 +4,7 @@ const sections = {
   Overview: "home",
   Messages: "message",
   Photos: "image",
+  Calls: "call",
   Contacts: "users",
   Notifications: "bell",
   Files: "folder",
@@ -113,7 +114,7 @@ const search = (placeholder) =>
   )}" aria-label="${esc(placeholder)}"></label>`;
 const match = (...values) => values.join(" ").toLocaleLowerCase().includes(state.search.toLocaleLowerCase());
 const available = (page) =>
-  d.online || page === "Overview" || (page === "Contacts" && d.contacts) || (page === "Photos" && d.photos);
+  d.online || page === "Overview" || (page === "Calls" && d.calls) || (page === "Contacts" && d.contacts) || (page === "Photos" && d.photos);
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
@@ -439,6 +440,19 @@ function messages() {
             : empty("Choose a conversation or start a new message.")
         }</div></div>`;
 }
+function calls() {
+  const rows = (info.calls || []).map((call) => {
+    const subtitle = call.number && call.caller !== call.number ? call.kind + " · " + call.number : call.kind;
+    return `<div class="transfer"><span class="tile-icon">${icon("call")}</span><div class="grow"><b>${esc(
+      call.caller
+    )}</b><small>${esc(subtitle)}</small></div><small>${esc(date(call.date))}</small></div>`;
+  });
+  return head("Calls", "Calls received by Nearo while " + d.name + " is connected.") +
+    `<div class="card grouped">${rows.join("") || empty(
+      "No calls yet. Enable call notifications and grant KDE Connect phone and call log permissions on your phone."
+    )}</div>`;
+}
+
 function contacts() {
   const list = (info.contacts || []).filter((c) => match(c.name, ...c.numbers, ...c.emails));
   const c = list.find((c) => c.id === state.contact) || list[0];
@@ -649,9 +663,23 @@ function selectPref(title, key, value, values, device = "") {
 function settings() {
   const s = snapshot.settings;
   if (!s) return empty("Loading settings…");
-  const tabs = ["General", "Devices", "Files", "Permissions", "About"];
+  const tabs = { General: "settings", Themes: "sun", Devices: "phone", Files: "folder", Permissions: "shield", About: "nearby" };
   let body;
   switch (state.tab) {
+    case "Themes": {
+      const tiles = snapshot.themeOptions.map((name) => {
+        const palette = snapshot.themePalettes[name];
+        const swatches = ["light", "dark"].map((mode) => {
+          const colors = palette[mode];
+          return `<span aria-hidden="true" class="theme-sample sample-${mode}" style="--canvas:${colors["--bg"]};--rail:${colors["--side"]};--ink:${colors["--blue"]};--surface:${colors["--panel"]}"></span>`;
+        }).join("");
+        const selected = name === snapshot.theme;
+        return `<button class="theme-choice" data-action="theme" data-id="${esc(name)}" aria-pressed="${selected}">${swatches}<span>${esc(name)}${selected ? icon("check") : ""}</span></button>`;
+      }).join("");
+      body = group("Appearance", selectPref("Appearance", "appearance", snapshot.appearance, ["system", "light", "dark"])) +
+        `<div class="theme-gallery">${tiles}</div>`;
+      break;
+    }
     case "Devices":
       body =
         s.paired
@@ -718,12 +746,6 @@ function settings() {
         group(
           "This Mac",
           pref("Name", button(s.mac, "edit", "renameMac")) +
-            selectPref("Appearance", "appearance", snapshot.appearance || "system", [
-              "system",
-              "light",
-              "dark",
-            ]) +
-            selectPref("Theme", "theme", snapshot.theme || "Nearo", snapshot.themeOptions || ["Nearo"]) +
             [
               ["Open at Login", "login"],
               ["Reduce motion", "reduceMotion"],
@@ -755,12 +777,12 @@ function settings() {
             pref("Listening on", esc(s.port))
         );
   }
-  return `<section class="settings">${head("Settings", "Nearo on this Mac")}<div class="filters">${tabs
+  return `<section class="settings">${head("Settings", "Nearo on this Mac")}<div class="filters settings-tabs">${Object.entries(tabs)
     .map(
-      (tab) =>
+      ([tab, glyph]) =>
         `<button class="filter ${
           tab === state.tab ? "active" : ""
-        }" data-action="tab" data-id="${tab}">${tab}</button>`
+        }" data-action="tab" aria-pressed="${tab === state.tab}" data-id="${tab}">${icon(glyph)}${tab}</button>`
     )
     .join("")}</div><div class="page-list">${body}</div></section>`;
 }
@@ -768,6 +790,7 @@ function settings() {
 const views = {
   Overview: overview,
   Messages: messages,
+  Calls: calls,
   Contacts: contacts,
   Photos: photos,
   Notifications: notifications,
@@ -1035,6 +1058,9 @@ async function action(name, id, el) {
       return;
     case "files":
       navigate("Files");
+      return;
+    case "theme":
+      await run("setting", { id: "theme", value: id });
       return;
     case "tab":
       state.tab = id;

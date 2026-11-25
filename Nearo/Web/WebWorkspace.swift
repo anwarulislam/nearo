@@ -38,6 +38,7 @@ struct WebWorkspace {
         if page == "Settings" {
             result["settings"] = settings()
             result["themeOptions"] = WorkspaceTheme.allCases.map(\.rawValue)
+            result["themePalettes"] = Dictionary(uniqueKeysWithValues: WorkspaceTheme.allCases.map { ($0.rawValue, $0.webColors) })
         }
         if let device = devices.first(where: { $0.id == query["device"] }) ?? model.selectedDevice ?? devices.first {
             result["device"] = device.id
@@ -50,7 +51,7 @@ struct WebWorkspace {
         ["id": d.id, "name": d.name, "type": d.deviceType.rawValue, "status": d.status.rawValue, "online": d.isConnected,
          "statusLine": d.statusLine, "battery": d.batteryPercent as Any, "charging": d.isCharging, "network": d.networkType ?? "",
          "connection": d.isViaBluetooth ? "Bluetooth" : d.isViaTailscale ? "Tailscale" : "Wi-Fi", "canLock": d.canLock,
-         "contacts": d.contacts.count, "photos": d.photos.count, "commands": d.commands.count, "notifications": d.notifications.count,
+         "calls": d.status == .available ? 0 : d.calls.count, "contacts": d.contacts.count, "photos": d.photos.count, "commands": d.commands.count, "notifications": d.notifications.count,
          "awaiting": d.isAwaitingPairing, "pairCode": d.pairingVerificationCode ?? ""]
     }
 
@@ -92,6 +93,11 @@ struct WebWorkspace {
                     ["text": $0.body, "out": $0.isOutgoing, "date": $0.date.timeIntervalSince1970, "attachments": $0.attachments.count] as Object
                 }
                 info["defaultSIM"] = d.defaultSIM(for: conversation).map(String.init)
+            }
+        case "Calls" where d.status != .available:
+            info["calls"] = d.calls.map { call in
+                ["caller": call.caller(in: d.contacts), "number": call.number ?? "", "kind": call.kind.label,
+                 "date": call.date.timeIntervalSince1970] as Object
             }
         case "Contacts": info["contacts"] = d.contacts.allContacts.map {
             ["id": $0.id, "name": $0.name, "numbers": $0.numbers, "emails": $0.emails, "photo": $0.photo != nil] as Object

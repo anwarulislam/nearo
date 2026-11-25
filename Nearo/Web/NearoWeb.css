@@ -3292,3 +3292,65 @@ dialog .error {
     animation: none !important;
   }
 }
+
+.settings-tabs {
+  flex-wrap: wrap;
+}
+.settings-tabs .filter {
+  display: inline-grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+}
+.settings-tabs svg, .theme-choice svg {
+  width: 17px;
+  height: 17px;
+}
+.theme-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
+  gap: 12px;
+}
+.theme-choice {
+  padding: 10px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  text-align: left;
+}
+.theme-choice[aria-pressed="true"] {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.theme-choice > span:last-child {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.theme-sample {
+  display: block;
+  height: 54px;
+  padding: 10px;
+  border-left: 30px solid var(--rail);
+  border-radius: 7px;
+  background: var(--canvas);
+}
+.theme-sample::before, .theme-sample::after {
+  content: "";
+  display: block;
+  border-radius: 4px;
+}
+.theme-sample::before {
+  width: 36px;
+  height: 6px;
+  background: var(--ink);
+}
+.theme-sample::after {
+  height: 16px;
+  margin-top: 6px;
+  background: var(--surface);
+}
+body.light .sample-dark, body:not(.light) .sample-light {
+  display: none;
+}

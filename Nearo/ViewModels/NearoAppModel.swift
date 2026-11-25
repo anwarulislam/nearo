@@ -136,6 +136,7 @@ public final class NearoAppModel {
             service.mediaControlPlugin.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             service.remoteVolumePlugin.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             service.notificationPlugin.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            service.telephonyPlugin.history.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             service.contactsPlugin.objectWillChange.map { _ in () }.eraseToAnyPublisher()
         ]
         // objectWillChange fires before the value lands; hop a runloop turn and
@@ -207,6 +208,7 @@ public final class NearoAppModel {
         }
 
         for pairedId in trustStore.pairedDevices.keys {
+            service.telephonyPlugin.history.load(pairedId)
             service.contactsPlugin.ensureLoaded(for: pairedId)
         }
 
@@ -221,6 +223,7 @@ public final class NearoAppModel {
         let knownIds = connectedIds.union(Set(trustStore.pairedDevices.keys).subtracting(unverifiedIds))
         for info in nearby.values where !knownIds.contains(info.deviceId) {
             let vm = device(id: info.deviceId, name: info.deviceName, type: info.deviceType, status: .available)
+            vm.calls = []
             let nearbyId = info.deviceId
             vm.onPair = { [weak self] in
                 vm.isAwaitingPairing = true
@@ -348,6 +351,9 @@ public final class NearoAppModel {
         let service = NearoService.shared
         let threads = service.smsPlugin.conversations.values.sorted { $0.lastDate > $1.lastDate }
 
+        for dev in pairedDevices {
+            update(dev, \.calls, service.telephonyPlugin.history.entries[dev.id] ?? [])
+        }
         for dev in connectedDevices {
             let id = dev.id
             // Assign only on change: this runs after every plugin update (a busy

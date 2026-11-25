@@ -131,7 +131,7 @@ final class WebAccessTests: XCTestCase {
         _ = try await js("document.querySelector('[data-action=ring]').click()")
         try await waitUntil { rings == 1 }
 
-        for page in ["Messages", "Photos", "Contacts", "Notifications", "Files", "Commands", "Settings"] {
+        for page in ["Messages", "Calls", "Photos", "Contacts", "Notifications", "Files", "Commands", "Settings"] {
             _ = try await js("document.querySelector('#sidebar [data-page=\(page)]').click()")
             try await waitUntil {
                 try await js("document.querySelector('#content')?.dataset.view === '\(page)' && document.querySelector('#content .wrap') !== null") as? Bool == true
@@ -139,6 +139,11 @@ final class WebAccessTests: XCTestCase {
             if page == "Messages" {
                 _ = try await js("document.getElementById('draft').value='browser integration test'; document.getElementById('sms').requestSubmit()")
                 try await waitUntil { sentMessage == "browser integration test" }
+            }
+            if page == "Calls" {
+                try await waitUntil {
+                    try await js("document.querySelector('#content .grouped')?.textContent.includes('Missed call')") as? Bool == true
+                }
             }
             if page == "Photos" {
                 try await waitUntil { try await js("document.querySelector('.thumb img')?.naturalWidth > 0") as? Bool == true }

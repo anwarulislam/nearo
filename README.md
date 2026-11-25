@@ -62,6 +62,7 @@ Nearo isn't just a skin — it's a complete ground-up native redesign that drama
 - **Smart 2FA / OTP Code Detection:** When a banking, login, or verification SMS arrives, Nearo detects the one-time passcode and offers a 1-click **Copy Code** button or copies it directly to your clipboard.
 - **Phone Mounted as a Finder Drive:** Browse your Android phone's photos, downloads, and storage volumes right inside Apple Finder as a native drive. Stream videos directly without waiting for a full file download.
 - **Dedicated Messages Studio:** Dual-pane SMS & MMS viewer with contact avatar resolution, search, and dual-SIM selector with carrier labelling.
+- **Call history.** Open **Calls** in the Mac or browser workspace to see the last 200 calls observed while your phone was connected. The history stays available offline and is removed when you unpair.
 - **Incoming Call Glass HUD:** When your phone rings, an interactive caller card appears in the top corner with the caller's photo. Click **Silence** to mute your phone ringer immediately. Currently playing Mac media (Apple Music, Spotify, YouTube) pauses automatically during the call.
 - **Bidirectional Clipboard & Media Sync:** Universal copy and paste between Mac and phone. Control phone media playback and volume from your Mac, or control Mac playback from your Android lockscreen.
 - **Native Share Extension:** Right-click any file, photo, or link and select **Share › Nearo** to beam it directly to your phone.

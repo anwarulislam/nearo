@@ -21,7 +21,9 @@ struct DeviceDetailView: View {
 
     var body: some View {
         Group {
-            if !device.isConnected && section == .contacts && !device.contacts.isEmpty {
+            if device.status == .offline && section == .calls {
+                CallsPane(device: device)
+            } else if !device.isConnected && section == .contacts && !device.contacts.isEmpty {
                 ContactsPane(device: device, onSelectSection: onSelectSection)
             } else if !device.isConnected && section == .photos && !device.photos.isEmpty {
                 PhotosPane(device: device)
@@ -49,6 +51,7 @@ struct DeviceDetailView: View {
             case .overview: OverviewPane(device: device, openDeviceSettings: { appModel.settingsTab = .devices }, onClipboard: onClipboard, onSelectSection: onSelectSection)
             case .messages: MessagesPane(device: device)
             case .photos: PhotosPane(device: device)
+            case .calls: CallsPane(device: device)
             case .contacts: ContactsPane(device: device, onSelectSection: onSelectSection)
             case .notifications: NotificationsPane(device: device)
             case .files: FilesPane(device: device)
