@@ -1,6 +1,6 @@
 //
 //  UpdateWindowView.swift
-//  Tether
+//  Nearo
 //
 
 import SwiftUI
@@ -178,9 +178,9 @@ struct ReleaseNotesView: View {
 #if DEBUG
 #Preview("Release notes") {
     ReleaseNotesView(notes: """
-        ### 📤 Tether in the Share menu
-        - Choose **Share › Tether** in Finder, Photos and Safari.
-        - With more than one phone connected, Tether asks which one.
+        ### 📤 Nearo in the Share menu
+        - Choose **Share › Nearo** in Finder, Photos and Safari.
+        - With more than one phone connected, Nearo asks which one.
         ### 🗂️ Sending several files now works
         - **Fixed:** files larger than 128 KB could arrive cut off.
         """)

@@ -1,6 +1,6 @@
 //
 //  MediaControlPlugin.swift
-//  Tether
+//  Nearo
 //
 
 import Foundation
@@ -68,7 +68,7 @@ public struct NowPlaying: Sendable, Equatable {
 /// Commands go out as `kdeconnect.mpris.request`; state comes back as
 /// `kdeconnect.mpris`. Album art, when offered, arrives as a separate payload
 /// flagged by `transferringAlbumArt`.
-public final class MediaControlPlugin: ObservableObject, TetherPlugin, @unchecked Sendable {
+public final class MediaControlPlugin: ObservableObject, NearoPlugin, @unchecked Sendable {
 
     public let supportedPacketTypes = ["kdeconnect.mpris"]
 

@@ -1,12 +1,12 @@
 //
 //  UpdateController.swift
-//  Tether
+//  Nearo
 //
-//  Checks GitHub for a newer Tether once a day, announces it with a
+//  Checks GitHub for a newer Nearo once a day, announces it with a
 //  notification, and installs it from the Software Update window.
 //
 //  Homebrew stays out of the way: the cask declares `auto_updates true`, so
-//  `brew upgrade` leaves a self-updating Tether alone.
+//  `brew upgrade` leaves a self-updating Nearo alone.
 //
 
 import AppKit
@@ -194,7 +194,7 @@ final class UpdateController {
         }
 
         if window == nil {
-            let hosting = NSHostingController(rootView: UpdateWindowView(controller: self).tetherMotionPreference())
+            let hosting = NSHostingController(rootView: UpdateWindowView(controller: self).nearoMotionPreference())
             let window = NSWindow(contentViewController: hosting)
             window.title = "Software Update"
             window.styleMask = [.titled, .closable]

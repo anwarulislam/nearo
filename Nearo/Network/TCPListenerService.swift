@@ -1,6 +1,6 @@
 //
 //  TCPListenerService.swift
-//  Tether
+//  Nearo
 //
 
 import Foundation
@@ -19,7 +19,7 @@ public final class TCPListenerService: @unchecked Sendable {
 
     private var serverFD: Int32 = -1
     private var readSource: DispatchSourceRead?
-    private let queue = DispatchQueue(label: "com.subhashh.tether.tcplistener", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.nearo.tcplistener", qos: .userInitiated)
     private var isRunning = false
 
     public init() {}
@@ -32,11 +32,11 @@ public final class TCPListenerService: @unchecked Sendable {
             if bindAndListen(on: port) {
                 activePort = port
                 DeviceIdentity.shared.advertisedTCPPort = Int(port)
-                TetherLog("[TCPListener] Listening for incoming KDE Connect TCP connections on port \(port)")
+                NearoLog("[TCPListener] Listening for incoming KDE Connect TCP connections on port \(port)")
                 return
             }
         }
-        TetherLog("[TCPListener] Failed to bind to any port in range \(TCPListenerService.minPort)-\(TCPListenerService.maxPort)")
+        NearoLog("[TCPListener] Failed to bind to any port in range \(TCPListenerService.minPort)-\(TCPListenerService.maxPort)")
     }
 
     public func stop() {
@@ -111,7 +111,7 @@ public final class TCPListenerService: @unchecked Sendable {
         let clientIP = String(cString: inet_ntoa(clientAddr.sin_addr))
         let clientPort = Int(UInt16(bigEndian: clientAddr.sin_port))
 
-        TetherLog("[TCPListener] Accepted incoming connection from \(clientIP):\(clientPort)")
+        NearoLog("[TCPListener] Accepted incoming connection from \(clientIP):\(clientPort)")
         delegate?.didAcceptConnection(socketFD: clientFD, clientIP: clientIP, clientPort: clientPort)
     }
 }

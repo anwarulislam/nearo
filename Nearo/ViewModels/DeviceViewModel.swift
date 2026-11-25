@@ -1,9 +1,9 @@
 //
 //  DeviceViewModel.swift
-//  Tether
+//  Nearo
 //
 //  Observable view state for one device. Instances are cached by device ID in
-//  TetherAppModel and updated in place, so view state survives model refreshes.
+//  NearoAppModel and updated in place, so view state survives model refreshes.
 //
 
 import SwiftUI
@@ -81,7 +81,7 @@ public final class DeviceViewModel: Identifiable, Hashable {
     /// Bluetooth MAC address.
     public var bluetoothAddress: String?
 
-    // Action handlers injected by TetherAppModel or mocked
+    // Action handlers injected by NearoAppModel or mocked
     public var onPing: (() -> Void)?
     var onShareClipboardText: ((String) -> Bool)?
     public var onSendClipboard: (() -> Void)?

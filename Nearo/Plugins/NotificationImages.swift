@@ -104,7 +104,7 @@ final class NotificationImages {
 
     static func attachment(_ png: Data) -> PreparedAttachment? {
         let file = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tether-notification-\(UUID().uuidString).png")
+            .appendingPathComponent("nearo-notification-\(UUID().uuidString).png")
         do {
             try png.write(to: file, options: [.atomic, .completeFileProtection])
             let attachment = try UNNotificationAttachment(identifier: "android-notification-image", url: file, options: [

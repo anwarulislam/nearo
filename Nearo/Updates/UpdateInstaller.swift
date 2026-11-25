@@ -1,6 +1,6 @@
 //
 //  UpdateInstaller.swift
-//  Tether
+//  Nearo
 //
 //  Downloads a release, proves it is ours, and swaps it in for the running app.
 //  Nothing is replaced unless every check passes, so a failure leaves the
@@ -69,7 +69,7 @@ nonisolated struct UpdateInstaller: Sendable {
         )
     }
 
-    /// Whether the folder holding Tether can be written, so the app can be
+    /// Whether the folder holding Nearo can be written, so the app can be
     /// replaced without asking for an administrator password.
     var canReplaceInPlace: Bool {
         FileManager.default.isWritableFile(atPath: bundleURL.deletingLastPathComponent().path)
@@ -201,7 +201,7 @@ nonisolated struct UpdateInstaller: Sendable {
     }
 
     private func verify(_ staged: URL, is release: AvailableRelease) throws {
-        // A file Tether downloads itself isn't quarantined, but check rather than assume.
+        // A file Nearo downloads itself isn't quarantined, but check rather than assume.
         Quarantine.clear(from: staged)
         guard !Quarantine.isSet(on: staged) else { throw UpdateFailure.quarantined }
 
@@ -246,7 +246,7 @@ nonisolated enum Quarantine {
 }
 
 nonisolated enum Relauncher {
-    /// Reopens Tether once this process has exited. `open` on a bundle that is
+    /// Reopens Nearo once this process has exited. `open` on a bundle that is
     /// still running would only bring the old instance forward.
     static func relaunchAfterExit(_ bundleURL: URL) {
         let process = Process()

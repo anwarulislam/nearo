@@ -1,6 +1,6 @@
 //
 //  ContactBookTests.swift
-//  TetherTests
+//  NearoTests
 //
 
 import Foundation

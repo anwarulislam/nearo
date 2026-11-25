@@ -1,13 +1,13 @@
 //
 //  MousepadPlugin.swift
-//  Tether
+//  Nearo
 //
 //  Remote input plugin for touchpad, clicks, scrolling, and keyboard input.
 //
 
 import Foundation
 
-public final class MousepadPlugin: TetherPlugin, @unchecked Sendable {
+public final class MousepadPlugin: NearoPlugin, @unchecked Sendable {
     public static let requestType = "kdeconnect.mousepad.request"
     public static let keyboardStateType = "kdeconnect.mousepad.keyboardstate"
     public static let echoType = "kdeconnect.mousepad.echo"
@@ -41,7 +41,7 @@ public final class MousepadPlugin: TetherPlugin, @unchecked Sendable {
             body: ["state": true, "nearoFocusSupport": true]
         )
         connection.send(packet: packet)
-        TetherLog("[MousepadPlugin] Sent keyboardstate {state: true} to \(connection.peerDeviceInfo?.deviceName ?? "device")")
+        NearoLog("[MousepadPlugin] Sent keyboardstate {state: true} to \(connection.peerDeviceInfo?.deviceName ?? "device")")
     }
 
     public func onDisconnected(connection: DeviceConnection) {

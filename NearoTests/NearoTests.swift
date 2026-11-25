@@ -1,6 +1,6 @@
 //
-//  TetherTests.swift
-//  TetherTests
+//  NearoTests.swift
+//  NearoTests
 //
 
 import Testing
@@ -427,7 +427,7 @@ struct NearoTests {
             }
         }
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tether-payload-test-\(UUID().uuidString).bin")
+            .appendingPathComponent("nearo-payload-test-\(UUID().uuidString).bin")
         try payload.write(to: url)
         return url
     }

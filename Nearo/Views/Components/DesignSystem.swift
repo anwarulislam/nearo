@@ -1,6 +1,6 @@
 //
 //  DesignSystem.swift
-//  Tether
+//  Nearo
 //
 //  The few pieces the system doesn't provide. Everything else is a stock
 //  control, a grouped Form, or a sidebar List, so the app follows the user's
@@ -185,7 +185,7 @@ enum FingerprintFormat {
 // MARK: - Motion
 
 enum MotionPreference {
-    /// Settings › General › "Reduce motion". Off by default: Tether's few
+    /// Settings › General › "Reduce motion". Off by default: Nearo's few
     /// animations are short, and people who want them gone can say so here.
     static let key = "tether_reduce_motion"
 }
@@ -207,9 +207,5 @@ extension View {
     /// Applies the user's Nearo motion preference to this view and everything inside it.
     func nearoMotionPreference() -> some View {
         modifier(MotionPreferenceModifier())
-    }
-
-    func tetherMotionPreference() -> some View {
-        nearoMotionPreference()
     }
 }

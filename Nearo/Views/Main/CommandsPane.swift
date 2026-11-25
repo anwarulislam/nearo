@@ -1,6 +1,6 @@
 //
 //  CommandsPane.swift
-//  Tether
+//  Nearo
 //
 //  Shell commands the paired phone may run on this Mac.
 //
@@ -49,7 +49,7 @@ struct CommandsPane: View {
                 }
                 .toggleStyle(.switch)
                 .onChange(of: shareShortcuts) {
-                    TetherService.shared.runCommandPlugin.refreshShortcuts()
+                    NearoService.shared.runCommandPlugin.refreshShortcuts()
                 }
                 .glassRow()
             }

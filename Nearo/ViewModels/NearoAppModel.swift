@@ -423,7 +423,7 @@ public final class NearoAppModel {
             update(dev, \.timeline, nowPlaying?.timeline ?? PlaybackTimeline())
             dev.setAlbumArt(service.mediaControlPlugin.albumArt[id])
 
-            // Same order as TetherService.setPhoneVolume: the media player's
+            // Same order as NearoService.setPhoneVolume: the media player's
             // volume on a phone, a sink's on a desktop.
             let hasPlayer = !(service.mediaControlPlugin.players[id] ?? []).isEmpty
             let sinks = service.remoteVolumePlugin.sinks[id]

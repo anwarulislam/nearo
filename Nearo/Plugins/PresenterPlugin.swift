@@ -1,6 +1,6 @@
 //
 //  PresenterPlugin.swift
-//  Tether
+//  Nearo
 //
 //  Presentation remote laser pointer plugin.
 //
@@ -8,7 +8,7 @@
 import Foundation
 import AppKit
 
-public final class PresenterPlugin: TetherPlugin, @unchecked Sendable {
+public final class PresenterPlugin: NearoPlugin, @unchecked Sendable {
     public static let presenterType = "kdeconnect.presenter"
 
     public var supportedPacketTypes: [String] {

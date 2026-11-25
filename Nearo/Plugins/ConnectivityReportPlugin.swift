@@ -1,6 +1,6 @@
 //
 //  ConnectivityReportPlugin.swift
-//  Tether
+//  Nearo
 //
 
 import Foundation
@@ -27,7 +27,7 @@ public struct SignalStrength: Sendable, Equatable {
 ///
 /// The peer sends `kdeconnect.connectivity_report` with a `signalStrengths` object
 /// keyed by SIM subscription id, each holding `networkType` and `signalStrength`.
-public final class ConnectivityReportPlugin: ObservableObject, TetherPlugin, @unchecked Sendable {
+public final class ConnectivityReportPlugin: ObservableObject, NearoPlugin, @unchecked Sendable {
 
     public let supportedPacketTypes = ["kdeconnect.connectivity_report"]
 

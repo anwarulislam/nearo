@@ -1,6 +1,6 @@
 //
 //  RemoteVolumePlugin.swift
-//  Tether
+//  Nearo
 //
 
 import Foundation
@@ -29,7 +29,7 @@ public struct AudioSink: Sendable, Equatable, Identifiable {
 /// We ask with `kdeconnect.systemvolume.request` (`requestSinks: true` for the full
 /// list). The peer answers with `kdeconnect.systemvolume` carrying `sinkList`, and
 /// later sends incremental `{name, volume, muted}` updates as the phone changes.
-public final class RemoteVolumePlugin: ObservableObject, TetherPlugin, @unchecked Sendable {
+public final class RemoteVolumePlugin: ObservableObject, NearoPlugin, @unchecked Sendable {
 
     public let supportedPacketTypes = ["kdeconnect.systemvolume"]
 

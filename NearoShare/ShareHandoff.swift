@@ -1,9 +1,9 @@
 //
 //  ShareHandoff.swift
-//  TetherShare
+//  NearoShare
 //
 //  Writing side of the Share-menu hand-off. The reading side is
-//  Tether/Services/ShareInbox.swift; the names below must match it.
+//  Nearo/Services/ShareInbox.swift; the names below must match it.
 //
 
 import AppKit
@@ -33,8 +33,8 @@ enum ShareHandoff {
         let symbol: String
     }
 
-    /// Devices connected to a running Tether, as it last published them.
-    /// Empty when Tether isn't running, since the list could be stale.
+    /// Devices connected to a running Nearo, as it last published them.
+    /// Empty when Nearo isn't running, since the list could be stale.
     static func connectedDevices() -> [Device] {
         guard !NSRunningApplication.runningApplications(withBundleIdentifier: appBundleIdentifier).isEmpty,
               let data = NSPasteboard(name: devicesPasteboardName).data(forType: Key.devices),
@@ -53,7 +53,7 @@ enum ShareHandoff {
     }
 
     /// - Parameter deviceId: the device chosen in the extension, or nil to let
-    ///   Tether use its current device.
+    ///   Nearo use its current device.
     static func write(_ entries: [Entry], deviceId: String?) {
         let created = String(Date().timeIntervalSince1970)
         let items = entries.map { entry -> NSPasteboardItem in
@@ -83,10 +83,10 @@ enum ShareHandoff {
         pasteboard.writeObjects(items)
     }
 
-    /// Tells a running Tether to pick up the items, or launches it to do so.
+    /// Tells a running Nearo to pick up the items, or launches it to do so.
     static func deliver(appURL: URL) {
         if NSRunningApplication.runningApplications(withBundleIdentifier: appBundleIdentifier).isEmpty {
-            // Tether reads the pasteboard when it finishes launching.
+            // Nearo reads the pasteboard when it finishes launching.
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = false
             NSWorkspace.shared.openApplication(at: appURL, configuration: configuration)
