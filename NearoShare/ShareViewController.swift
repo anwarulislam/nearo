@@ -1,15 +1,15 @@
 //
 //  ShareViewController.swift
-//  TetherShare
+//  NearoShare
 //
-//  "Tether" in the Share menu. Collects what was shared, hands it to the Tether
-//  app, and closes; Tether sends it to the connected phone.
+//  "Nearo" in the Share menu. Collects what was shared, hands it to the Nearo
+//  app, and closes; Nearo sends it to the connected phone.
 //
 //  The hand-off uses a private named pasteboard plus a distributed notification
-//  rather than a URL scheme: a `tether://send?file=…` link could be opened by any
+//  rather than a URL scheme: a `nearo://send?file=…` link could be opened by any
 //  web page or app to push files off the Mac, whereas only local processes can
 //  write this pasteboard. Shared data (e.g. a photo from Photos) travels as bytes,
-//  so Tether never has to read inside this extension's sandbox container.
+//  so Nearo never has to read inside this extension's sandbox container.
 //
 
 import Cocoa
@@ -34,7 +34,7 @@ final class ShareViewController: NSViewController {
             view = hosting
             preferredContentSize = hosting.fittingSize
         } else {
-            // One device or none: nothing to ask. Tether sends to its current
+            // One device or none: nothing to ask. Nearo sends to its current
             // device, or explains that none is connected.
             view = NSView(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
         }

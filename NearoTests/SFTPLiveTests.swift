@@ -1,10 +1,10 @@
 //
 //  SFTPLiveTests.swift
-//  TetherTests
+//  NearoTests
 //
 //  Runs the SSH/SFTP client against a real phone. Skipped unless
-//  TETHER_SFTP_LIVE names a JSON file with the phone's SFTP reply (ip, port,
-//  user, password, path); TETHER_SFTP_HOST overrides the address, e.g. with
+//  NEARO_SFTP_LIVE names a JSON file with the phone's SFTP reply (ip, port,
+//  user, password, path); NEARO_SFTP_HOST overrides the address, e.g. with
 //  the phone's Tailscale IP.
 //
 
@@ -13,7 +13,7 @@ import Testing
 @testable import Nearo
 
 @Suite(.serialized) struct SFTPLiveTests {
-    static let credentialsPath = ProcessInfo.processInfo.environment["TETHER_SFTP_LIVE"]
+    static let credentialsPath = testEnvironmentValue("SFTP_LIVE")
 
     private struct Credentials: Decodable {
         let ip: String
@@ -26,7 +26,7 @@ import Testing
     private func connect() async throws -> (SFTPClient, String) {
         let data = try Data(contentsOf: URL(fileURLWithPath: Self.credentialsPath!))
         let credentials = try JSONDecoder().decode(Credentials.self, from: data)
-        let host = ProcessInfo.processInfo.environment["TETHER_SFTP_HOST"] ?? credentials.ip
+        let host = testEnvironmentValue("SFTP_HOST") ?? credentials.ip
         let client = try await SFTPClient.connect(
             host: host, port: UInt16(credentials.port), user: credentials.user, password: credentials.password,
             checkHostKey: { key in
@@ -51,7 +51,7 @@ import Testing
         _ = original.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, size, $0.baseAddress!) }
         let local = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try original.write(to: local)
-        let remote = SFTPClient.join(root, "Download/tether-sftp-test.bin")
+        let remote = SFTPClient.join(root, "Download/nearo-sftp-test-\(UUID().uuidString).bin")
 
         let source = try FileHandle(forReadingFrom: local)
         let started = Date()

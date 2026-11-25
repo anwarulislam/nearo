@@ -1,6 +1,6 @@
 //
 //  OneTimeCodeTests.swift
-//  TetherTests
+//  NearoTests
 //
 
 import Testing

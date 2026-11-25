@@ -1,12 +1,12 @@
 //
 //  MarketingCaptures.swift
-//  TetherTests
+//  NearoTests
 //
 //  Renders the real app screens with sample data at 2x, for the README and
-//  launch graphics. Skipped unless TETHER_MARKETING_DIR is set:
+//  launch graphics. Skipped unless NEARO_MARKETING_DIR is set:
 //
-//    TEST_RUNNER_TETHER_MARKETING_DIR=/path xcodebuild test ... \
-//      -only-testing:TetherTests/MarketingCaptures
+//    TEST_RUNNER_NEARO_MARKETING_DIR=/path xcodebuild test ... \
+//      -only-testing:NearoTests/MarketingCaptures
 //
 
 import Testing
@@ -16,7 +16,7 @@ import AppKit
 
 @MainActor
 @Suite struct MarketingCaptures {
-    static let outputDirectory = ProcessInfo.processInfo.environment["TETHER_MARKETING_DIR"]
+    static let outputDirectory = testEnvironmentValue("MARKETING_DIR")
 
     @Test(.enabled(if: outputDirectory != nil))
     func captureScreens() async throws {

@@ -1,6 +1,6 @@
 //
 //  AwayLock.swift
-//  Tether
+//  Nearo
 //
 //  Optionally locks the Mac when the phone leaves: half a minute after a
 //  paired phone disconnects, if it hasn't come back. A phone switching
@@ -45,13 +45,13 @@ final class AwayLock {
             try? await Task.sleep(for: .seconds(Self.grace))
             guard !Task.isCancelled else { return }
             pending[deviceId] = nil
-            guard isEnabled, TetherService.shared.connection(for: deviceId) == nil else { return }
+            guard isEnabled, NearoService.shared.connection(for: deviceId) == nil else { return }
             // The Mac changed networks around then: every phone dropped, none left.
             guard networkChangedAt < disconnectedAt.addingTimeInterval(-5) else {
-                TetherLog("[AwayLock] \(name) disconnected while this Mac changed networks; not locking")
+                NearoLog("[AwayLock] \(name) disconnected while this Mac changed networks; not locking")
                 return
             }
-            TetherLog("[AwayLock] \(name) left; locking this Mac")
+            NearoLog("[AwayLock] \(name) left; locking this Mac")
             Self.lockScreen()
         }
     }
@@ -61,7 +61,7 @@ final class AwayLock {
         typealias Lock = @convention(c) () -> Void
         guard let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY),
               let symbol = dlsym(handle, "SACLockScreenImmediate") else {
-            TetherLog("[AwayLock] Locking isn't available on this macOS")
+            NearoLog("[AwayLock] Locking isn't available on this macOS")
             return
         }
         unsafeBitCast(symbol, to: Lock.self)()

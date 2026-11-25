@@ -1,12 +1,12 @@
 //
 //  PingPlugin.swift
-//  Tether
+//  Nearo
 //
 
 import Foundation
 import UserNotifications
 
-public final class PingPlugin: TetherPlugin, @unchecked Sendable {
+public final class PingPlugin: NearoPlugin, @unchecked Sendable {
     public let supportedPacketTypes = ["kdeconnect.ping"]
 
     public init() {}

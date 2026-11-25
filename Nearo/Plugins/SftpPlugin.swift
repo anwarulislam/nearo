@@ -1,6 +1,6 @@
 //
 //  SftpPlugin.swift
-//  Tether
+//  Nearo
 //
 //  Asks the phone to start KDE Connect's SFTP server and returns how to log
 //  in. The phone answers `kdeconnect.sftp.request` (`startBrowsing`) with
@@ -11,7 +11,7 @@
 
 import Foundation
 
-nonisolated public final class SftpPlugin: TetherPlugin, @unchecked Sendable {
+nonisolated public final class SftpPlugin: NearoPlugin, @unchecked Sendable {
     public let supportedPacketTypes = ["kdeconnect.sftp"]
 
     public struct Credentials: Sendable {

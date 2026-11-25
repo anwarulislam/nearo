@@ -1,6 +1,6 @@
 //
 //  DeviceConnection.swift
-//  Tether
+//  Nearo
 //
 
 import Foundation
@@ -143,7 +143,7 @@ public final class DeviceConnection: @unchecked Sendable {
         self.port = port
         self.targetDeviceId = targetDeviceId
         self.isOutgoing = isOutgoing
-        self.connectionQueue = DispatchQueue(label: "com.subhashh.tether.conn.\(host):\(port)", qos: .userInitiated)
+        self.connectionQueue = DispatchQueue(label: "com.nearo.conn.\(host):\(port)", qos: .userInitiated)
     }
 
     public init(socketFD: Int32, host: String, port: Int) {
@@ -151,7 +151,7 @@ public final class DeviceConnection: @unchecked Sendable {
         self.port = port
         self.isOutgoing = false
         self.socketFD = socketFD
-        self.connectionQueue = DispatchQueue(label: "com.subhashh.tether.conn.in.\(host):\(port)", qos: .userInitiated)
+        self.connectionQueue = DispatchQueue(label: "com.nearo.conn.in.\(host):\(port)", qos: .userInitiated)
 
         var nosigpipe: Int32 = 1
         setsockopt(socketFD, SOL_SOCKET, SO_NOSIGPIPE, &nosigpipe, socklen_t(MemoryLayout<Int32>.size))
@@ -159,7 +159,7 @@ public final class DeviceConnection: @unchecked Sendable {
     }
 
     deinit {
-        TetherLog("[DeviceConnection] Deallocating connection for \(host):\(port)")
+        NearoLog("[DeviceConnection] Deallocating connection for \(host):\(port)")
         cleanupSocket()
     }
 
@@ -174,10 +174,10 @@ public final class DeviceConnection: @unchecked Sendable {
     }
 
     private func performOutgoingConnection() {
-        TetherLog("[DeviceConnection] Initiating outgoing TCP connection to \(host):\(port)")
+        NearoLog("[DeviceConnection] Initiating outgoing TCP connection to \(host):\(port)")
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else {
-            TetherLog("[DeviceConnection] Failed to create socket: \(errno)")
+            NearoLog("[DeviceConnection] Failed to create socket: \(errno)")
             self.notifyDisconnect(error: nil)
             return
         }
@@ -194,7 +194,7 @@ public final class DeviceConnection: @unchecked Sendable {
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = in_port_t(port).bigEndian
         if inet_pton(AF_INET, host, &addr.sin_addr) <= 0 {
-            TetherLog("[DeviceConnection] Invalid IP address: \(host)")
+            NearoLog("[DeviceConnection] Invalid IP address: \(host)")
             close(fd)
             self.notifyDisconnect(error: nil)
             return
@@ -207,18 +207,18 @@ public final class DeviceConnection: @unchecked Sendable {
         }
 
         guard connectResult == 0 else {
-            TetherLog("[DeviceConnection] Failed to connect to \(host):\(port) (errno: \(errno))")
+            NearoLog("[DeviceConnection] Failed to connect to \(host):\(port) (errno: \(errno))")
             close(fd)
             self.notifyDisconnect(error: nil)
             return
         }
 
         self.socketFD = fd
-        TetherLog("[DeviceConnection] TCP connection established to \(host):\(port)")
+        NearoLog("[DeviceConnection] TCP connection established to \(host):\(port)")
 
         // Send initial plaintext connection packet
         guard let targetId = targetDeviceId else {
-            TetherLog("[DeviceConnection] Missing targetDeviceId for outgoing connection")
+            NearoLog("[DeviceConnection] Missing targetDeviceId for outgoing connection")
             self.disconnect()
             return
         }
@@ -231,13 +231,13 @@ public final class DeviceConnection: @unchecked Sendable {
             return
         }
 
-        TetherLog("[DeviceConnection] Sending initial plaintext connection packet to \(host):\(port)")
+        NearoLog("[DeviceConnection] Sending initial plaintext connection packet to \(host):\(port)")
         let bytesWritten = data.withUnsafeBytes { rawBuffer in
             Darwin.write(fd, rawBuffer.baseAddress, data.count)
         }
 
         guard bytesWritten == data.count else {
-            TetherLog("[DeviceConnection] Failed to write initial connection packet")
+            NearoLog("[DeviceConnection] Failed to write initial connection packet")
             self.disconnect()
             return
         }
@@ -247,7 +247,7 @@ public final class DeviceConnection: @unchecked Sendable {
     }
 
     private func performIncomingHandshake() {
-        TetherLog("[DeviceConnection] Handling incoming connection from \(host):\(port)")
+        NearoLog("[DeviceConnection] Handling incoming connection from \(host):\(port)")
         var tv = timeval(tv_sec: 5, tv_usec: 0)
         setsockopt(socketFD, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 
@@ -261,17 +261,17 @@ public final class DeviceConnection: @unchecked Sendable {
             }
             lineData.append(byte)
             if lineData.count > Self.maxIdentityLineBytes {
-                TetherLog("[DeviceConnection] Identity line from \(host) exceeded \(Self.maxIdentityLineBytes) bytes; dropping")
+                NearoLog("[DeviceConnection] Identity line from \(host) exceeded \(Self.maxIdentityLineBytes) bytes; dropping")
                 disconnect()
                 return
             }
         }
 
         if let packet = try? NetworkPacket.unserialize(from: lineData) {
-            TetherLog("[DeviceConnection] Received incoming plaintext connection packet from \(packet.string(for: "deviceId") ?? "unknown")")
+            NearoLog("[DeviceConnection] Received incoming plaintext connection packet from \(packet.string(for: "deviceId") ?? "unknown")")
             self.targetDeviceId = packet.string(for: "deviceId")
         } else {
-            TetherLog("[DeviceConnection] Failed to parse incoming connection packet: \(String(data: lineData, encoding: .utf8) ?? "")")
+            NearoLog("[DeviceConnection] Failed to parse incoming connection packet: \(String(data: lineData, encoding: .utf8) ?? "")")
         }
 
         // Incoming connection starts SSL in CLIENT mode (KDE Connect v8 protocol inversion)
@@ -279,14 +279,14 @@ public final class DeviceConnection: @unchecked Sendable {
     }
 
     private func startTLS(isServer: Bool) {
-        TetherLog("[DeviceConnection] Starting TLS handshake (isServer: \(isServer)) on socket \(socketFD)")
+        NearoLog("[DeviceConnection] Starting TLS handshake (isServer: \(isServer)) on socket \(socketFD)")
 
         // Set non-blocking on socket so handshake uses polling with deadline
         let flags = fcntl(socketFD, F_GETFL, 0)
         _ = fcntl(socketFD, F_SETFL, flags | O_NONBLOCK)
 
         guard let ctx = SSLCreateContext(kCFAllocatorDefault, isServer ? .serverSide : .clientSide, .streamType) else {
-            TetherLog("[DeviceConnection] Failed to create SSLContext")
+            NearoLog("[DeviceConnection] Failed to create SSLContext")
             disconnect()
             return
         }
@@ -305,14 +305,14 @@ public final class DeviceConnection: @unchecked Sendable {
         let status = SocketTLS.handshake(ctx, fd: socketFD, deadline: Date().addingTimeInterval(Self.handshakeTimeout))
 
         guard status == noErr else {
-            TetherLog("[DeviceConnection] TLS Handshake failed with status: \(status)")
+            NearoLog("[DeviceConnection] TLS Handshake failed with status: \(status)")
             disconnect()
             return
         }
 
         self.sslContext = ctx
         self.isEncrypted = true
-        TetherLog("[DeviceConnection] TLS Handshake completed successfully! (isServer: \(isServer))")
+        NearoLog("[DeviceConnection] TLS Handshake completed successfully! (isServer: \(isServer))")
 
         extractPeerCertificate()
         setupReadSource()
@@ -354,7 +354,7 @@ public final class DeviceConnection: @unchecked Sendable {
                 // the connection instead.
                 let pending = lock.withLock { readBuffer.count }
                 if pending > Self.maxPacketBytes {
-                    TetherLog("[DeviceConnection] Packet from \(host) exceeded \(Self.maxPacketBytes) bytes without a terminator; disconnecting")
+                    NearoLog("[DeviceConnection] Packet from \(host) exceeded \(Self.maxPacketBytes) bytes without a terminator; disconnecting")
                     disconnect()
                     return
                 }
@@ -365,13 +365,13 @@ public final class DeviceConnection: @unchecked Sendable {
             }
 
             if status == errSSLClosedGraceful || status == errSSLClosedAbort {
-                TetherLog("[DeviceConnection] SSL connection closed gracefully/aborted by peer (status: \(status)) on socket \(socketFD)")
+                NearoLog("[DeviceConnection] SSL connection closed gracefully/aborted by peer (status: \(status)) on socket \(socketFD)")
                 disconnect()
                 return
             }
 
             if status != noErr {
-                TetherLog("[DeviceConnection] SSLRead error: \(status) on socket \(socketFD)")
+                NearoLog("[DeviceConnection] SSLRead error: \(status) on socket \(socketFD)")
                 disconnect()
                 return
             }
@@ -399,7 +399,7 @@ public final class DeviceConnection: @unchecked Sendable {
                 let packet = try NetworkPacket.unserialize(from: lineData)
                 handlePacket(packet)
             } catch {
-                TetherLog("[DeviceConnection] Failed to parse JSON packet: \(error)")
+                NearoLog("[DeviceConnection] Failed to parse JSON packet: \(error)")
             }
         }
     }
@@ -410,7 +410,7 @@ public final class DeviceConnection: @unchecked Sendable {
             if let info = DeviceInfo.from(packet: packet) {
                 self.peerDeviceInfo = info
                 checkTrustStatus()
-                TetherLog("[DeviceConnection] Received full identity from \(info.deviceName) (\(info.deviceId))")
+                NearoLog("[DeviceConnection] Received full identity from \(info.deviceName) (\(info.deviceId))")
                 delegate?.deviceConnectionDidConnect(self)
 
                 if self.pendingPairingRequest && self.pairState != .paired {
@@ -429,7 +429,7 @@ public final class DeviceConnection: @unchecked Sendable {
 
         // Everything else is plugin traffic, which only a verified, paired peer may send.
         guard pairState == .paired else {
-            TetherLog("[DeviceConnection] Dropping \(packet.type) from unpaired peer \(host)")
+            NearoLog("[DeviceConnection] Dropping \(packet.type) from unpaired peer \(host)")
             return
         }
         delegate?.deviceConnection(self, didReceivePacket: packet)
@@ -437,11 +437,11 @@ public final class DeviceConnection: @unchecked Sendable {
 
     private func extractPeerCertificate() {
         guard let ctx = sslContext, let fingerprint = SocketTLS.peerFingerprint(ctx) else {
-            TetherLog("[DeviceConnection] Warning: could not read the peer certificate from \(host)")
+            NearoLog("[DeviceConnection] Warning: could not read the peer certificate from \(host)")
             return
         }
         self.peerCertificateFingerprint = fingerprint
-        TetherLog("[DeviceConnection] Peer certificate fingerprint: \(fingerprint)")
+        NearoLog("[DeviceConnection] Peer certificate fingerprint: \(fingerprint)")
     }
 
     /// A device is paired only if its ID is in the trust store *and* it presented
@@ -451,7 +451,7 @@ public final class DeviceConnection: @unchecked Sendable {
         guard let info = peerDeviceInfo else { return }
         guard let paired = TrustStore.shared.pairedDevice(for: info.deviceId) else {
             self.pairState = .notPaired
-            TetherLog("[DeviceConnection] Device \(info.deviceName) is not paired")
+            NearoLog("[DeviceConnection] Device \(info.deviceName) is not paired")
             delegate?.deviceConnection(self, didUpdatePairState: .notPaired)
             return
         }
@@ -459,12 +459,12 @@ public final class DeviceConnection: @unchecked Sendable {
         if SocketTLS.fingerprintsMatch(peerCertificateFingerprint, paired.certificateFingerprint) {
             self.pairState = .paired
             TrustStore.shared.updateLastSeen(deviceId: info.deviceId)
-            TetherLog("[DeviceConnection] Device \(info.deviceName) is paired (certificate verified)")
+            NearoLog("[DeviceConnection] Device \(info.deviceName) is paired (certificate verified)")
             delegate?.deviceConnection(self, didUpdatePairState: .paired)
         } else {
             self.pairState = .notPaired
             self.hasCertificateMismatch = true
-            TetherLog("[DeviceConnection] Refusing \(info.deviceName) (\(info.deviceId)): certificate \(peerCertificateFingerprint ?? "none") does not match the pinned one")
+            NearoLog("[DeviceConnection] Refusing \(info.deviceName) (\(info.deviceId)): certificate \(peerCertificateFingerprint ?? "none") does not match the pinned one")
             delegate?.deviceConnection(self, didUpdatePairState: .notPaired)
         }
     }
@@ -483,7 +483,7 @@ public final class DeviceConnection: @unchecked Sendable {
         let wantsPair = packet.bool(for: "pair", default: false)
         guard let info = peerDeviceInfo else { return }
 
-        TetherLog("[DeviceConnection] Received pair packet (wantsPair: \(wantsPair), currentState: \(pairState))")
+        NearoLog("[DeviceConnection] Received pair packet (wantsPair: \(wantsPair), currentState: \(pairState))")
 
         if wantsPair {
             switch pairState {
@@ -492,16 +492,16 @@ public final class DeviceConnection: @unchecked Sendable {
                 cancelPairingTimeout()
                 completePairing()
             case .requestedByPeer:
-                TetherLog("[DeviceConnection] Ignoring a second pairing request before the first one timed out")
+                NearoLog("[DeviceConnection] Ignoring a second pairing request before the first one timed out")
             case .paired:
                 // A request from a paired device means it forgot this Mac, for
                 // example after KDE Connect was reinstalled. Its certificate was
                 // verified, so this is the real device: start over.
                 guard packet.has("timestamp") else {
-                    TetherLog("[DeviceConnection] Ignoring a pairing accept from a device already paired")
+                    NearoLog("[DeviceConnection] Ignoring a pairing accept from a device already paired")
                     return
                 }
-                TetherLog("[DeviceConnection] \(info.deviceName) asked to pair again; it no longer trusts this Mac")
+                NearoLog("[DeviceConnection] \(info.deviceName) asked to pair again; it no longer trusts this Mac")
                 TrustStore.shared.remove(deviceId: info.deviceId, reason: "the device asked to pair again")
                 pairState = .notPaired
                 delegate?.deviceConnection(self, didUpdatePairState: .notPaired)
@@ -516,14 +516,14 @@ public final class DeviceConnection: @unchecked Sendable {
             cancelPairingTimeout()
             switch pairState {
             case .notPaired:
-                TetherLog("[DeviceConnection] Ignoring an unpair request from a device that isn't paired")
+                NearoLog("[DeviceConnection] Ignoring an unpair request from a device that isn't paired")
                 return
             case .requested:
-                TetherLog("[DeviceConnection] \(info.deviceName) declined pairing")
+                NearoLog("[DeviceConnection] \(info.deviceName) declined pairing")
             case .requestedByPeer:
-                TetherLog("[DeviceConnection] \(info.deviceName) cancelled its pairing request")
+                NearoLog("[DeviceConnection] \(info.deviceName) cancelled its pairing request")
             case .paired:
-                TetherLog("[DeviceConnection] \(info.deviceName) unpaired from this Mac")
+                NearoLog("[DeviceConnection] \(info.deviceName) unpaired from this Mac")
                 TrustStore.shared.remove(deviceId: info.deviceId, reason: "the device unpaired from this Mac")
             }
             self.pairState = .notPaired
@@ -619,16 +619,16 @@ public final class DeviceConnection: @unchecked Sendable {
     private func receivePairingRequest(_ packet: NetworkPacket, from info: DeviceInfo) {
         let timestamp = packet.int64(for: "timestamp")
         guard timestamp > 0 else {
-            TetherLog("[DeviceConnection] Ignoring a pairing request without a timestamp from \(info.deviceName)")
+            NearoLog("[DeviceConnection] Ignoring a pairing request without a timestamp from \(info.deviceName)")
             return
         }
         let now = Int64(Date().timeIntervalSince1970)
         guard abs(timestamp - now) <= Self.allowedPairClockDifference else {
-            TetherLog("[DeviceConnection] Ignoring a pairing request from \(info.deviceName): the clocks differ by \(abs(timestamp - now)) seconds")
+            NearoLog("[DeviceConnection] Ignoring a pairing request from \(info.deviceName): the clocks differ by \(abs(timestamp - now)) seconds")
             return
         }
         self.pairingVerificationCode = computeVerificationKey(timestamp: timestamp)
-        TetherLog("[DeviceConnection] Computed SAS pairing verification code for \(info.deviceName): \(self.pairingVerificationCode ?? "nil")")
+        NearoLog("[DeviceConnection] Computed SAS pairing verification code for \(info.deviceName): \(self.pairingVerificationCode ?? "nil")")
         pairState = .requestedByPeer
         startPairingTimeout()
         delegate?.deviceConnection(self, didUpdatePairState: .requestedByPeer)
@@ -638,7 +638,7 @@ public final class DeviceConnection: @unchecked Sendable {
         cancelPairingTimeout()
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.pairState == .requested || self.pairState == .requestedByPeer else { return }
-            TetherLog("[DeviceConnection] Pairing with \(self.peerDeviceInfo?.deviceName ?? "peer") timed out")
+            NearoLog("[DeviceConnection] Pairing with \(self.peerDeviceInfo?.deviceName ?? "peer") timed out")
             self.pairState = .notPaired
             self.pairingVerificationCode = nil
             self.delegate?.deviceConnection(self, didUpdatePairState: .notPaired)
@@ -654,11 +654,11 @@ public final class DeviceConnection: @unchecked Sendable {
 
     public func requestPairing() {
         guard isEncrypted else {
-            TetherLog("[DeviceConnection] TLS not ready yet, queuing pairing request")
+            NearoLog("[DeviceConnection] TLS not ready yet, queuing pairing request")
             pendingPairingRequest = true
             return
         }
-        TetherLog("[DeviceConnection] Sending pair request to \(peerDeviceInfo?.deviceName ?? "peer")")
+        NearoLog("[DeviceConnection] Sending pair request to \(peerDeviceInfo?.deviceName ?? "peer")")
         if pairState == .requestedByPeer {
             // They asked first: answering is accepting.
             acceptPairing()
@@ -669,7 +669,7 @@ public final class DeviceConnection: @unchecked Sendable {
         startPairingTimeout()
         let timestamp = Int64(Date().timeIntervalSince1970)
         self.pairingVerificationCode = computeVerificationKey(timestamp: timestamp)
-        TetherLog("[DeviceConnection] Outgoing pairing request to \(peerDeviceInfo?.deviceName ?? "peer") with SAS code: \(self.pairingVerificationCode ?? "nil")")
+        NearoLog("[DeviceConnection] Outgoing pairing request to \(peerDeviceInfo?.deviceName ?? "peer") with SAS code: \(self.pairingVerificationCode ?? "nil")")
         let packet = NetworkPacket(
             type: "kdeconnect.pair",
             body: [
@@ -683,10 +683,10 @@ public final class DeviceConnection: @unchecked Sendable {
 
     public func acceptPairing() {
         guard pairState == .requestedByPeer else {
-            TetherLog("[DeviceConnection] No pairing request to accept from \(peerDeviceInfo?.deviceName ?? "peer"); it may have timed out")
+            NearoLog("[DeviceConnection] No pairing request to accept from \(peerDeviceInfo?.deviceName ?? "peer"); it may have timed out")
             return
         }
-        TetherLog("[DeviceConnection] Accepting pairing request from \(peerDeviceInfo?.deviceName ?? "peer")")
+        NearoLog("[DeviceConnection] Accepting pairing request from \(peerDeviceInfo?.deviceName ?? "peer")")
         cancelPairingTimeout()
         // An accept carries no timestamp; see handlePairPacket.
         send(packet: NetworkPacket(type: "kdeconnect.pair", body: ["pair": true]))
@@ -694,7 +694,7 @@ public final class DeviceConnection: @unchecked Sendable {
     }
 
     public func rejectPairing() {
-        TetherLog("[DeviceConnection] Rejecting pairing request from \(peerDeviceInfo?.deviceName ?? "peer")")
+        NearoLog("[DeviceConnection] Rejecting pairing request from \(peerDeviceInfo?.deviceName ?? "peer")")
         cancelPairingTimeout()
         self.pairingVerificationCode = nil
         let packet = NetworkPacket(type: "kdeconnect.pair", body: ["pair": false])
@@ -708,7 +708,7 @@ public final class DeviceConnection: @unchecked Sendable {
 
     public func unpair() {
         guard let info = peerDeviceInfo else { return }
-        TetherLog("[DeviceConnection] Unpairing from \(info.deviceName)")
+        NearoLog("[DeviceConnection] Unpairing from \(info.deviceName)")
         let packet = NetworkPacket(type: "kdeconnect.pair", body: ["pair": false])
         send(packet: packet)
         self.pairState = .notPaired
@@ -722,12 +722,12 @@ public final class DeviceConnection: @unchecked Sendable {
 
     private func completePairing() {
         guard let info = peerDeviceInfo else {
-            TetherLog("[DeviceConnection] Cannot complete pairing: peerDeviceInfo is nil")
+            NearoLog("[DeviceConnection] Cannot complete pairing: peerDeviceInfo is nil")
             return
         }
 
         guard let fingerprint = peerCertificateFingerprint, !fingerprint.isEmpty else {
-            TetherLog("[DeviceConnection] Cannot complete pairing: no peer certificate to pin")
+            NearoLog("[DeviceConnection] Cannot complete pairing: no peer certificate to pin")
             rejectPairing()
             return
         }
@@ -743,7 +743,7 @@ public final class DeviceConnection: @unchecked Sendable {
         )
         TrustStore.shared.add(device: pairedDevice)
         delegate?.deviceConnection(self, didUpdatePairState: .paired)
-        TetherLog("[DeviceConnection] Pairing completed successfully with \(info.deviceName) (\(info.deviceId))")
+        NearoLog("[DeviceConnection] Pairing completed successfully with \(info.deviceName) (\(info.deviceId))")
     }
 
     // Safe from any thread: it only queues the write on connectionQueue. Kept off
@@ -756,7 +756,7 @@ public final class DeviceConnection: @unchecked Sendable {
             let status = SocketTLS.writeAll(ctx, fd: self.socketFD, data, deadline: Date().addingTimeInterval(Self.writeTimeout))
             if status != noErr {
                 // A partial packet has been written; the stream is unusable now.
-                TetherLog("[DeviceConnection] SSLWrite of \(packet.type) failed with status \(status); disconnecting")
+                NearoLog("[DeviceConnection] SSLWrite of \(packet.type) failed with status \(status); disconnecting")
                 self.disconnect()
             }
         }
@@ -767,7 +767,7 @@ public final class DeviceConnection: @unchecked Sendable {
             guard let self = self, !self.isClosed else { return }
             self.isClosed = true
 
-            TetherLog("[DeviceConnection] Disconnecting from \(self.host):\(self.port)")
+            NearoLog("[DeviceConnection] Disconnecting from \(self.host):\(self.port)")
 
             if let source = self.readSource {
                 source.cancel()

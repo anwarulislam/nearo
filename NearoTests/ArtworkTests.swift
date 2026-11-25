@@ -1,6 +1,6 @@
 //
 //  ArtworkTests.swift
-//  TetherTests
+//  NearoTests
 //
 
 import AppKit

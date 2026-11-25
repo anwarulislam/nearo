@@ -1,6 +1,6 @@
 //
 //  MDNSDiscovery.swift
-//  Tether
+//  Nearo
 //
 //  Finds phones through KDE Connect's mDNS service and advertises this Mac, for
 //  networks that drop broadcasts. Browsing misses a phone that rejoins within its
@@ -26,7 +26,7 @@ public nonisolated final class MDNSDiscovery: @unchecked Sendable {
     public weak var delegate: MDNSDiscoveryDelegate?
 
     // Everything below is only touched on `queue`.
-    private let queue = DispatchQueue(label: "com.subhashh.tether.mdns", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.anwarulislam.nearo.mdns", qos: .userInitiated)
     private var isRunning = false
     private var identity: DeviceInfo?
     private var browser: NWBrowser?
@@ -55,7 +55,7 @@ public nonisolated final class MDNSDiscovery: @unchecked Sendable {
             self.restartListening()
             self.queue.asyncAfter(deadline: .now() + 300) {
                 guard self.isRunning, self.listenSource != nil, self.packetsHeard == 0 else { return }
-                TetherLog("[mDNS] No mDNS traffic heard in 5 minutes; is Local Network access allowed?")
+                NearoLog("[mDNS] No mDNS traffic heard in 5 minutes; is Local Network access allowed?")
             }
         }
     }
@@ -110,7 +110,7 @@ public nonisolated final class MDNSDiscovery: @unchecked Sendable {
         let browser = NWBrowser(for: .bonjour(type: Self.serviceType, domain: nil), using: .udp)
         browser.stateUpdateHandler = { [weak self] state in
             guard case .failed(let error) = state else { return }
-            TetherLog("[mDNS] Browsing failed: \(error); retrying in 10 s")
+            NearoLog("[mDNS] Browsing failed: \(error); retrying in 10 s")
             self?.queue.asyncAfter(deadline: .now() + 10) {
                 guard let self, self.isRunning else { return }
                 self.browser?.cancel()
@@ -132,7 +132,7 @@ public nonisolated final class MDNSDiscovery: @unchecked Sendable {
         }
         browser.start(queue: queue)
         self.browser = browser
-        TetherLog("[mDNS] Browsing for \(Self.serviceType)")
+        NearoLog("[mDNS] Browsing for \(Self.serviceType)")
     }
 
     /// A UDP connection is ready once its endpoint resolves; nothing is sent on it.
@@ -171,7 +171,7 @@ public nonisolated final class MDNSDiscovery: @unchecked Sendable {
         connection.cancel()
         guard let host else {
             if let failure {
-                TetherLog("[mDNS] Couldn't resolve \(deviceId): \(failure)")
+                NearoLog("[mDNS] Couldn't resolve \(deviceId): \(failure)")
             }
             return
         }
@@ -179,16 +179,16 @@ public nonisolated final class MDNSDiscovery: @unchecked Sendable {
         var target = in_addr()
         guard inet_pton(AF_INET, host, &target) == 1,
               subnets.contains(where: { $0.address & $0.mask == target.s_addr & $0.mask }) else {
-            TetherLog("[mDNS] Ignoring \(deviceId) at \(host): not on a local network")
+            NearoLog("[mDNS] Ignoring \(deviceId) at \(host): not on a local network")
             return
         }
-        TetherLog("[mDNS] Found \(deviceId) at \(host)")
+        NearoLog("[mDNS] Found \(deviceId) at \(host)")
         delegate?.didFindDevice(deviceId: deviceId, host: host)
     }
 
     // MARK: - Watching raw mDNS traffic
 
-    /// Tether may start before Wi-Fi is up, or a cable may be plugged in later.
+    /// Nearo may start before Wi-Fi is up, or a cable may be plugged in later.
     private func startMonitoringPath() {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak self] _ in
@@ -215,7 +215,7 @@ public nonisolated final class MDNSDiscovery: @unchecked Sendable {
     private func startListening() {
         let fd = socket(AF_INET, SOCK_DGRAM, 0)
         guard fd >= 0 else {
-            TetherLog("[mDNS] Couldn't create listening socket: errno \(errno)")
+            NearoLog("[mDNS] Couldn't create listening socket: errno \(errno)")
             return
         }
         var on: Int32 = 1
@@ -233,7 +233,7 @@ public nonisolated final class MDNSDiscovery: @unchecked Sendable {
             }
         }
         guard bound == 0 else {
-            TetherLog("[mDNS] Couldn't bind port \(Self.mdnsPort) for listening: errno \(errno)")
+            NearoLog("[mDNS] Couldn't bind port \(Self.mdnsPort) for listening: errno \(errno)")
             close(fd)
             return
         }
@@ -248,7 +248,7 @@ public nonisolated final class MDNSDiscovery: @unchecked Sendable {
             }
         }
         guard joined > 0 else {
-            TetherLog("[mDNS] Couldn't join \(Self.mdnsGroup) on any local network: errno \(errno)")
+            NearoLog("[mDNS] Couldn't join \(Self.mdnsGroup) on any local network: errno \(errno)")
             close(fd)
             return
         }
@@ -262,7 +262,7 @@ public nonisolated final class MDNSDiscovery: @unchecked Sendable {
         }
         source.resume()
         listenSource = source
-        TetherLog("[mDNS] Watching for paired devices rejoining the network")
+        NearoLog("[mDNS] Watching for paired devices rejoining the network")
     }
 
     private func stopListening() {
@@ -353,7 +353,7 @@ public nonisolated final class MDNSDiscovery: @unchecked Sendable {
         }
         DNSServiceSetDispatchQueue(ref, queue)
         registration = ref
-        TetherLog("[mDNS] Advertising \(Self.serviceType) on TCP port \(tcpPort)")
+        NearoLog("[mDNS] Advertising \(Self.serviceType) on TCP port \(tcpPort)")
     }
 
     private func stopAdvertising() {
@@ -370,12 +370,12 @@ public nonisolated final class MDNSDiscovery: @unchecked Sendable {
     }
 
     /// A name conflict usually means another device has our device id, but a second
-    /// copy of Tether or a Bonjour Sleep Proxy after wake can cause one too, so it's
+    /// copy of Nearo or a Bonjour Sleep Proxy after wake can cause one too, so it's
     /// retried slowly and on network changes. One retry is pending at a time.
     private func advertisingFailed(_ error: DNSServiceErrorType) {
         stopAdvertising()
         let isConflict = error == kDNSServiceErr_NameConflict
-        TetherLog(isConflict
+        NearoLog(isConflict
             ? "[mDNS] Another device is advertising our device id; retrying in 5 min"
             : "[mDNS] Advertising failed: error \(error); retrying in 10 s")
         guard !readvertisePending else { return }

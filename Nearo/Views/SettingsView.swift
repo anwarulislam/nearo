@@ -1,6 +1,6 @@
 //
 //  SettingsView.swift
-//  Tether
+//  Nearo
 //
 
 import SwiftUI

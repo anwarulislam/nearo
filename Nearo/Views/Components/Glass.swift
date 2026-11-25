@@ -1,8 +1,8 @@
 //
 //  Glass.swift
-//  Tether
+//  Nearo
 //
-//  Tether's surface language: Liquid Glass on macOS 26, the system's
+//  Nearo's surface language: Liquid Glass on macOS 26, the system's
 //  translucent materials on macOS 15, same shapes and spacing on both.
 //  Glass is used for things that float over content (panels, round buttons,
 //  status pills), never as a fill for whole screens.
@@ -243,10 +243,10 @@ extension View {
 private struct StaggeredEntrance: ViewModifier {
     let index: Int
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @AppStorage(MotionPreference.key) private var tetherReduceMotion = false
+    @AppStorage(MotionPreference.key) private var nearoReduceMotion = false
     @State private var isShown = false
 
-    private var reduceMotion: Bool { systemReduceMotion || tetherReduceMotion }
+    private var reduceMotion: Bool { systemReduceMotion || nearoReduceMotion }
 
     func body(content: Content) -> some View {
         content
