@@ -38,7 +38,7 @@ A fully native Swift/SwiftUI client with no third-party dependencies, about 1.5 
 ## Brand Commitments
 
 - Name: Nearo.
-- App icon and menu bar marks in `Design/` and `Nearo/Assets.xcassets`: two interlocking rings (connected) and a severed link (disconnected), monochrome template images in the menu bar. The icon uses a deep-blue-to-cyan palette.
+- The macOS and Android apps share the Quiet Pulse icon. A small mint dot nestles in the curved edge of a cobalt disc on a midnight-blue tile. The macOS artwork lives in `Nearo/Assets.xcassets/AppIcon.appiconset`.
 - License: GPL-2.0, matching the KDE Connect ecosystem.
 
 ## Evidence on Hand
