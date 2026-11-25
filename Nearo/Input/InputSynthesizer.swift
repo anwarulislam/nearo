@@ -146,6 +146,12 @@ public final class InputSynthesizer: @unchecked Sendable {
                 let shift = packet.bool(for: "shift")
                 let superKey = packet.bool(for: "super")
 
+                var flags: CGEventFlags = []
+                if ctrl { flags.insert(.maskControl) }
+                if alt { flags.insert(.maskAlternate) }
+                if shift { flags.insert(.maskShift) }
+                if superKey { flags.insert(.maskCommand) }
+
                 // Press modifiers
                 if ctrl { postKeyEvent(keyCode: CGKeyCode(kVK_Control), isDown: true) }
                 if alt { postKeyEvent(keyCode: CGKeyCode(kVK_Option), isDown: true) }
@@ -156,13 +162,13 @@ public final class InputSynthesizer: @unchecked Sendable {
                     let code = Self.specialKeysMap[specialKey]
                     // Mission Control inspects the flags on the arrow itself. Posting
                     // Control immediately beforehand does not reliably set those flags.
-                    var flags: CGEventFlags = []
-                    if ctrl { flags.insert(.maskControl) }
-                    if alt { flags.insert(.maskAlternate) }
-                    if shift { flags.insert(.maskShift) }
-                    if superKey { flags.insert(.maskCommand) }
                     postKeyEvent(keyCode: code, isDown: true, modifiers: flags)
                     postKeyEvent(keyCode: code, isDown: false, modifiers: flags)
+                } else if !flags.isEmpty, key.count == 1,
+                          let stroke = Self.shortcutKey(for: key) {
+                    let modifiers = flags.union(stroke.shift ? .maskShift : [])
+                    postKeyEvent(keyCode: stroke.code, isDown: true, modifiers: modifiers)
+                    postKeyEvent(keyCode: stroke.code, isDown: false, modifiers: modifiers)
                 } else {
                     for char in key.utf16 {
                         var unichar = char
@@ -223,6 +229,35 @@ public final class InputSynthesizer: @unchecked Sendable {
         if let event = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: isDown) {
             event.flags.formUnion(modifiers)
             event.post(tap: .cghidEventTap)
+        }
+    }
+
+    /// Resolve shortcut characters against the Mac's keyboard layout. A Unicode
+    /// text event with virtual key 0 looks like the A key to shortcut handlers.
+    private static func shortcutKey(for character: String) -> (code: CGKeyCode, shift: Bool)? {
+        guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+              let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+        let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue()
+        guard let bytes = CFDataGetBytePtr(data) else { return nil }
+        let layout = UnsafeRawPointer(bytes).assumingMemoryBound(to: UCKeyboardLayout.self)
+        let target = character.lowercased()
+        let keyboardType = UInt32(LMGetKbdType())
+        return withExtendedLifetime(source) {
+            for shifted in [false, true] {
+                for code: UInt16 in 0..<128 {
+                    var deadKey: UInt32 = 0
+                    var length = 0
+                    var chars = [UniChar](repeating: 0, count: 4)
+                    let result = UCKeyTranslate(layout, code, UInt16(kUCKeyActionDisplay),
+                                                shifted ? UInt32(shiftKey >> 8) : 0, keyboardType,
+                                                OptionBits(kUCKeyTranslateNoDeadKeysMask),
+                                                &deadKey, chars.count, &length, &chars)
+                    if result == noErr, length > 0, String(utf16CodeUnits: chars, count: length) == target {
+                        return (code, shifted)
+                    }
+                }
+            }
+            return nil
         }
     }
 

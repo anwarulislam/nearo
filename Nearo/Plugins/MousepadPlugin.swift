@@ -16,22 +16,54 @@ public final class MousepadPlugin: TetherPlugin, @unchecked Sendable {
         [Self.requestType]
     }
 
-    public init() {}
+    private let textFocus = RemoteTextFocus()
+    private var watchers: [ObjectIdentifier: (DeviceConnection, String)] = [:]
+
+    public init() {
+        textFocus.onChange = { [weak self] token in
+            guard let self else { return }
+            for (connection, session) in watchers.values {
+                sendFocus(token, session: session, to: connection)
+            }
+        }
+    }
+
+    private func sendFocus(_ token: String, session: String, to connection: DeviceConnection) {
+        connection.send(packet: NetworkPacket(type: Self.keyboardStateType, body: [
+            "state": true, "nearoFocusToken": token, "nearoSession": session
+        ]))
+    }
 
     public func onConnected(connection: DeviceConnection) {
         // Announce that we support keyboard input
         let packet = NetworkPacket(
             type: Self.keyboardStateType,
-            body: ["state": AnyCodable(true)]
+            body: ["state": true, "nearoFocusSupport": true]
         )
         connection.send(packet: packet)
         TetherLog("[MousepadPlugin] Sent keyboardstate {state: true} to \(connection.peerDeviceInfo?.deviceName ?? "device")")
     }
 
-    public func onDisconnected(connection: DeviceConnection) {}
+    public func onDisconnected(connection: DeviceConnection) {
+        watchers.removeValue(forKey: ObjectIdentifier(connection))
+        if watchers.isEmpty { textFocus.stop() }
+    }
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
         guard packet.type == Self.requestType else { return }
+
+        if packet.has("nearoWatchTextFocus") {
+            guard let session = packet.string(for: "nearoSession"), !session.isEmpty else { return }
+            let id = ObjectIdentifier(connection)
+            if packet.bool(for: "nearoWatchTextFocus") {
+                textFocus.start()
+                watchers[id] = (connection, session)
+                sendFocus(textFocus.token, session: session, to: connection)
+            } else if watchers[id]?.1 == session {
+                onDisconnected(connection: connection)
+            }
+            return
+        }
 
         // Synthesize input event
         InputSynthesizer.shared.handlePacket(packet)
