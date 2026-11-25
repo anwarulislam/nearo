@@ -675,7 +675,7 @@ private struct PhotoPreviewModal: View {
 }
 
 /// Single and multiple selections use the same collision-safe destination on a background actor.
-private actor PhotoDownloads {
+actor PhotoDownloads {
     static let shared = PhotoDownloads()
 
     func save(_ photo: PhonePhoto) throws {

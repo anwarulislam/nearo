@@ -152,13 +152,19 @@ enum FilePicker {
     /// Shows an open panel for choosing files to send. Returns an empty array on cancel.
     @MainActor
     static func chooseFiles(sendingTo deviceName: String) -> [URL] {
+        let panel = sendPanel(for: deviceName)
+        return panel.runModal() == .OK ? panel.urls : []
+    }
+
+    @MainActor
+    static func sendPanel(for deviceName: String) -> NSOpenPanel {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.prompt = "Send"
         panel.message = "Choose files to send to \(deviceName)"
-        return panel.runModal() == .OK ? panel.urls : []
+        return panel
     }
 }
 

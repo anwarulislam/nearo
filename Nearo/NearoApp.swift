@@ -18,7 +18,9 @@ struct NearoApp: App {
         let isDemo = ProcessInfo.processInfo.arguments.contains("-NearoDemoData") ||
                      ProcessInfo.processInfo.arguments.contains("-TetherDemoData")
         if isDemo {
-            _appModel = State(initialValue: .mock())
+            let demo = NearoAppModel.mock()
+            _appModel = State(initialValue: demo)
+            demo.webAccess.restore()
             PhoneFilesController.shared.showDemoDrive(for: "mock_phone")
             if ProcessInfo.processInfo.arguments.contains("-NearoDemoRinging") ||
                ProcessInfo.processInfo.arguments.contains("-TetherDemoRinging") {
@@ -53,6 +55,7 @@ struct NearoApp: App {
         UpdateController.shared.start()
         // Serve the phone's storage to Finder
         PhoneFilesController.shared.start()
+        NearoAppModel.shared.webAccess.restore()
     }
 
     /// Demo data opens the main window at `-NearoDemoSection <section>`
