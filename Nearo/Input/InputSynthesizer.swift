@@ -141,10 +141,10 @@ public final class InputSynthesizer: @unchecked Sendable {
                     event.post(tap: .cghidEventTap)
                 }
             } else if !key.isEmpty || validSpecialKey {
-                let ctrl = packet.bool(for: "ctrl") ?? false
-                let alt = packet.bool(for: "alt") ?? false
-                let shift = packet.bool(for: "shift") ?? false
-                let superKey = packet.bool(for: "super") ?? false
+                let ctrl = packet.bool(for: "ctrl")
+                let alt = packet.bool(for: "alt")
+                let shift = packet.bool(for: "shift")
+                let superKey = packet.bool(for: "super")
 
                 // Press modifiers
                 if ctrl { postKeyEvent(keyCode: CGKeyCode(kVK_Control), isDown: true) }
@@ -154,8 +154,15 @@ public final class InputSynthesizer: @unchecked Sendable {
 
                 if validSpecialKey {
                     let code = Self.specialKeysMap[specialKey]
-                    postKeyEvent(keyCode: code, isDown: true)
-                    postKeyEvent(keyCode: code, isDown: false)
+                    // Mission Control inspects the flags on the arrow itself. Posting
+                    // Control immediately beforehand does not reliably set those flags.
+                    var flags: CGEventFlags = []
+                    if ctrl { flags.insert(.maskControl) }
+                    if alt { flags.insert(.maskAlternate) }
+                    if shift { flags.insert(.maskShift) }
+                    if superKey { flags.insert(.maskCommand) }
+                    postKeyEvent(keyCode: code, isDown: true, modifiers: flags)
+                    postKeyEvent(keyCode: code, isDown: false, modifiers: flags)
                 } else {
                     for char in key.utf16 {
                         var unichar = char
@@ -212,8 +219,9 @@ public final class InputSynthesizer: @unchecked Sendable {
         }
     }
 
-    private func postKeyEvent(keyCode: CGKeyCode, isDown: Bool) {
+    private func postKeyEvent(keyCode: CGKeyCode, isDown: Bool, modifiers: CGEventFlags = []) {
         if let event = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: isDown) {
+            event.flags.formUnion(modifiers)
             event.post(tap: .cghidEventTap)
         }
     }
