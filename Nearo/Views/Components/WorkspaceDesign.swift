@@ -34,32 +34,40 @@ enum WorkspaceColor {
     }
 }
 
+struct WorkspaceFrost<Surface: Shape>: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let shape: Surface
+    let role: WorkspaceTheme.Role
+
+    var body: some View {
+        ZStack {
+            if !reduceTransparency {
+                shape.fill(.ultraThinMaterial).opacity(0.55)
+            }
+            shape.fill(WorkspacePaint(role: role)).opacity(reduceTransparency ? 1 : 0.22)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 extension View {
     func workspaceCard(radius: CGFloat = 10) -> some View {
-        background(WorkspacePaint(role: .panel), in: .rect(cornerRadius: radius))
-            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(WorkspaceColor.hairline) }
+        let shape = RoundedRectangle(cornerRadius: radius)
+        return background { WorkspaceFrost(shape: shape, role: .panel) }
+            .overlay { shape.strokeBorder(WorkspaceColor.hairline).allowsHitTesting(false) }
     }
 
-    func workspaceListRow(selected: Bool) -> some View {
+    func workspaceListRow() -> some View {
         padding(.horizontal, 8)
             .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-            .background(WorkspacePaint(role: .selection).opacity(selected ? 1 : 0), in: .rect(cornerRadius: 7))
-            .modifier(SelectedRowAppearance(selected: selected))
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
     }
 
     func workspaceField() -> some View {
-        background(WorkspacePaint(role: .field), in: .rect(cornerRadius: 7))
-            .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(WorkspaceColor.hairline) }
-    }
-}
-
-private struct SelectedRowAppearance: ViewModifier {
-    let selected: Bool
-    @Environment(\.colorScheme) private var appearance
-
-    func body(content: Content) -> some View {
-        content.environment(\.colorScheme, selected ? .dark : appearance)
+        let shape = RoundedRectangle(cornerRadius: 7)
+        return background { WorkspaceFrost(shape: shape, role: .field) }
+            .overlay { shape.strokeBorder(WorkspaceColor.hairline).allowsHitTesting(false) }
     }
 }
 
@@ -71,9 +79,11 @@ struct WorkspaceIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            icon.view(size).frame(width: 30, height: 28).contentShape(.rect)
+            icon.view(size)
         }
-        .buttonStyle(.borderless)
+        .glassButton()
+        .buttonBorderShape(.circle)
+        .frame(width: 30, height: 28)
         .foregroundStyle(.secondary)
         .accessibilityLabel(title)
         .help(title)
@@ -111,7 +121,7 @@ struct WorkspaceSplit<ListContent: View, Detail: View>: View {
         GeometryReader { geometry in
             HStack(spacing: 0) {
                 list.frame(width: geometry.size.width < 900 ? 240 : 278)
-                    .background(WorkspacePaint(role: .toolbar))
+                    .background { WorkspaceFrost(shape: Rectangle(), role: .toolbar) }
                 Divider()
                 detail.frame(maxWidth: .infinity, maxHeight: .infinity)
             }

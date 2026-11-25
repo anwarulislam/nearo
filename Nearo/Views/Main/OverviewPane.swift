@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct OverviewPane: View {
     @Bindable var device: DeviceViewModel
@@ -6,6 +7,8 @@ struct OverviewPane: View {
     var onClipboard: () -> Void = {}
     let onSelectSection: (DeviceSection) -> Void
     @Environment(\.isCompactWorkspace) private var isCompactWorkspace
+    @Environment(\.workspaceTheme) private var theme
+    @State private var targetingFileArea = false
     private let files = PhoneFilesController.shared
 
     var body: some View {
@@ -55,7 +58,25 @@ struct OverviewPane: View {
                         }.frame(maxWidth: .infinity)
 
                         VStack(alignment: .leading, spacing: 23) {
-                            group("File Transfer", section: .files) { SendDropArea(device: device).padding(11) }
+                            group("File Transfer", section: .files) {
+                                SendDropArea(device: device, showsGuide: false)
+                                    .background(theme.color(.accent).opacity(targetingFileArea ? 0.12 : 0),
+                                                in: .rect(cornerRadius: 7))
+                                    .overlay {
+                                        if targetingFileArea {
+                                            RoundedRectangle(cornerRadius: 7)
+                                                .strokeBorder(theme.color(.accent), style: StrokeStyle(dash: [4, 3]))
+                                                .allowsHitTesting(false)
+                                        }
+                                    }
+                                    .dropDestination(for: OverviewFileDrop.self) { files, _ in
+                                        guard !files.isEmpty else { return false }
+                                        device.sendFiles(files.map(\.url))
+                                        onSelectSection(.files)
+                                        return true
+                                    } isTargeted: { targetingFileArea = $0 }
+                                    .padding(11)
+                            }
                             group("On Your Phone") {
                                 libraryRow(.contacts, count: device.contacts.count, noun: "contacts", colors: [.brown])
                                 Divider()
@@ -148,7 +169,9 @@ struct OverviewPane: View {
                     .accessibilityLabel("Show all " + section.title.lowercased())
                 }
             }
-            VStack(spacing: 0) { content() }.frame(maxWidth: .infinity).workspaceCard()
+            VStack(spacing: 0) { content() }
+                .frame(maxWidth: .infinity)
+                .workspaceCard()
         }
     }
 
@@ -174,9 +197,23 @@ struct OverviewPane: View {
     }
 }
 
+private struct OverviewFileDrop: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(importedContentType: .fileURL) { data in
+            guard let url = URL(dataRepresentation: data, relativeTo: nil), url.isFileURL else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return OverviewFileDrop(url: url)
+        }
+    }
+}
+
 struct SendDropArea: View {
     @Environment(\.workspaceTheme) private var theme
     let device: DeviceViewModel
+    var showsGuide = true
     var body: some View {
         Button { device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name)) } label: {
             VStack(spacing: 5) {
@@ -187,7 +224,11 @@ struct SendDropArea: View {
             }
             .font(.callout).multilineTextAlignment(.center)
             .frame(maxWidth: .infinity).padding(.vertical, 17).padding(.horizontal, 8)
-            .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(.secondary.opacity(0.32), style: StrokeStyle(dash: [4, 3])) }
+            .overlay {
+                if showsGuide {
+                    RoundedRectangle(cornerRadius: 7).strokeBorder(.secondary.opacity(0.32), style: StrokeStyle(dash: [4, 3]))
+                }
+            }
             .contentShape(.rect)
         }.buttonStyle(.plain)
     }

@@ -9,7 +9,6 @@ import SwiftUI
 import AppKit
 
 struct ContactsPane: View {
-    @Environment(\.workspaceTheme) private var theme
     @Bindable var device: DeviceViewModel
     var onSelectSection: ((DeviceSection) -> Void)?
 
@@ -64,7 +63,7 @@ struct ContactsPane: View {
                             .accessibilityLabel("Contact options")
                         }
                     }
-                    .padding(.horizontal, 16).frame(height: 55).background(theme.color(.toolbar))
+                    .padding(.horizontal, 16).frame(height: 55).background { WorkspaceFrost(shape: Rectangle(), role: .toolbar) }
                     Divider()
                     contactDetail
                 }
@@ -115,7 +114,7 @@ struct ContactsPane: View {
                 List(selection: $selectedContactId) {
                     ForEach(filteredContacts) { contact in
                         ContactRowView(contact: contact)
-                            .workspaceListRow(selected: selectedContactId == contact.id)
+                            .workspaceListRow()
                             .tag(contact.id)
                     }
                 }

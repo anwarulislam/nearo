@@ -149,7 +149,7 @@ struct MessagesPane: View {
                 if searchText.isEmpty {
                     ForEach(filteredThreads) { thread in
                         ThreadRow(thread: thread, device: device)
-                            .workspaceListRow(selected: selectedThreadId == thread.id)
+                            .workspaceListRow()
                             .tag(thread.id)
                     }
                 } else {
@@ -157,7 +157,7 @@ struct MessagesPane: View {
                         Section("Conversations") {
                             ForEach(filteredThreads) { thread in
                                 ThreadRow(thread: thread, device: device)
-                                    .workspaceListRow(selected: selectedThreadId == thread.id)
+                                    .workspaceListRow()
                                     .tag(thread.id)
                             }
                         }
@@ -242,7 +242,6 @@ private struct ThreadRow: View {
 }
 
 private struct ConversationView: View {
-    @Environment(\.workspaceTheme) private var theme
     let thread: SMSConversation
     let device: DeviceViewModel
     @FocusState private var isComposerFocused: Bool
@@ -266,7 +265,7 @@ private struct ConversationView: View {
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .accessibilityLabel("Conversation options")
             }
-            .padding(.horizontal, 16).frame(height: 55).background(theme.color(.toolbar))
+            .padding(.horizontal, 16).frame(height: 55).background { WorkspaceFrost(shape: Rectangle(), role: .toolbar) }
 
             Divider()
 
@@ -388,7 +387,6 @@ private struct MessageComposer: View {
 }
 
 private struct MessageBubble: View {
-    @Environment(\.workspaceTheme) private var theme
     let message: SMSMessage
 
     var body: some View {
@@ -408,10 +406,15 @@ private struct MessageBubble: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .foregroundStyle(message.isOutgoing ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-            .background(
-                message.isOutgoing ? AnyShapeStyle(Color(red: 0.20, green: 0.73, blue: 0.31)) : AnyShapeStyle(theme.color(.field)),
-                in: UnevenRoundedRectangle(topLeadingRadius: 15, bottomLeadingRadius: message.isOutgoing ? 15 : 5, bottomTrailingRadius: message.isOutgoing ? 5 : 15, topTrailingRadius: 15)
-            )
+            .background {
+                let shape = UnevenRoundedRectangle(topLeadingRadius: 15, bottomLeadingRadius: message.isOutgoing ? 15 : 5,
+                                                   bottomTrailingRadius: message.isOutgoing ? 5 : 15, topTrailingRadius: 15)
+                if message.isOutgoing {
+                    shape.fill(Color(red: 0.20, green: 0.73, blue: 0.31))
+                } else {
+                    WorkspaceFrost(shape: shape, role: .field)
+                }
+            }
             .help(message.date.formatted(date: .abbreviated, time: .shortened))
 
             if !message.isOutgoing { Spacer(minLength: 80) }
