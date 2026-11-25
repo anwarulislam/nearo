@@ -50,6 +50,7 @@ struct NearoApp: App {
             let demo = NearoAppModel.mock()
             _appModel = State(initialValue: demo)
             delegate.menuModel = demo
+            NearoControlSession.model = demo
             demo.webAccess.restore()
             PhoneFilesController.shared.showDemoDrive(for: "mock_phone")
             if ProcessInfo.processInfo.arguments.contains("-NearoDemoRinging") ||
@@ -76,6 +77,7 @@ struct NearoApp: App {
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return }
 
         delegate.menuModel = .shared
+        NearoControlSession.model = .shared
 
         // Eagerly initialize identity on main thread
         _ = DeviceIdentity.shared
