@@ -10,16 +10,21 @@ final class WebAccess {
     static let preference = "nearoWebAccessEnabled"
     private(set) var enabled = false
     private(set) var link: URL?
+    private(set) var ipAddress: URL?
+    var domainAddress: URL? { link?.deletingURLFragment }
     private(set) var problem: String?
     private weak var model: NearoAppModel?
     private let defaults: UserDefaults
+    private let preferredPort: NWEndpoint.Port
     @ObservationIgnored private var listener: NWListener?
     @ObservationIgnored private var clients: [ObjectIdentifier: NWConnection] = [:]
     private static let hostname = "nearo.local"
     @ObservationIgnored private var registration: DNSServiceRef?
     private var token = ""
+    @ObservationIgnored private var routeID = ""
 
-    init(model: NearoAppModel, defaults: UserDefaults = .standard) {
+    init(model: NearoAppModel, defaults: UserDefaults = .standard, preferredPort: NWEndpoint.Port = .http) {
+        self.preferredPort = preferredPort
         self.model = model
         self.defaults = defaults
     }
@@ -40,7 +45,8 @@ final class WebAccess {
                 throw WebFailure("Couldn’t create a private browser link.")
             }
             token = bytes.map { String(format: "%02x", $0) }.joined()
-            try listen(on: .http)
+            routeID = UUID().uuidString
+            try listen(on: preferredPort)
         } catch { failed(error) }
     }
 
@@ -68,7 +74,7 @@ final class WebAccess {
                     let busy = error == .posix(.EADDRINUSE) || error == .posix(.EACCES)
                     guard busy, port != .any, self.registration == nil else { self.failed(error); return }
                     server.cancel()
-                    do { try self.listen(on: port == .http ? 8765 : .any) } catch { self.failed(error) }
+                    do { try self.listen(on: port == self.preferredPort && port != 8765 ? 8765 : .any) } catch { self.failed(error) }
                 default: break
                 }
             }
@@ -95,16 +101,45 @@ final class WebAccess {
                         access.failed(WebFailure("Couldn’t register nearo.local on this Mac (\(status))."))
                         return
                     }
-                    var url = URLComponents()
-                    url.scheme = "http"
-                    url.host = WebAccess.hostname
-                    url.port = port == .http ? nil : Int(port.rawValue)
-                    url.path = "/"
-                    url.fragment = access.token
-                    access.link = url.url
+                    let registrationID = access.routeID
+                    Task { await access.publishAddresses(port: port, registrationID: registrationID) }
                 }
             }, Unmanaged.passUnretained(self).toOpaque()))
         try check(DNSServiceSetDispatchQueue(registration, .main))
+    }
+
+    private static func address(_ host: String, port: NWEndpoint.Port, token: String? = nil) -> URL {
+        var url = URLComponents()
+        url.scheme = "http"
+        url.host = host
+        url.port = port == .http ? nil : Int(port.rawValue)
+        url.path = "/"
+        url.fragment = token
+        return url.url!
+    }
+
+    private func publishAddresses(port: NWEndpoint.Port, registrationID: String) async {
+        // Probe the actual port-80 virtual host before handing the browser a private link.
+        // The public routing marker is independent of the bearer token.
+        var publicPort = port
+        if port == 8765, port != preferredPort {
+            let probe = Self.address("127.0.0.1", port: preferredPort).appending(path: ".well-known/nearo")
+            var request = URLRequest(url: probe, timeoutInterval: 2)
+            request.setValue(Self.hostname + (probe.port.map { ":\($0)" } ?? ""), forHTTPHeaderField: "Host")
+            let config = URLSessionConfiguration.ephemeral
+            config.connectionProxyDictionary = [:]
+            config.httpShouldSetCookies = false
+            config.urlCredentialStorage = nil
+            let session = URLSession(configuration: config, delegate: LocalRouteProbe(), delegateQueue: nil)
+            defer { session.invalidateAndCancel() }
+            if let (body, response) = try? await session.data(for: request),
+               (response as? HTTPURLResponse)?.statusCode == 200, body == Data(registrationID.utf8) {
+                publicPort = preferredPort
+            }
+        }
+        guard registrationID == routeID, listener?.port == port else { return }
+        ipAddress = Self.address("127.0.0.1", port: port)
+        link = Self.address(Self.hostname, port: publicPort, token: token)
     }
 
     isolated deinit {
@@ -126,6 +161,8 @@ final class WebAccess {
         for client in clients.values { client.cancel() }
         clients.removeAll()
         token = ""
+        routeID = ""
+        ipAddress = nil
         link = nil
         problem = nil
     }
@@ -181,13 +218,22 @@ final class WebAccess {
     }
 
     private func response(for request: WebRequest) async -> WebResponse {
-        guard let link, let model else { return .error(403, "Web access is unavailable.") }
-        let authority = Self.hostname + (link.port.map { ":\($0)" } ?? "")
         let host = request.headers["host"]?.lowercased()
-        guard host == authority || (link.port == nil && host == Self.hostname + ":80") else {
-            return .error(403, "Host denied.")
+        if request.method == "GET", request.path == "/.well-known/nearo",
+           Self.address(Self.hostname, port: preferredPort).matchesAuthority(host), !routeID.isEmpty {
+            return WebResponse(Data(routeID.utf8), mime: "text/plain")
         }
-        let origin = "http://" + authority
+        guard let domainAddress, let ipAddress, let model else { return .error(403, "Web access is unavailable.") }
+        let directDomain = Self.hostname + ":" + String(ipAddress.port ?? 80)
+        if request.method == "GET", request.path == "/", !domainAddress.matchesAuthority(host),
+           ipAddress.matchesAuthority(host) || host == directDomain {
+            var response = WebResponse(Data())
+            response.status = 302
+            response.location = domainAddress
+            return response
+        }
+        guard domainAddress.matchesAuthority(host) else { return .error(403, "Host denied.") }
+        let origin = String(domainAddress.absoluteString.dropLast())
         if let source = request.headers["origin"], source != origin { return .error(403, "Origin denied.") }
 
         let resources = ["/": ("html", "text/html"), "/workspace.css": ("css", "text/css"),
@@ -201,7 +247,7 @@ final class WebAccess {
             return .error(401, "Open the private link in Nearo Settings.")
         }
         do {
-            let api = WebWorkspace(model: model)
+            let api = WebWorkspace(model: model, domainAddress: domainAddress, ipAddress: ipAddress)
             switch (request.method, request.path) {
             case ("GET", "/api/state"): return try api.state(request.query)
             case ("GET", "/api/image"): return try await api.image(request.query)
@@ -232,6 +278,28 @@ final class WebAccess {
                 if response.stopAfterSending, let self, self.listener === serving { self.setEnabled(false) }
             }
         })
+    }
+}
+
+/// An unrelated local website may redirect its unknown paths elsewhere.
+private final class LocalRouteProbe: NSObject, URLSessionTaskDelegate {
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask,
+                                willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                                completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+private extension URL {
+    var deletingURLFragment: URL? {
+        var parts = URLComponents(url: self, resolvingAgainstBaseURL: false)
+        parts?.fragment = nil
+        return parts?.url
+    }
+
+    func matchesAuthority(_ value: String?) -> Bool {
+        guard let host, let value else { return false }
+        return value == "\(host):\(port ?? 80)" || (port == nil && value == host)
     }
 }
 
@@ -284,6 +352,7 @@ struct WebResponse {
     let mime: String
     var status: Int = 200
     var stopAfterSending = false
+    var location: URL?
     init(_ data: Data, mime: String = "application/json") { self.data = data; self.mime = mime }
 
     static func error(_ status: Int, _ message: String) -> Self {
@@ -294,11 +363,12 @@ struct WebResponse {
 
     var wire: Data {
         let reason = HTTPURLResponse.localizedString(forStatusCode: status)
-        let headers = [
+        var headers = [
             "HTTP/1.1 \(status) \(reason)", "Content-Type: \(mime)", "Content-Length: \(data.count)",
             "Connection: close", "Cache-Control: no-store", "Referrer-Policy: no-referrer", "X-Content-Type-Options: nosniff",
             "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'"
         ]
+        if let location { headers.append("Location: " + location.absoluteString) }
         return Data((headers.joined(separator: "\r\n") + "\r\n\r\n").utf8) + data
     }
 }

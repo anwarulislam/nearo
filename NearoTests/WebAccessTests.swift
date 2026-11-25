@@ -1,3 +1,4 @@
+import Network
 import XCTest
 import WebKit
 @testable import Nearo
@@ -22,7 +23,9 @@ final class WebAccessTests: XCTestCase {
 
         let suite = "NearoWebTests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        let access = WebAccess(model: model, defaults: defaults)
+        // A dedicated Apache listener can exercise the reverse-proxy path in this same browser test.
+        let proxyPort = ProcessInfo.processInfo.environment["NEARO_TEST_PROXY_PORT"].flatMap(UInt16.init)
+        let access = WebAccess(model: model, defaults: defaults, preferredPort: proxyPort.flatMap(NWEndpoint.Port.init(rawValue:)) ?? .http)
         defer {
             access.setEnabled(false)
             defaults.removePersistentDomain(forName: suite)
@@ -34,6 +37,16 @@ final class WebAccessTests: XCTestCase {
         let link = try XCTUnwrap(access.link)
         let base = try XCTUnwrap(URL(string: "/", relativeTo: link)?.absoluteURL)
         XCTAssertEqual(base.host, "nearo.local")
+        if let proxyPort {
+            XCTAssertEqual(base.port ?? 80, Int(proxyPort))
+            XCTAssertEqual(access.ipAddress?.port, 8765)
+        }
+        XCTAssertEqual(access.domainAddress, base)
+        let ip = try XCTUnwrap(access.ipAddress)
+        XCTAssertEqual(ip.host, "127.0.0.1")
+        let (_, fromIP) = try await URLSession.shared.data(from: ip)
+        XCTAssertEqual(fromIP.url, base)
+        XCTAssertEqual((fromIP as? HTTPURLResponse)?.statusCode, 200)
         let (_, unauthorized) = try await URLSession.shared.data(from: base.appendingPathComponent("api/state"))
         XCTAssertEqual((unauthorized as? HTTPURLResponse)?.statusCode, 401)
 
@@ -88,9 +101,10 @@ final class WebAccessTests: XCTestCase {
         let oldToken = try XCTUnwrap(link.fragment)
         access.setEnabled(false)
         XCTAssertNil(access.link)
+        XCTAssertNil(access.ipAddress)
         XCTAssertFalse(defaults.bool(forKey: WebAccess.preference))
         try await waitUntil {
-            do { _ = try await URLSession.shared.data(for: URLRequest(url: base, timeoutInterval: 2)); return false }
+            do { _ = try await URLSession.shared.data(for: URLRequest(url: ip, timeoutInterval: 2)); return false }
             catch { return true }
         }
         defaults.set(true, forKey: WebAccess.preference)

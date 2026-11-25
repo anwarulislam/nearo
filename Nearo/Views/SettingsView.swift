@@ -345,8 +345,9 @@ private struct WebAccessSettings: View {
     var body: some View {
         Section("Web access") {
             Toggle("Serve Nearo in a browser", isOn: Binding(get: { access.enabled }, set: access.setEnabled))
-            if let link = access.link {
-                LabeledContent("Local address", value: link.absoluteString.components(separatedBy: "#")[0])
+            if let link = access.link, let domain = access.domainAddress, let ip = access.ipAddress {
+                LabeledContent("Domain", value: domain.absoluteString).textSelection(.enabled)
+                LabeledContent("Loopback IP", value: ip.absoluteString).textSelection(.enabled)
                 HStack {
                     Text("Available only on this Mac while Nearo is running.").font(.caption).foregroundStyle(.secondary)
                     Spacer()

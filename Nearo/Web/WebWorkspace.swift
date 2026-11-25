@@ -18,6 +18,8 @@ struct WebAction: Decodable {
 struct WebWorkspace {
     typealias Object = [String: Any]
     let model: NearoAppModel
+    let domainAddress: URL
+    let ipAddress: URL
     private var drives: PhoneFilesController { .shared }
     private var missing: WebFailure { WebFailure("This item is no longer available. Refresh and try again.") }
 
@@ -133,7 +135,8 @@ struct WebWorkspace {
         case .notRunning: network = "Not connected"
         case .running(let ip, let phones): network = ([ip] + phones.map(\.name)).joined(separator: " · ")
         }
-        return ["mac": s.deviceName, "identity": s.deviceId, "fingerprint": s.certificateFingerprint, "port": s.listeningPort,
+        return ["webDomain": domainAddress.absoluteString, "webIP": ipAddress.absoluteString,
+                "mac": s.deviceName, "identity": s.deviceId, "fingerprint": s.certificateFingerprint, "port": s.listeningPort,
                 "version": NearoCredits.version, "login": s.launchAtLogin, "reduceMotion": prefs.bool(forKey: MotionPreference.key),
                 "copyCodes": prefs.bool(forKey: OneTimeCode.autoCopyKey), "pauseCalls": prefs.object(forKey: CallMediaPauser.settingKey) as? Bool ?? true,
                 "callCard": prefs.object(forKey: CallCard.settingKey) as? Bool ?? true, "awayLock": prefs.bool(forKey: AwayLock.settingKey),

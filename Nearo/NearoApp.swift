@@ -5,8 +5,24 @@
 
 import SwiftUI
 
+@MainActor
+final class NearoAppDelegate: NSObject, NSApplicationDelegate {
+    /// Finish drive work before a menu action enters AppKit’s modal termination loop.
+    static func quit() {
+        if PhoneFilesController.shared.prepareToQuit(completion: { NSApp.terminate(nil) }) {
+            NSApp.terminate(nil)
+        }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let ready = PhoneFilesController.shared.prepareToQuit { sender.reply(toApplicationShouldTerminate: true) }
+        return ready ? .terminateNow : .terminateLater
+    }
+}
+
 @main
 struct NearoApp: App {
+    @NSApplicationDelegateAdaptor(NearoAppDelegate.self) private var delegate
     @State private var appModel: NearoAppModel
 
     init() {

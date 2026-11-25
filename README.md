@@ -75,6 +75,8 @@ Nearo isn't just a skin — it's a complete ground-up native redesign that drama
 
 In **Settings → General → Web access**, turn on **Serve Nearo in a browser** and choose **Open in Browser**. Use **Copy private link** to open the workspace in another browser on the same Mac. The seven device sections use live app data. You can send messages, reply to notifications, save photos, run your configured commands, and choose files with the Mac file picker.
 
+Settings shows the domain and the loopback IP address. Both open the workspace at the domain. Nearo uses `http://nearo.local/` when port 80 is free or a local reverse proxy forwards that hostname to `127.0.0.1:8765` with the original Host header. For an existing Apache name-based setup, load the [local-only virtual host](docs/nearo-apache.conf) after the existing sites and gracefully reload Apache. Nearo checks the route on startup and shows the direct port when needed.
+
 Web access is off by default. Closing the main window keeps the web workspace available while Nearo runs in the menu bar. Turning the setting off or quitting Nearo ends the session. Use the new private link in Settings the next time the server starts.
 
 ## 📥 Download & Installation

@@ -93,13 +93,6 @@ final class PhoneMount {
         Self.removeMountPoint(mountPoint)
     }
 
-    /// Unmounts synchronously, for when Nearo is quitting.
-    func unmountNow() {
-        Self.forceUnmount(mountPoint)
-        hostName?.remove()
-        Self.removeMountPoint(mountPoint)
-    }
-
     // MARK: - Helpers
 
     /// Unmounts with the system call rather than diskutil, which waits on a
@@ -107,7 +100,7 @@ final class PhoneMount {
     /// can't be kept anyway once the phone is gone).
     @discardableResult
     nonisolated static func forceUnmount(_ url: URL) -> Bool {
-        let path = url.standardizedFileURL.path
+        let path = url.path
         if Darwin.unmount(path, 0) == 0 { return true }
         return Darwin.unmount(path, MNT_FORCE) == 0
     }
@@ -115,11 +108,11 @@ final class PhoneMount {
     /// Removes an empty mount folder. Never a recursive delete: if the drive
     /// were somehow still mounted, that would delete files on the phone.
     nonisolated static func removeMountPoint(_ url: URL) {
-        Darwin.rmdir(url.standardizedFileURL.path)
+        Darwin.rmdir(url.path)
     }
 
     static func isMounted(_ url: URL) -> Bool {
-        mountedPaths().contains(url.standardizedFileURL.path)
+        mountedPaths().contains(url.path)
     }
 
     private static func mountedPaths() -> [String] {
@@ -146,8 +139,8 @@ final class PhoneMount {
         }
         let directory = mountsDirectory.standardizedFileURL.path
         for path in mountedPaths() where path.hasPrefix(directory + "/") {
-            forceUnmount(URL(fileURLWithPath: path))
-            NearoLog("[Files] Unmounted leftover \(path)")
+            // A previous process can no longer answer flush requests for this drive.
+            if Darwin.unmount(path, MNT_FORCE) == 0 { NearoLog("[Files] Unmounted leftover \(path)") }
         }
         if let leftovers = try? FileManager.default.contentsOfDirectory(atPath: directory) {
             for item in leftovers { removeMountPoint(URL(fileURLWithPath: directory + "/" + item)) }
