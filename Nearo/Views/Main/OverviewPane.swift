@@ -86,14 +86,9 @@ struct OverviewPane: View {
         HStack(spacing: 18) {
             Group {
                 if device.deviceType == .phone {
-                    Image("Handset").resizable().frame(width: 78, height: 154)
-                        .overlay(alignment: .top) {
-                            Text(verbatim: "9:41").font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Color(red: 0.18, green: 0.28, blue: 0.34)).padding(.top, 24)
-                        }
-                        .shadow(color: .black.opacity(0.22), radius: 4, y: 4)
+                    HandsetArtwork(preview: device.handset)
                 } else { DeviceHero(type: device.deviceType) }
-            }.frame(width: 104).accessibilityHidden(true)
+            }.frame(width: 104).accessibilityHidden(device.deviceType != .phone)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 5) {
                     ConnectionDot(connected: true)
@@ -135,14 +130,8 @@ struct OverviewPane: View {
     private func chooseFiles() { device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name)) }
 
     private func quickAction(_ label: String, _ icon: WorkspaceIcon, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 7) {
-                icon.view(23).foregroundStyle(WorkspaceColor.blue).frame(width: 49, height: 49)
-                    .glassPanel(radius: 25)
-                Text(label).font(.caption).foregroundStyle(.secondary)
-            }
+        OverviewActionButton(title: label, icon: icon, action: action)
             .frame(maxWidth: .infinity)
-        }.buttonStyle(.plain)
     }
 
     private func group<Content: View>(_ title: String, section: DeviceSection? = nil,
@@ -359,3 +348,80 @@ private struct RemoteInputRow: View {
         .frame(width: 900, height: 760)
 }
 #endif
+
+private struct HandsetArtwork: View {
+    let preview: HandsetPreview
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Image(decorative: "Handset").resizable().frame(width: 78, height: 154)
+            if let wallpaper = preview.wallpaper {
+                Image(nsImage: wallpaper).resizable().scaledToFill()
+                    .frame(width: 67, height: 145)
+                    .clipShape(.rect(cornerRadius: 12)).offset(x: 4, y: 4).accessibilityHidden(true)
+                Circle().fill(.black.opacity(0.85)).frame(width: 5, height: 5).offset(x: 35, y: 9)
+                Capsule().fill(.white.opacity(0.9)).frame(width: 23, height: 2).offset(x: 26, y: 142)
+            }
+            TimelineView(.periodic(from: Date(timeIntervalSince1970: -(preview.clock?.adjustment ?? 0)), by: 60)) { tick in
+                Text(verbatim: preview.time(at: tick.date))
+                    .font(.system(size: 15, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(preview.wallpaper == nil ? Color(red: 0.18, green: 0.28, blue: 0.34) : .white)
+                    .shadow(color: .black.opacity(preview.wallpaper == nil ? 0 : 0.85), radius: 2, y: 1)
+                    .accessibilityLabel(preview.clockDescription + ", " + preview.time(at: tick.date))
+                    .frame(width: 67).offset(x: 4, y: 24)
+            }
+        }
+        .shadow(color: .black.opacity(0.22), radius: 4, y: 4)
+        .help(preview.helpText)
+        .task(id: ObjectIdentifier(preview)) {
+            while !Task.isCancelled {
+                preview.refreshIfNeeded()
+                try? await Task.sleep(for: .seconds(30))
+            }
+        }
+    }
+}
+
+private struct OverviewActionButton: View {
+    let title: String
+    let icon: WorkspaceIcon
+    let action: () -> Void
+    @State private var hovering = false
+    @State private var highlight: UnitPoint = .top
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(MotionPreference.key) private var appReducesMotion = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 7) {
+                let symbol = icon.view(23).foregroundStyle(WorkspaceColor.blue)
+                    .frame(width: 49, height: 49)
+                Group {
+                    if #available(macOS 26, *) {
+                        symbol.glassEffect(.regular.interactive(), in: Circle())
+                    } else {
+                        symbol.background(.regularMaterial, in: Circle())
+                            .overlay { Circle().strokeBorder(.primary.opacity(hovering ? 0.22 : 0.10)) }
+                    }
+                }
+                .overlay {
+                    Circle()
+                        .fill(RadialGradient(colors: [.white.opacity(0.22), .clear], center: highlight, startRadius: 0, endRadius: 33))
+                        .opacity(hovering ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
+                .onContinuousHover { phase in
+                    if case .active(let point) = phase {
+                        highlight = UnitPoint(x: point.x / 49, y: point.y / 49)
+                    }
+                }
+                .scaleEffect(hovering && !reduceMotion && !appReducesMotion ? 1.07 : 1)
+                Text(title).font(.caption).foregroundStyle(hovering ? .primary : .secondary)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(reduceMotion || appReducesMotion ? nil : .spring(duration: 0.22), value: hovering)
+    }
+}

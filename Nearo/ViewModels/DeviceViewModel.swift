@@ -19,6 +19,7 @@ public enum DeviceStatus: String, CaseIterable, Sendable {
 @Observable
 @MainActor
 public final class DeviceViewModel: Identifiable, Hashable {
+    let handset: HandsetPreview
     public let id: String
     public var name: String
     public var deviceType: DeviceType
@@ -118,6 +119,7 @@ public final class DeviceViewModel: Identifiable, Hashable {
         commands: [RemoteCommand] = [],
         notifications: [PhoneNotification] = []
     ) {
+        self.handset = HandsetPreview(deviceID: id)
         self.id = id
         self.name = name
         self.deviceType = deviceType

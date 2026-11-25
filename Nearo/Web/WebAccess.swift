@@ -1,4 +1,5 @@
 import AppKit
+import dnssd
 import Network
 import Observation
 import Security
@@ -14,6 +15,8 @@ final class WebAccess {
     private let defaults: UserDefaults
     @ObservationIgnored private var listener: NWListener?
     @ObservationIgnored private var clients: [ObjectIdentifier: NWConnection] = [:]
+    private static let hostname = "nearo.local"
+    @ObservationIgnored private var registration: DNSServiceRef?
     private var token = ""
 
     init(model: NearoAppModel, defaults: UserDefaults = .standard) {
@@ -37,34 +40,76 @@ final class WebAccess {
                 throw WebFailure("Couldn’t create a private browser link.")
             }
             token = bytes.map { String(format: "%02x", $0) }.joined()
-            let parameters = NWParameters.tcp
-            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-            let server = try NWListener(using: parameters)
-            listener = server
-            server.newConnectionHandler = { [weak self, weak server] client in
+            try listen(on: .http)
+        } catch { failed(error) }
+    }
+
+    private func listen(on port: NWEndpoint.Port) throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        let server = try NWListener(using: parameters, on: port)
+        listener = server
+        server.newConnectionHandler = { [weak self, weak server] client in
+            MainActor.assumeIsolated {
+                guard let self, let server, self.listener === server, self.clients.count < 64 else {
+                    client.cancel()
+                    return
+                }
+                self.accept(client)
+            }
+        }
+        server.stateUpdateHandler = { [weak self, weak server] state in
+            MainActor.assumeIsolated {
+                guard let self, let server, self.listener === server else { return }
+                switch state {
+                case .ready:
+                    do { try self.registerHostname() } catch { self.failed(error) }
+                case .failed(let error):
+                    let busy = error == .posix(.EADDRINUSE) || error == .posix(.EACCES)
+                    guard busy, port != .any, self.registration == nil else { self.failed(error); return }
+                    server.cancel()
+                    do { try self.listen(on: port == .http ? 8765 : .any) } catch { self.failed(error) }
+                default: break
+                }
+            }
+        }
+        server.start(queue: .main)
+    }
+
+    private func registerHostname() throws {
+        func check(_ status: DNSServiceErrorType) throws {
+            if status != 0 { throw WebFailure("Couldn’t register \(Self.hostname) on this Mac (\(status)).") }
+        }
+        try check(DNSServiceCreateConnection(&registration))
+        var record: DNSRecordRef?
+        var address = in_addr(s_addr: inet_addr("127.0.0.1"))
+        try check(DNSServiceRegisterRecord(registration, &record, UInt32(kDNSServiceFlagsUnique),
+            kDNSServiceInterfaceIndexLocalOnly, Self.hostname + ".", UInt16(kDNSServiceType_A),
+            UInt16(kDNSServiceClass_IN), UInt16(MemoryLayout.size(ofValue: address)), &address, 30,
+            { connection, _, _, status, context in
                 MainActor.assumeIsolated {
-                    guard let self, let server, self.listener === server, self.clients.count < 64 else {
-                        client.cancel()
+                    guard let context else { return }
+                    let access = Unmanaged<WebAccess>.fromOpaque(context).takeUnretainedValue()
+                    guard access.registration == connection, let port = access.listener?.port else { return }
+                    guard status == 0 else {
+                        access.failed(WebFailure("Couldn’t register nearo.local on this Mac (\(status))."))
                         return
                     }
-                    self.accept(client)
+                    var url = URLComponents()
+                    url.scheme = "http"
+                    url.host = WebAccess.hostname
+                    url.port = port == .http ? nil : Int(port.rawValue)
+                    url.path = "/"
+                    url.fragment = access.token
+                    access.link = url.url
                 }
-            }
-            server.stateUpdateHandler = { [weak self, weak server] state in
-                MainActor.assumeIsolated {
-                    guard let self, let server, self.listener === server else { return }
-                    switch state {
-                    case .ready:
-                        if let port = server.port {
-                            self.link = URL(string: "http://127.0.0.1:\(port.rawValue)/#\(self.token)")
-                        }
-                    case .failed(let error): self.failed(error)
-                    default: break
-                    }
-                }
-            }
-            server.start(queue: .main)
-        } catch { failed(error) }
+            }, Unmanaged.passUnretained(self).toOpaque()))
+        try check(DNSServiceSetDispatchQueue(registration, .main))
+    }
+
+    isolated deinit {
+        if let registration { DNSServiceRefDeallocate(registration) }
+        listener?.cancel()
     }
 
     private func failed(_ error: Error) {
@@ -73,6 +118,8 @@ final class WebAccess {
     }
 
     private func stop() {
+        if let registration { DNSServiceRefDeallocate(registration) }
+        registration = nil
         let old = listener
         listener = nil
         old?.cancel()
@@ -134,9 +181,13 @@ final class WebAccess {
     }
 
     private func response(for request: WebRequest) async -> WebResponse {
-        guard let port = link?.port, request.headers["host"] == "127.0.0.1:\(port)",
-              let model else { return .error(403, "Web access is unavailable.") }
-        let origin = "http://127.0.0.1:\(port)"
+        guard let link, let model else { return .error(403, "Web access is unavailable.") }
+        let authority = Self.hostname + (link.port.map { ":\($0)" } ?? "")
+        let host = request.headers["host"]?.lowercased()
+        guard host == authority || (link.port == nil && host == Self.hostname + ":80") else {
+            return .error(403, "Host denied.")
+        }
+        let origin = "http://" + authority
         if let source = request.headers["origin"], source != origin { return .error(403, "Origin denied.") }
 
         let resources = ["/": ("html", "text/html"), "/workspace.css": ("css", "text/css"),

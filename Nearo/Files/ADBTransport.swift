@@ -7,8 +7,8 @@
 //  It's opt-in and meant for people who already use ADB: they enter the
 //  address and port shown under Developer options › Wireless debugging.
 //
-//  ADB gives full access to the phone, so this only runs file commands
-//  (find, stat, cat, mkdir, rm, mv) on paths Finder asked for, each quoted.
+//  Finder paths are quoted. The handset preview also reads clock settings
+//  and the static wallpaper when Android makes it accessible.
 //
 
 import Foundation
@@ -131,6 +131,26 @@ actor ADBTransport: PhoneFileTransport {
             throw ADBError.failed(output.isEmpty ? "adb exited with status \(result.status)" : output)
         }
         return result.stdout
+    }
+
+    func handsetClock() async throws -> HandsetClock? {
+        let output = try await shell("date '+%s %z'; getprop persist.sys.timezone; settings get system time_12_24")
+        return HandsetClock(sample: String(decoding: output, as: UTF8.self), received: .now)
+    }
+
+    /// Some Android builds expose the cropped static home wallpaper to the authorized shell.
+    func handsetWallpaper() async throws -> Data? {
+        try await ensureConnected()
+        let command = #"""
+        user=$(am get-current-user) || exit 1
+        case "$user" in ''|*[!0-9]*) exit 1 ;; esac
+        f="/data/system/users/$user/wallpaper"
+        [ -f "$f" ] && [ -r "$f" ] && [ "$(stat -c %s "$f")" -le 12582912 ] || exit 1
+        head -c 12582912 "$f"
+        """#
+        let output = try await run(["-s", address, "exec-out", command])
+        guard output.status == 0, !output.stdout.isEmpty else { return nil }
+        return output.stdout
     }
 
     /// Single-quotes a path for the phone's shell.

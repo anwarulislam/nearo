@@ -64,6 +64,13 @@ struct WebWorkspace {
         }
         switch page {
         case "Overview":
+            if d.isConnected, d.deviceType == .phone {
+                d.handset.refreshIfNeeded()
+                info["phoneTime"] = d.handset.time(at: .now)
+                info["clockDescription"] = d.handset.clockDescription
+                info["handsetHelp"] = d.handset.helpText
+                info["wallpaper"] = d.handset.version
+            }
             info["notices"] = d.notifications.prefix(3).map(notice)
             info["threads"] = d.smsThreads.prefix(1).map { threadInfo($0, d) }
             info["media"] = ["title": d.nowPlayingTitle ?? "", "artist": d.nowPlayingArtist ?? "", "album": d.nowPlayingAlbum ?? "",
@@ -144,6 +151,9 @@ struct WebWorkspace {
     func image(_ query: [String: String]) async throws -> WebResponse {
         guard let d = model.allDevices.first(where: { $0.id == query["device"] }), let id = query["id"] else { throw missing }
         switch query["kind"] {
+        case "wallpaper":
+            guard d.isConnected, let jpeg = d.handset.jpeg else { throw missing }
+            return WebResponse(jpeg, mime: "image/jpeg")
         case "contact", "notice":
             let data = query["kind"] == "contact" ? d.contacts.contacts[id]?.photo : d.notifications.first { $0.id == id }?.imageData
             guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil),
