@@ -1,69 +1,48 @@
-//
-//  MenuBarView.swift
-//  Tether
-//
-//  Menu bar popover: floating glass panels, the connected phone first (wearing
-//  the same picture as the phone card in the window), then menu-style rows.
-//
-
 import SwiftUI
 import AppKit
+
+@Observable @MainActor
+final class MenuNavigation {
+    enum Page { case controls, devices, media }
+    var page = Page.controls
+}
 
 public struct MenuBarView: View {
     @Bindable var appModel: NearoAppModel
     @Environment(\.openWindow) private var openWindow
+    var onOpenMain: (() -> Void)?
+    var onDismiss: (() -> Void)?
     @State private var isDropTargeted = false
+
+    var navigation = MenuNavigation()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    static let panelWidth: CGFloat = 308
 
     public init(appModel: NearoAppModel) {
         self.appModel = appModel
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            header
-                .staggeredEntrance(0)
-
-            if let request = appModel.incomingPairRequest {
-                pairRequestCard(request)
-                    .staggeredEntrance(1)
-            }
-
-            if let device = appModel.primaryDevice {
-                deviceCard(device)
-                    .staggeredEntrance(1)
-                if device.hasNowPlaying {
-                    nowPlayingCard(device)
-                        .staggeredEntrance(2)
+        VStack(spacing: 12) {
+            if let request = appModel.incomingPairRequest { pairRequestCard(request) }
+            switch navigation.page {
+            case .controls: dashboard
+            case .devices: devicesPanel
+            case .media:
+                if let device = appModel.primaryDevice {
+                    MenuMediaDetail(device: device, back: { show(.controls) })
+                        .id(device.id)
                 }
-            } else {
-                emptyCard
-                    .staggeredEntrance(1)
-            }
-
-            if !appModel.availableDevices.isEmpty {
-                nearbyCard
-                    .staggeredEntrance(3)
-            }
-
-            VStack(spacing: 0) {
-                if let release = UpdateController.shared.availableRelease {
-                    MenuRow(title: "Update to Nearo \(release.version)…", systemImage: "arrow.down.circle") {
-                        UpdateController.shared.showWindow()
-                    }
-                }
-                MenuRow(title: "Open Nearo", systemImage: "macwindow") { openMainWindow() }
-                if let link = appModel.webAccess.link {
-                    MenuRow(title: "Open Nearo on Web", systemImage: "globe") { NSWorkspace.shared.open(link) }
-                }
-                MenuRow(title: "Settings…", systemImage: "gearshape") {
-                    appModel.settingsTab = .general
-                    openMainWindow()
-                }
-                MenuRow(title: "Quit Nearo", systemImage: "power", action: NearoAppDelegate.quit)
             }
         }
-        .padding(12)
-        .frame(width: 340)
+        .padding(8)
+        .frame(width: Self.panelWidth)
+        .onExitCommand {
+            if navigation.page == .controls { onDismiss?() } else { show(.controls) }
+        }
+        .onChange(of: appModel.primaryDevice?.id) {
+            if navigation.page == .media { show(.controls) }
+        }
         .dropDestination(for: URL.self) { urls, _ in
             guard let device = appModel.primaryDevice else { return false }
             let files = urls.filter(\.isFileURL)
@@ -85,140 +64,147 @@ public struct MenuBarView: View {
                     .allowsHitTesting(false)
             }
         }
-        // Just the routine announcement: a thorough one makes a connected phone reconnect.
-        .onAppear { appModel.refreshDiscovery(thorough: false) }
     }
 
     // MARK: - Sections
 
-    private var header: some View {
-        HStack {
-            Text("Nearo")
-                .font(.title3.weight(.bold))
-            Spacer()
-            let connected = !appModel.connectedDevices.isEmpty
-            Label(connected ? "Connected" : "Not Connected", systemImage: "circle.fill")
-                .labelStyle(StatusDotLabelStyle(color: connected ? .green : .secondary))
-                .font(.callout)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 6)
-        .padding(.top, 2)
+    private func show(_ destination: MenuNavigation.Page) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { navigation.page = destination }
     }
 
-    private func deviceCard(_ device: DeviceViewModel) -> some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 12) {
-                Image(systemName: device.deviceType.systemImageName)
-                    .font(.system(size: 26, weight: .light))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(.tint)
-                    .frame(width: 30)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(device.name)
-                        .font(.headline)
-                        .lineLimit(1)
-                    HStack(spacing: 10) {
-                        if let battery = device.batteryPercent {
-                            Label("\(battery)%", systemImage: DeviceSymbols.battery(battery, charging: device.isCharging))
-                        }
-                        if let network = device.networkType, !network.isEmpty {
-                            Label(network, systemImage: "cellularbars")
-                        }
-                        if device.isViaTailscale {
-                            Label("Tailscale", systemImage: "point.3.connected.trianglepath.dotted")
-                        }
+    @ViewBuilder private var dashboard: some View {
+        if let device = appModel.primaryDevice {
+            MenuDeviceHeader(device: device) { show(.devices) }
+            HStack(alignment: .top, spacing: 12) {
+                VStack(spacing: 12) {
+                    HStack(spacing: 12) {
+                        MenuControl("Ring", icon: .ring, compact: true) { device.findMyPhone() }
+                        MenuControl("Clipboard", icon: .clipboard, compact: true) { device.sendClipboard() }
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    MenuControl("Send Files", icon: .send) {
+                        onDismiss?()
+                        NSApp.activate()
+                        device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name))
+                    }
                 }
-                Spacer(minLength: 0)
-                if appModel.connectedDevices.count > 1 { deviceSwitcher }
+                MenuMediaTile(device: device) { show(.media) }
+                    .frame(width: 140, height: 140)
             }
-            .padding(.horizontal, 6)
-            .padding(.top, 4)
-
-            HStack(spacing: 0) {
-                GlassCircleButton(title: "Ring", systemImage: "iphone.radiowaves.left.and.right", size: 40) { device.findMyPhone() }
-                    .frame(maxWidth: .infinity)
-                if device.canLock {
-                    GlassCircleButton(title: "Lock", systemImage: "lock.fill", size: 40) { device.lockDevice() }
-                        .frame(maxWidth: .infinity)
-                }
-                GlassCircleButton(title: "Clipboard", systemImage: "doc.on.clipboard.fill", size: 40) { device.sendClipboard() }
-                    .frame(maxWidth: .infinity)
-                GlassCircleButton(title: "Send Files", systemImage: "paperplane.fill", size: 40) {
-                    NSApp.activate()
-                    device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name))
-                }
-                .frame(maxWidth: .infinity)
+            if device.canLock {
+                MenuControl("Lock", icon: .lock) { device.lockDevice() }
             }
-            .padding(.bottom, 2)
+        } else {
+            MenuControl(appModel.offlineDevices.isEmpty ? "No Devices" : "Not Connected", icon: .phone,
+                        subtitle: appModel.offlineDevices.first?.name ?? "Open KDE Connect on your phone to pair.",
+                        disclosure: true) { show(.devices) }
         }
-        .padding(8)
-        .glassPanel(radius: 20)
+        if !appModel.availableDevices.isEmpty { nearbyCard }
+        if let release = UpdateController.shared.availableRelease {
+            MenuControl("Update to Nearo \(release.version)…", icon: .download) {
+                onDismiss?()
+                UpdateController.shared.showWindow()
+            }
+        }
+        HStack(spacing: 12) {
+            MenuControl("Open Nearo", icon: .monitor) { openMainWindow() }
+            MenuControl("Settings", icon: .settings, compact: true) {
+                appModel.settingsTab = .general
+                openMainWindow()
+            }
+            MenuControl("Quit Nearo", system: "power", compact: true, action: NearoAppDelegate.quit)
+        }
     }
 
-    private var deviceSwitcher: some View {
-        Menu {
-            Picker("Device", selection: $appModel.selectedDeviceId) {
-                ForEach(appModel.connectedDevices) { Text($0.name).tag(Optional($0.id)) }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            Image(systemName: "chevron.up.chevron.down")
-                .font(.callout.weight(.semibold))
-        }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(.borderless)
-        .fixedSize()
-        .accessibilityLabel("Choose device")
-    }
-
-    private func nowPlayingCard(_ device: DeviceViewModel) -> some View {
+    private var nearbyCard: some View {
         PopoverCard {
-            HStack(spacing: 10) {
-                Group {
-                    if let image = device.albumArt {
-                        Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-                    } else {
-                        Image(systemName: "music.note")
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(.quaternary)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Nearby")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                ForEach(appModel.availableDevices) { device in
+                    HStack(spacing: 10) {
+                        DeviceSymbol(type: device.deviceType, isActive: false)
+                            .frame(width: 20)
+                        Text(device.name)
+                            .lineLimit(1)
+                        Spacer()
+                        if device.isAwaitingPairing {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Button("Pair") { device.pair() }
+                                .controlSize(.small)
+                        }
                     }
                 }
-                .frame(width: 38, height: 38)
-                .clipShape(.rect(cornerRadius: 6, style: .continuous))
-                .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(device.nowPlayingTitle ?? "")
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                    Text(device.nowPlayingArtist ?? "")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 4)
-
-                HStack(spacing: 12) {
-                    Button(device.nowPlayingIsPlaying ? "Pause" : "Play",
-                           systemImage: device.nowPlayingIsPlaying ? "pause.fill" : "play.fill") {
-                        device.playPauseMedia()
-                    }
-                    .contentTransition(.symbolEffect(.replace))
-                    Button("Next", systemImage: "forward.fill") { device.nextMedia() }
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .font(.title3)
             }
         }
+    }
+
+    private var devicesPanel: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            MenuDetailHeader("Devices") { show(.controls) }
+            Divider().padding(.vertical, 6)
+            ForEach(appModel.allDevices) { device in
+                let current = device.id == appModel.primaryDevice?.id
+                Button {
+                    switch device.status {
+                    case .connected:
+                        appModel.selectedDeviceId = device.id
+                        show(.controls)
+                    case .available: device.pair()
+                    case .offline: break
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: device.deviceType.systemImageName)
+                            .frame(width: 26, height: 26)
+                            .background(current ? Color.accentColor : .secondary.opacity(0.18), in: Circle())
+                            .foregroundStyle(current ? Color.white : .primary)
+                        Text(device.name).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if current { Image(systemName: "checkmark") }
+                        else if device.isAwaitingPairing { ProgressView().controlSize(.small) }
+                        else if device.status != .connected {
+                            Text(device.status == .available ? "Pair" : "Offline").font(.caption)
+                        }
+                    }
+                    .frame(height: 32)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(MenuDeviceRowStyle())
+                .disabled(device.status == .offline || device.isAwaitingPairing)
+                .accessibilityValue(current ? device.statusLine + ", selected" : device.statusLine)
+                .help(device.statusLine)
+            }
+            if appModel.allDevices.isEmpty {
+                Text("Open KDE Connect on your phone to pair.")
+                    .foregroundStyle(.secondary).padding(.vertical, 8)
+            }
+            if let device = appModel.primaryDevice {
+                let details = [device.batteryPercent.map { "\($0)% battery" }, device.networkType,
+                               device.isViaTailscale ? "Tailscale" : nil].compactMap { $0 }
+                if !details.isEmpty {
+                    Divider().padding(.vertical, 6)
+                    Text(details.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if let link = appModel.webAccess.link {
+                Divider().padding(.vertical, 6)
+                Button {
+                    onDismiss?()
+                    NSWorkspace.shared.open(link)
+                } label: {
+                    Label("Open Nearo on Web", systemImage: "globe")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(MenuDeviceRowStyle())
+            }
+        }
+        .padding(14)
+        .glassPanel(radius: 20)
     }
 
     private func pairRequestCard(_ request: PairRequestViewModel) -> some View {
@@ -253,53 +239,8 @@ public struct MenuBarView: View {
         }
     }
 
-    private var emptyCard: some View {
-        PopoverCard {
-            HStack(spacing: 10) {
-                ProgressView()
-                    .controlSize(.small)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(appModel.offlineDevices.isEmpty ? "No Devices" : "Not Connected")
-                        .font(.subheadline.weight(.medium))
-                    Text(appModel.offlineDevices.isEmpty
-                         ? "Open KDE Connect on your phone to pair."
-                         : "Looking for \(appModel.offlineDevices.map(\.name).formatted(.list(type: .or)))…")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
-                Spacer(minLength: 0)
-            }
-        }
-    }
-
-    private var nearbyCard: some View {
-        PopoverCard {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Nearby")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                ForEach(appModel.availableDevices) { device in
-                    HStack(spacing: 10) {
-                        DeviceSymbol(type: device.deviceType, isActive: false)
-                            .frame(width: 20)
-                        Text(device.name)
-                            .lineLimit(1)
-                        Spacer()
-                        if device.isAwaitingPairing {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Button("Pair") { device.pair() }
-                                .controlSize(.small)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     private func openMainWindow() {
-        openWindow(id: "main")
+        if let onOpenMain { onOpenMain() } else { openWindow(id: "main") }
         NSApp.activate()
     }
 }
@@ -314,40 +255,6 @@ private struct PopoverCard<Content: View>: View {
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .glassPanel(radius: 20)
-    }
-}
-
-/// A label whose icon is a small coloured status dot.
-private struct StatusDotLabelStyle: LabelStyle {
-    let color: Color
-
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 7, height: 7)
-            configuration.title
-        }
-    }
-}
-
-/// A full-width row that highlights on hover, like an NSMenu item.
-private struct MenuRow: View {
-    let title: String
-    let systemImage: String
-    let action: () -> Void
-    @State private var isHovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .foregroundStyle(isHovering ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                .background(isHovering ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 6, style: .continuous))
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
     }
 }
 

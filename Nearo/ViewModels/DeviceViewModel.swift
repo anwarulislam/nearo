@@ -35,6 +35,9 @@ public final class DeviceViewModel: Identifiable, Hashable {
 
     public var volume: Float
     public var isMuted: Bool
+    var timeline = PlaybackTimeline()
+    var onSeek: ((Int) -> Void)?
+    var onRefreshMedia: (() -> Void)?
     public var nowPlayingTitle: String?
     public var nowPlayingArtist: String?
     public var nowPlayingAlbum: String?
@@ -322,6 +325,12 @@ extension DeviceViewModel {
                               fullPath: url.path, fileSize: Int64(size ?? 0),
                               modifiedDate: now.addingTimeInterval(Double(-index * 3600)), folder: folder)
         }
+        phone.timeline = PlaybackTimeline(length: 244_000, position: 62_000, reportedAt: .now, canSeek: true)
+        phone.onSeek = { [weak phone] position in
+            phone?.timeline.position = position
+            phone?.timeline.reportedAt = .now
+        }
+        phone.onSetVolume = { [weak phone] in phone?.volume = $0 }
         phone.canSetVolume = true
         phone.lanAddress = "192.168.0.157"
         phone.bluetoothAddress = "b0-d5-fb-ca-52-59"

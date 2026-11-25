@@ -329,6 +329,11 @@ public final class NearoAppModel {
             }
         }
         vm.onSetVolume = { val in service.setPhoneVolume(Int(val * 100), deviceId: deviceId) }
+        vm.onRefreshMedia = { service.refreshRemoteState(deviceId: deviceId) }
+        vm.onSeek = { position in
+            guard let connection = service.connectedDevices[deviceId] else { return }
+            service.mediaControlPlugin.setPosition(position, connection: connection)
+        }
         vm.onMediaAction = { action in service.mediaAction(action, deviceId: deviceId) }
         vm.onReplyToNotification = { notification, text in
             service.notificationPlugin.reply(to: notification, text: text)
@@ -371,6 +376,7 @@ public final class NearoAppModel {
             update(dev, \.nowPlayingArtist, nowPlaying?.artist)
             update(dev, \.nowPlayingAlbum, nowPlaying?.album)
             update(dev, \.nowPlayingIsPlaying, nowPlaying?.isPlaying ?? false)
+            update(dev, \.timeline, nowPlaying?.timeline ?? PlaybackTimeline())
             dev.setAlbumArt(service.mediaControlPlugin.albumArt[id])
 
             // Same order as TetherService.setPhoneVolume: the media player's
