@@ -2,7 +2,6 @@
 //  NearoUITests.swift
 //  NearoUITests
 //
-//  Created by subhashh on 9/29/26.
 //
 
 import AppKit

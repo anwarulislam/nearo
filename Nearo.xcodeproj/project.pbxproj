@@ -642,7 +642,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Nearo/Info.plist;
 				INFOPLIST_KEY_LSUIElement = YES;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Subhash. Licensed under GPL-2.0.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Nearo discovers and connects with your Android devices over your local network.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -690,7 +690,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Nearo/Info.plist;
 				INFOPLIST_KEY_LSUIElement = YES;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Subhash. Licensed under GPL-2.0.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Nearo discovers and connects with your Android devices over your local network.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -833,7 +833,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NearoShare/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Subhash. Licensed under GPL-2.0.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -865,7 +865,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NearoControls/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Subhash. Licensed under GPL-2.0.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -896,7 +896,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NearoWidgets/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Subhash. Licensed under GPL-2.0.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -927,7 +927,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NearoShare/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Subhash. Licensed under GPL-2.0.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -959,7 +959,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NearoControls/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Subhash. Licensed under GPL-2.0.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
@@ -990,7 +990,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = NearoWidgets/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Subhash. Licensed under GPL-2.0.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
