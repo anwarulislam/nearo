@@ -29,7 +29,8 @@ public struct SignalStrength: Sendable, Equatable {
 /// keyed by SIM subscription id, each holding `networkType` and `signalStrength`.
 public final class ConnectivityReportPlugin: ObservableObject, NearoPlugin, @unchecked Sendable {
 
-    public let supportedPacketTypes = ["kdeconnect.connectivity_report"]
+    nonisolated static let reportType = "kdeconnect.connectivity_report"
+    public var supportedPacketTypes: [String] { [Self.reportType] }
 
     /// Reported signal per device, keyed by device id. A device can have several
     /// subscriptions (dual SIM), so the value is the strongest one.
@@ -48,7 +49,7 @@ public final class ConnectivityReportPlugin: ObservableObject, NearoPlugin, @unc
     }
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
-        guard packet.type == "kdeconnect.connectivity_report",
+        guard packet.type == Self.reportType,
               let deviceId = connection.peerDeviceInfo?.deviceId,
               let strengths = packet.object(for: "signalStrengths") else { return }
 

@@ -136,11 +136,15 @@ public final class NearoAppModel {
             .sink { [weak self] in self?.rebuildDeviceLists() }
             .store(in: &cancellables)
 
+        service.smsPlugin.objectWillChange
+            .debounce(for: .milliseconds(30), scheduler: DispatchQueue.main)
+            .sink { [weak self] in self?.updateMessageThreads(from: service.smsPlugin) }
+            .store(in: &cancellables)
+
         let pluginChanges: [AnyPublisher<Void, Never>] = [
             service.batteryPlugin.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             service.connectivityReportPlugin.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             service.sharePlugin.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
-            service.smsPlugin.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             service.runCommandPlugin.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             service.mediaControlPlugin.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             service.remoteVolumePlugin.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
@@ -149,7 +153,7 @@ public final class NearoAppModel {
             service.contactsPlugin.objectWillChange.map { _ in () }.eraseToAnyPublisher()
         ]
         // objectWillChange fires before the value lands; hop a runloop turn and
-        // coalesce bursts (a single SMS sync can publish hundreds of times).
+        // coalesce bursts of device updates.
         Publishers.MergeMany(pluginChanges)
             .debounce(for: .milliseconds(30), scheduler: DispatchQueue.main)
             .sink { [weak self] in self?.updateDevicePluginStates() }
@@ -197,6 +201,8 @@ public final class NearoAppModel {
                 }
                 offline.append(vm)
             case .available:
+                vm.sims = []
+                vm.draftRecipient = nil
                 vm.calls = []
                 vm.onSyncCalls = nil
                 vm.onPair = { [weak self, weak vm] in
@@ -220,12 +226,16 @@ public final class NearoAppModel {
         }
 
         for previous in pairedDevices where trustStore.pairedDevice(for: previous.id) == nil {
+            previous.smsThreads = []
+            previous.sims = []
+            previous.draftRecipient = nil
             previous.handset.forget()
         }
         connectedDevices = connected
         availableDevices = available
         offlineDevices = offline
 
+        updateMessageThreads(from: service.smsPlugin)
         updateDevicePluginStates()
         ShareInbox.shared.publishConnectedDevices(connectedDevices)
         PhoneFilesController.shared.update(
@@ -305,8 +315,8 @@ public final class NearoAppModel {
             service.runCommandPlugin.removeCommand(id: cmdId, connection: service.connectedDevices[deviceId])
         }
         vm.onSendSMS = { addresses, text, threadId, subId in
-            guard let conn = service.connectedDevices[deviceId] else { return }
-            service.smsPlugin.sendSMS(text: text, to: addresses, threadId: threadId, subId: subId, connection: conn)
+            guard let conn = service.connectedDevices[deviceId] else { return false }
+            return service.smsPlugin.sendSMS(text: text, to: addresses, threadId: threadId, subId: subId, connection: conn)
         }
         vm.onRefreshMessages = {
             guard let conn = service.connectedDevices[deviceId] else { return }
@@ -326,9 +336,7 @@ public final class NearoAppModel {
         }
         vm.onLoadEarlierMessages = { threadId in
             guard let conn = service.connectedDevices[deviceId] else { return }
-            DispatchQueue.global(qos: .userInitiated).async {
-                service.smsPlugin.requestEarlierMessages(threadId: threadId, connection: conn)
-            }
+            service.smsPlugin.requestEarlierMessages(threadId: threadId, connection: conn)
         }
         vm.onSetVolume = { val in service.setPhoneVolume(Int(val * 100), deviceId: deviceId) }
         vm.onRefreshMedia = { service.refreshRemoteState(deviceId: deviceId) }
@@ -345,18 +353,25 @@ public final class NearoAppModel {
         }
     }
 
+    func updateMessageThreads(from plugin: SMSPlugin) {
+        for device in pairedDevices {
+            update(device, \.smsThreads, plugin.conversations(for: DeviceID(rawValue: device.id)))
+        }
+        for device in availableDevices {
+            update(device, \.smsThreads, [])
+        }
+    }
+
     private func updateDevicePluginStates() {
         guard !isMockMode else { return }
         let service = NearoService.shared
-        let threads = service.smsPlugin.conversations.values.sorted { $0.lastDate > $1.lastDate }
 
         for dev in pairedDevices {
             update(dev, \.calls, service.telephonyPlugin.history.entries[dev.id] ?? [])
         }
         for dev in connectedDevices {
             let id = dev.id
-            // Assign only on change: this runs after every plugin update (a busy
-            // SMS sync publishes hundreds of times) and each write re-renders.
+            // Each observable write re-renders the device. Only assign changed values.
             if let battery = service.batteryPlugin.deviceBatteries[id] {
                 update(dev, \.batteryPercent, battery.currentCharge)
                 update(dev, \.isCharging, battery.isCharging)
@@ -371,7 +386,6 @@ public final class NearoAppModel {
                 .map { PhoneSIM(id: $1.key, number: $0 + 1, networkType: $1.value.shortLabel) }
             update(dev, \.sims, sims)
             update(dev, \.transfers, service.sharePlugin.transfers.filter { $0.deviceId == id })
-            update(dev, \.smsThreads, threads)
             update(dev, \.contacts, service.contactsPlugin.books[id] ?? ContactBook())
             update(dev, \.commands, service.runCommandPlugin.commands)
             update(dev, \.notifications, service.notificationPlugin.notifications[id] ?? [])

@@ -887,6 +887,10 @@ async function refresh() {
     const params = new URLSearchParams({ device: state.device, page: state.page, thread: state.thread });
     const next = await (await api("/api/state?" + params)).json();
     if (mine !== revision) return;
+    const paired = new Set(next.devices.filter((p) => p.status !== "Nearby").map((p) => p.id));
+    for (const key of drafts.keys()) {
+      if (!paired.has(JSON.parse(key)[0])) drafts.delete(key);
+    }
     snapshot = next;
     if (state.device !== next.device) {
       resetSelection();
@@ -1328,7 +1332,8 @@ document.addEventListener("submit", async (e) => {
   const values = Object.fromEntries(new FormData(form));
   form.dataset.busy = "true";
   try {
-    await act("sms", { id: info.thread, text: values.text, sim: values.sim });
+    const thread = info.threads.find((item) => item.id === info.thread);
+    await act("sms", { id: thread.id, addresses: thread.addresses, text: values.text, sim: values.sim });
     drafts.delete(key);
     form.reset();
     await refresh();

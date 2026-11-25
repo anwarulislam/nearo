@@ -69,7 +69,10 @@ final class WebAccessTests: XCTestCase {
         }
         let phone = try XCTUnwrap(model.selectedDevice)
         var sentMessage: String?
-        phone.onSendSMS = { _, message, _, _ in sentMessage = message }
+        phone.onSendSMS = { _, message, _, _ in
+            sentMessage = message
+            return true
+        }
 
         let suite = "NearoWebTests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

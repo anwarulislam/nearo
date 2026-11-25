@@ -7,6 +7,7 @@ import Foundation
 import Security
 import Darwin
 import CryptoKit
+import os
 
 private func kdeSSLRead(connection: SSLConnectionRef, data: UnsafeMutableRawPointer, dataLength: UnsafeMutablePointer<Int>) -> OSStatus {
     let fd = Int32(bitPattern: UInt32(UInt(bitPattern: connection)))
@@ -97,7 +98,7 @@ private func kdeSSLWrite(connection: SSLConnectionRef, data: UnsafeRawPointer, d
 public protocol DeviceConnectionDelegate: AnyObject, Sendable {
     func deviceConnectionDidConnect(_ connection: DeviceConnection)
     func deviceConnectionDidDisconnect(_ connection: DeviceConnection, error: Error?)
-    func deviceConnection(_ connection: DeviceConnection, didReceivePacket packet: NetworkPacket)
+    func deviceConnection(_ connection: DeviceConnection, didReceivePacket packet: NetworkPacket, pairedSince: Date)
     func deviceConnection(_ connection: DeviceConnection, didUpdatePairState state: PairState)
 }
 
@@ -119,7 +120,13 @@ public final class DeviceConnection: @unchecked Sendable {
 
     public private(set) var peerDeviceInfo: DeviceInfo?
     public private(set) var peerCertificateFingerprint: String?
-    public private(set) var pairState: PairState = .notPaired
+    // Pairing can change on the UI thread while this connection has queued reads or writes.
+    private nonisolated let pairing = OSAllocatedUnfairLock(initialState: (state: PairState.notPaired, since: Optional<Date>.none))
+    nonisolated public private(set) var pairState: PairState {
+        get { pairing.withLock { $0.state } }
+        set { pairing.withLock { $0 = (newValue, nil) } }
+    }
+    nonisolated var pairedSince: Date? { pairing.withLock { $0.since } }
     public private(set) var pairingVerificationCode: String?
     /// Set when the peer claims a paired device ID but presents a different
     /// certificate than the one pinned at pairing time.
@@ -428,11 +435,11 @@ public final class DeviceConnection: @unchecked Sendable {
         }
 
         // Everything else is plugin traffic, which only a verified, paired peer may send.
-        guard pairState == .paired else {
+        guard let pairedSince else {
             NearoLog("[DeviceConnection] Dropping \(packet.type) from unpaired peer \(host)")
             return
         }
-        delegate?.deviceConnection(self, didReceivePacket: packet)
+        delegate?.deviceConnection(self, didReceivePacket: packet, pairedSince: pairedSince)
     }
 
     private func extractPeerCertificate() {
@@ -457,7 +464,7 @@ public final class DeviceConnection: @unchecked Sendable {
         }
 
         if SocketTLS.fingerprintsMatch(peerCertificateFingerprint, paired.certificateFingerprint) {
-            self.pairState = .paired
+            pairing.withLock { $0 = (.paired, paired.pairedDate) }
             TrustStore.shared.updateLastSeen(deviceId: info.deviceId)
             NearoLog("[DeviceConnection] Device \(info.deviceName) is paired (certificate verified)")
             delegate?.deviceConnection(self, didUpdatePairState: .paired)
@@ -731,7 +738,6 @@ public final class DeviceConnection: @unchecked Sendable {
             rejectPairing()
             return
         }
-        self.pairState = .paired
         self.pairingVerificationCode = nil
         self.hasCertificateMismatch = false
         let pairedDevice = PairedDevice(
@@ -741,6 +747,7 @@ public final class DeviceConnection: @unchecked Sendable {
             certificateFingerprint: fingerprint,
             certificatePEM: nil
         )
+        pairing.withLock { $0 = (.paired, pairedDevice.pairedDate) }
         TrustStore.shared.add(device: pairedDevice)
         delegate?.deviceConnection(self, didUpdatePairState: .paired)
         NearoLog("[DeviceConnection] Pairing completed successfully with \(info.deviceName) (\(info.deviceId))")
@@ -749,9 +756,14 @@ public final class DeviceConnection: @unchecked Sendable {
     // Safe from any thread: it only queues the write on connectionQueue. Kept off
     // the main actor so serving the phone drive never needs the main thread.
     nonisolated public func send(packet: NetworkPacket) {
+        send(packet: packet, requiringPairingSince: nil)
+    }
+
+    nonisolated func send(packet: NetworkPacket, requiringPairingSince pairedSince: Date?) {
         guard let data = try? packet.serialize() else { return }
         connectionQueue.async { [weak self] in
             guard let self, let ctx = self.sslContext, !self.isClosed else { return }
+            if let pairedSince, self.pairedSince != pairedSince { return }
 
             let status = SocketTLS.writeAll(ctx, fd: self.socketFD, data, deadline: Date().addingTimeInterval(Self.writeTimeout))
             if status != noErr {

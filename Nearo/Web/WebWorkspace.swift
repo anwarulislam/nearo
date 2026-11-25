@@ -253,12 +253,13 @@ struct WebWorkspace {
         case "sms":
             let thread = d.smsThreads.first { String($0.id) == id }
             guard id.isEmpty || thread != nil else { throw missing }
+            if let thread, let addresses = a.addresses, addresses != thread.addresses { throw missing }
             let recipients = thread?.addresses ?? a.addresses ?? []
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !recipients.isEmpty,
                   recipients.allSatisfy({ !$0.isEmpty }), recipients.count <= 100 else { throw WebFailure("Enter a recipient and a message.") }
             let sim = a.sim.flatMap(Int64.init)
             guard sim == nil || d.sims.contains(where: { $0.id == sim }) else { throw missing }
-            d.sendSMS(to: recipients, message: text, threadId: thread?.id, subId: sim)
+            guard d.sendSMS(to: recipients, message: text, threadId: thread?.id, subId: sim) else { throw missing }
         case "dismiss", "reply":
             guard let item = d.notifications.first(where: { $0.id == id }) else { throw missing }
             if a.name == "reply", item.replyId != nil, !text.isEmpty { d.reply(to: item, text: text) }

@@ -3,6 +3,7 @@
 //  Nearo
 //
 
+import NearoAPI
 import SwiftUI
 
 struct MessagesPane: View {
@@ -274,7 +275,6 @@ private struct ConversationView: View {
             MessageList(thread: thread, device: device)
 
             MessageComposer(device: device, thread: thread, isFocused: $isComposerFocused) { text, sim in
-                guard !thread.addresses.isEmpty else { return }
                 device.sendSMS(to: thread.addresses, message: text, threadId: thread.threadId, subId: sim)
             }
         }
@@ -341,7 +341,7 @@ private struct MessageComposer: View {
     var isEnabled = true
     var isFocused: FocusState<Bool>.Binding
     /// The text, and the SIM to send it from when the phone has several.
-    let send: (String, Int64?) -> Void
+    let send: (String, Int64?) -> Bool
 
     @State private var draft = ""
     @State private var sim: Int64?
@@ -374,7 +374,9 @@ private struct MessageComposer: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .onChange(of: thread?.threadId, initial: true) { sim = device.defaultSIM(for: thread) }
-        .onChange(of: device.sims) { if sim == nil { sim = device.defaultSIM(for: thread) } }
+        .onChange(of: device.sims) {
+            if !device.sims.contains(where: { $0.id == sim }) { sim = device.defaultSIM(for: thread) }
+        }
     }
 
     private var trimmedDraft: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -382,7 +384,7 @@ private struct MessageComposer: View {
     private func submit() {
         let text = trimmedDraft
         guard isEnabled, !text.isEmpty else { return }
-        send(text, device.sims.count > 1 ? sim : nil)
+        guard send(text, device.sims.count > 1 ? sim : nil) else { return }
         draft = ""
         isFocused.wrappedValue = true
     }
@@ -513,12 +515,13 @@ private struct NewConversationView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             MessageComposer(device: device, thread: existingThread, isEnabled: recipient != nil, isFocused: $isMessageFocused) { text, sim in
-                guard let recipient else { return }
-                device.sendSMS(to: [recipient.number], message: text, threadId: existingThread?.threadId, subId: sim)
+                guard let recipient, device.sendSMS(to: existingThread?.addresses ?? [recipient.number], message: text,
+                                                    threadId: existingThread?.threadId, subId: sim) else { return false }
                 if existingThread == nil {
                     sent.append(SMSMessage(body: text, addresses: [recipient.number], date: .now, type: 2, threadId: 0, read: true))
                 }
                 onSent(recipient.number)
+                return true
             }
         }
         .onAppear {
