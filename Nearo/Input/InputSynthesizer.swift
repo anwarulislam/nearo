@@ -164,11 +164,12 @@ public final class InputSynthesizer: @unchecked Sendable {
                     // Control immediately beforehand does not reliably set those flags.
                     postKeyEvent(keyCode: code, isDown: true, modifiers: flags)
                     postKeyEvent(keyCode: code, isDown: false, modifiers: flags)
-                } else if !flags.isEmpty, key.count == 1,
-                          let stroke = Self.shortcutKey(for: key) {
-                    let modifiers = flags.union(stroke.shift ? .maskShift : [])
-                    postKeyEvent(keyCode: stroke.code, isDown: true, modifiers: modifiers)
-                    postKeyEvent(keyCode: stroke.code, isDown: false, modifiers: modifiers)
+                } else if !flags.isEmpty, key.count == 1 {
+                    if let stroke = Self.shortcutKey(for: key) {
+                        let modifiers = flags.union(stroke.shift ? .maskShift : [])
+                        postKeyEvent(keyCode: stroke.code, isDown: true, modifiers: modifiers)
+                        postKeyEvent(keyCode: stroke.code, isDown: false, modifiers: modifiers)
+                    }
                 } else {
                     for char in key.utf16 {
                         var unichar = char
