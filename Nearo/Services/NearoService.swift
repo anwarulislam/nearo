@@ -416,6 +416,9 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
                 self.dismissPairingRequestNotification(deviceId: info.deviceId)
                 self.activatePlugins(for: connection)
             } else if state == .notPaired {
+                if !self.trustStore.isTrusted(deviceId: info.deviceId) {
+                    self.telephonyPlugin.history.forget(info.deviceId)
+                }
                 if let req = self.incomingPairRequest, req.connection === connection {
                     self.incomingPairRequest = nil
                     self.dismissPairingRequestNotification(deviceId: info.deviceId)
@@ -484,6 +487,7 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
     }
 
     public func unpair(deviceId: String) {
+        telephonyPlugin.history.forget(deviceId)
         contactsPlugin.forget(deviceId: deviceId)
         dismissPairingRequestNotification(deviceId: deviceId)
         connectionLock.withLock {

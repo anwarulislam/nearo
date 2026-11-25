@@ -19,7 +19,18 @@ enum WorkspaceAppearance: String, CaseIterable {
 }
 
 enum SettingsTab: String, CaseIterable {
-    case general, devices, files, permissions, about
+    case general, themes, devices, files, permissions, about
+
+    var symbol: String {
+        switch self {
+        case .general: "gearshape"
+        case .themes: "paintpalette"
+        case .devices: "iphone"
+        case .files: "folder"
+        case .permissions: "hand.raised"
+        case .about: "info.circle"
+        }
+    }
 }
 
 public struct SettingsView: View {
@@ -41,18 +52,19 @@ public struct SettingsView: View {
     public var body: some View {
         let selection = tab ?? $localTab
         VStack(spacing: 0) {
-            Picker("Settings", selection: selection) {
-                ForEach(SettingsTab.allCases, id: \.self) { tab in
-                    Text(tab.rawValue.capitalized).tag(tab)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) { tabButtons(selection) }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 4) {
+                    tabButtons(selection)
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(maxWidth: 560)
-            .padding(.horizontal, 24).padding(.vertical, 18)
+            .padding(4)
+            .workspaceCard(radius: 14)
+            .padding(.horizontal, 16).padding(.vertical, 12)
             Group {
                 switch selection.wrappedValue {
                 case .general: GeneralSettings(viewModel: viewModel, webAccess: webAccess)
+                case .themes: ThemeSettings()
                 case .devices: DevicesSettings(viewModel: viewModel)
                 case .files: FilesSettings(viewModel: viewModel)
                 case .permissions: PermissionsSettings(viewModel: viewModel)
@@ -64,6 +76,78 @@ public struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { viewModel.refresh() }
+    }
+
+    private func tabButtons(_ selection: Binding<SettingsTab>) -> some View {
+        ForEach(SettingsTab.allCases, id: \.self) { item in
+            let selected = selection.wrappedValue == item
+            Button { selection.wrappedValue = item } label: {
+                VStack(spacing: 4) {
+                    Image(systemName: item.symbol).font(.system(size: 17)).frame(height: 20)
+                    Text(item.rawValue.capitalized).font(.caption).fixedSize()
+                }
+                .frame(width: 76, height: 48)
+                .background(.tint.opacity(selected ? 0.16 : 0), in: .rect(cornerRadius: 10))
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            .accessibilityAddTraits(selected ? .isSelected : [])
+        }
+    }
+}
+
+private struct ThemeSettings: View {
+    @AppStorage(WorkspaceTheme.key) private var theme = WorkspaceTheme.nearo
+    @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.system
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(WorkspaceAppearance.allCases, id: \.self) { choice in
+                        Text(choice.rawValue.capitalized).tag(choice)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 144), spacing: 12)], spacing: 12) {
+                    ForEach(WorkspaceTheme.allCases, id: \.self) { option in
+                        let selected = theme == option
+                        Button { theme = option } label: {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 0) {
+                                    option.color(.sidebar).frame(width: 30)
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Capsule().fill(option.color(.accent)).frame(width: 36, height: 6)
+                                        RoundedRectangle(cornerRadius: 4).fill(option.color(.panel)).frame(height: 16)
+                                    }
+                                    .padding(10)
+                                }
+                                .frame(height: 54)
+                                .background(option.color(.background))
+                                .clipShape(.rect(cornerRadius: 7))
+                                HStack {
+                                    Text(option.rawValue).font(.callout.weight(.medium))
+                                    Spacer()
+                                    if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint) }
+                                }
+                            }
+                            .padding(10).workspaceCard()
+                            .overlay {
+                                if selected { RoundedRectangle(cornerRadius: 10).strokeBorder(.tint, lineWidth: 2) }
+                            }
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(option.rawValue)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+            }
+            .padding(20)
+        }
     }
 }
 
@@ -262,8 +346,6 @@ private struct GeneralSettings: View {
     @Bindable var viewModel: SettingsViewModel
     var webAccess: WebAccess?
     @State private var name = ""
-    @AppStorage(WorkspaceTheme.key) private var theme = WorkspaceTheme.nearo
-    @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.system
     @AppStorage(MotionPreference.key) private var reduceMotion = false
     @AppStorage(OneTimeCode.autoCopyKey) private var copyCodes = false
     @AppStorage(CallMediaPauser.settingKey) private var pauseMediaDuringCalls = true
@@ -284,21 +366,6 @@ private struct GeneralSettings: View {
             }
 
             Section {
-                Picker("Appearance", selection: $appearance) {
-                    ForEach(WorkspaceAppearance.allCases, id: \.self) { choice in
-                        Text(choice.rawValue.capitalized).tag(choice)
-                    }
-                }
-                Picker("Theme", selection: $theme) {
-                    ForEach(WorkspaceTheme.allCases, id: \.self) { option in
-                        Label {
-                            Text(option.rawValue)
-                        } icon: {
-                            Image(systemName: "circle.fill").foregroundStyle(option.color(.accent))
-                        }
-                        .tag(option)
-                    }
-                }
                 Toggle("Open at Login", isOn: Binding(
                     get: { viewModel.launchAtLogin },
                     set: { viewModel.setLaunchAtLogin($0) }

@@ -19,15 +19,25 @@ public final class TelephonyPlugin: TetherPlugin, @unchecked Sendable {
 
     public let supportedPacketTypes = ["kdeconnect.telephony"]
 
+    let history = CallHistory()
+
     public init() {}
 
-    public func onConnected(connection: DeviceConnection) {}
-    public func onDisconnected(connection: DeviceConnection) {}
+    public func onConnected(connection: DeviceConnection) {
+        if let id = connection.peerDeviceInfo?.deviceId { history.disconnect(id) }
+    }
+
+    public func onDisconnected(connection: DeviceConnection) {
+        if let id = connection.peerDeviceInfo?.deviceId { history.disconnect(id) }
+    }
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
         guard packet.type == "kdeconnect.telephony",
               let deviceId = connection.peerDeviceInfo?.deviceId else { return }
 
+        if connection.pairState == .paired, TetherService.shared.connection(for: deviceId) === connection {
+            history.record(packet, for: deviceId)
+        }
         let event = packet.string(for: "event") ?? ""
         let identifier = "tether-telephony-\(deviceId)-\(event)"
         let isCall = event == "ringing" || event == "talking"

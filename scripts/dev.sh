@@ -6,6 +6,7 @@
 #   scripts/dev.sh                      build and run attached
 #   scripts/dev.sh -NearoDemoData       app arguments pass through
 #   scripts/dev.sh --watch              rebuild + restart on source changes
+#   scripts/dev.sh --build-only         build and verify the app bundle, then exit
 #   scripts/dev.sh --detach             launch detached and return
 #
 # --watch is a hot restart, not true HMR: Swift has no way to swap freshly
@@ -28,10 +29,12 @@ DERIVED="$ROOT/.build"
 APP="$DERIVED/Build/Products/Debug/Nearo.app"
 BINARY="$APP/Contents/MacOS/Nearo"
 
+build_only=false
 watch=false
 detach=false
 while [[ $# -gt 0 && "$1" == --* ]]; do
   case "$1" in
+    --build-only) build_only=true ;;
     --watch)  watch=true ;;
     --detach) detach=true ;;
     --)       shift; break ;;
@@ -80,6 +83,10 @@ quit_running() {
 }
 
 build
+if [[ "$build_only" == true ]]; then
+  echo "Built $APP"
+  exit 0
+fi
 quit_running
 
 if [[ "$detach" == true ]]; then

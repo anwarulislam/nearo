@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum DeviceSection: String, CaseIterable, Identifiable {
-    case overview, messages, photos, contacts, notifications, files, commands
+    case overview, messages, calls, photos, contacts, notifications, files, commands
 
     var id: Self { self }
     var title: String { rawValue.capitalized }
@@ -10,6 +10,7 @@ enum DeviceSection: String, CaseIterable, Identifiable {
         switch self {
         case .overview: .home
         case .messages: .message
+        case .calls: .call
         case .photos: .image
         case .contacts: .users
         case .notifications: .bell
@@ -20,6 +21,7 @@ enum DeviceSection: String, CaseIterable, Identifiable {
 
     func isAvailable(for device: DeviceViewModel) -> Bool {
         device.isConnected || self == .overview ||
+            (self == .calls && device.status == .offline && !device.calls.isEmpty) ||
             (self == .photos && !device.photos.isEmpty) ||
             (self == .contacts && !device.contacts.isEmpty)
     }
