@@ -1,6 +1,6 @@
 //
 //  NotificationPlugin.swift
-//  Tether
+//  Nearo
 //
 
 import AppKit
@@ -43,7 +43,7 @@ public struct PhoneNotification: Identifiable, Hashable, Sendable {
     }
 }
 
-public final class NotificationPlugin: NSObject, ObservableObject, TetherPlugin, UNUserNotificationCenterDelegate, @unchecked Sendable {
+public final class NotificationPlugin: NSObject, ObservableObject, NearoPlugin, UNUserNotificationCenterDelegate, @unchecked Sendable {
     /// Active phone notifications per device, newest first.
     @Published public private(set) var notifications: [String: [PhoneNotification]] = [:]
 
@@ -67,16 +67,16 @@ public final class NotificationPlugin: NSObject, ObservableObject, TetherPlugin,
 
     private func requestPermission() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
-            TetherLog("[NotificationPlugin] Notification authorization granted: \(granted)\(error != nil ? ", error: \(error!)" : "")")
+            NearoLog("[NotificationPlugin] Notification authorization granted: \(granted)\(error != nil ? ", error: \(error!)" : "")")
         }
         UNUserNotificationCenter.current().getNotificationSettings { settings in
-            TetherLog("[NotificationPlugin] Current notification authorization status: \(settings.authorizationStatus.rawValue) (0=notDetermined, 1=denied, 2=authorized, 3=provisional)")
+            NearoLog("[NotificationPlugin] Current notification authorization status: \(settings.authorizationStatus.rawValue) (0=notDetermined, 1=denied, 2=authorized, 3=provisional)")
         }
     }
 
     private func setupNotificationCategories() {
         let replyAction = UNTextInputNotificationAction(
-            identifier: "TETHER_REPLY_ACTION",
+            identifier: "NEARO_REPLY_ACTION",
             title: "Reply",
             options: [],
             textInputButtonTitle: "Send",
@@ -84,45 +84,45 @@ public final class NotificationPlugin: NSObject, ObservableObject, TetherPlugin,
         )
 
         let dismissAction = UNNotificationAction(
-            identifier: "TETHER_DISMISS_ACTION",
+            identifier: "NEARO_DISMISS_ACTION",
             title: "Dismiss on Phone",
             options: [.destructive]
         )
 
         let category = UNNotificationCategory(
-            identifier: "TETHER_NOTIFICATION_CATEGORY",
+            identifier: "NEARO_NOTIFICATION_CATEGORY",
             actions: [replyAction, dismissAction],
             intentIdentifiers: [],
             options: []
         )
 
         let acceptAction = UNNotificationAction(
-            identifier: "TETHER_PAIR_ACCEPT_ACTION",
+            identifier: "NEARO_PAIR_ACCEPT_ACTION",
             title: "Accept",
             options: [.foreground]
         )
 
         let rejectAction = UNNotificationAction(
-            identifier: "TETHER_PAIR_REJECT_ACTION",
+            identifier: "NEARO_PAIR_REJECT_ACTION",
             title: "Reject",
             options: [.destructive]
         )
 
         let pairCategory = UNNotificationCategory(
-            identifier: "TETHER_PAIR_REQUEST_CATEGORY",
+            identifier: "NEARO_PAIR_REQUEST_CATEGORY",
             actions: [acceptAction, rejectAction],
             intentIdentifiers: [],
             options: []
         )
 
         let copyCodeAction = UNNotificationAction(
-            identifier: "TETHER_COPY_CODE_ACTION",
+            identifier: "NEARO_COPY_CODE_ACTION",
             title: "Copy Code",
             options: []
         )
 
         let codeCategory = UNNotificationCategory(
-            identifier: "TETHER_CODE_CATEGORY",
+            identifier: "NEARO_CODE_CATEGORY",
             actions: [copyCodeAction, replyAction, dismissAction],
             intentIdentifiers: [],
             options: []
@@ -182,7 +182,7 @@ public final class NotificationPlugin: NSObject, ObservableObject, TetherPlugin,
             type: "kdeconnect.notification.reply",
             body: ["requestReplyId": replyId, "message": text]
         ))
-        TetherLog("[NotificationPlugin] Sent notification reply to \(notification.deviceId)")
+        NearoLog("[NotificationPlugin] Sent notification reply to \(notification.deviceId)")
     }
 
     /// Asks the phone to dismiss a notification; the phone confirms with a cancel packet.
@@ -263,7 +263,7 @@ public final class NotificationPlugin: NSObject, ObservableObject, TetherPlugin,
 
         if let code = item.code, UserDefaults.standard.bool(forKey: OneTimeCode.autoCopyKey) {
             Self.copyToPasteboard(code)
-            TetherLog("[NotificationPlugin] Copied a verification code from \(appName)")
+            NearoLog("[NotificationPlugin] Copied a verification code from \(appName)")
         }
 
         if waitForImage {
@@ -338,7 +338,7 @@ public final class NotificationPlugin: NSObject, ObservableObject, TetherPlugin,
         content.title = item.title.isEmpty ? item.appName : "\(item.appName): \(item.title)"
         content.body = item.text
         content.sound = .default
-        content.categoryIdentifier = item.code == nil ? "TETHER_NOTIFICATION_CATEGORY" : "TETHER_CODE_CATEGORY"
+        content.categoryIdentifier = item.code == nil ? "NEARO_NOTIFICATION_CATEGORY" : "NEARO_CODE_CATEGORY"
         content.userInfo = [
             "deviceId": item.deviceId,
             "notifId": item.id,
@@ -376,7 +376,7 @@ public final class NotificationPlugin: NSObject, ObservableObject, TetherPlugin,
             do {
                 try await UNUserNotificationCenter.current().add(request)
             } catch {
-                TetherLog("[NotificationPlugin] Failed to display notification: \(error)")
+                NearoLog("[NotificationPlugin] Failed to display notification: \(error)")
                 guard prepared != nil, self.imageTracker.currentToken(for: key) == token,
                       self.notifications[item.deviceId]?.contains(where: { $0.id == item.id }) == true,
                       TrustStore.shared.pairedDevice(for: item.deviceId)?.isNotificationSyncEnabled == true,
@@ -387,7 +387,7 @@ public final class NotificationPlugin: NSObject, ObservableObject, TetherPlugin,
                 do {
                     try await UNUserNotificationCenter.current().add(fallback)
                 } catch {
-                    TetherLog("[NotificationPlugin] Text fallback failed: \(error)")
+                    NearoLog("[NotificationPlugin] Text fallback failed: \(error)")
                 }
             }
         }
@@ -413,18 +413,18 @@ public final class NotificationPlugin: NSObject, ObservableObject, TetherPlugin,
             return
         }
 
-        if response.actionIdentifier == "TETHER_PAIR_ACCEPT_ACTION" {
+        if response.actionIdentifier == "NEARO_PAIR_ACCEPT_ACTION" {
             let info = response.notification.request.content.userInfo
             let deviceId = info["deviceId"] as? String ?? ""
             let fingerprint = info["fingerprint"] as? String
             DispatchQueue.main.async {
-                TetherService.shared.acceptIncomingPairRequest(deviceId: deviceId, fingerprint: fingerprint)
+                NearoService.shared.acceptIncomingPairRequest(deviceId: deviceId, fingerprint: fingerprint)
             }
             completionHandler()
             return
-        } else if response.actionIdentifier == "TETHER_PAIR_REJECT_ACTION" {
+        } else if response.actionIdentifier == "NEARO_PAIR_REJECT_ACTION" {
             DispatchQueue.main.async {
-                TetherService.shared.rejectIncomingPairRequest()
+                NearoService.shared.rejectIncomingPairRequest()
             }
             completionHandler()
             return
@@ -440,7 +440,7 @@ public final class NotificationPlugin: NSObject, ObservableObject, TetherPlugin,
         }
 
         // Copying needs no connection: the code is in the notification.
-        if response.actionIdentifier == "TETHER_COPY_CODE_ACTION" {
+        if response.actionIdentifier == "NEARO_COPY_CODE_ACTION" {
             if let code = userInfo["code"] as? String, !code.isEmpty {
                 Self.copyToPasteboard(code)
             }
@@ -458,14 +458,14 @@ public final class NotificationPlugin: NSObject, ObservableObject, TetherPlugin,
            ) {
             DispatchQueue.main.async {
                 guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) else {
-                    TetherLog("[NotificationPlugin] Native WhatsApp is not installed")
+                    NearoLog("[NotificationPlugin] Native WhatsApp is not installed")
                     completionHandler()
                     return
                 }
                 let configuration = NSWorkspace.OpenConfiguration()
                 configuration.activates = true
                 NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
-                    if let error { TetherLog("[NotificationPlugin] Could not open native WhatsApp: \(error)") }
+                    if let error { NearoLog("[NotificationPlugin] Could not open native WhatsApp: \(error)") }
                     completionHandler()
                 }
             }
@@ -489,8 +489,8 @@ public final class NotificationPlugin: NSObject, ObservableObject, TetherPlugin,
                 ]
             )
             connection.send(packet: replyPacket)
-            TetherLog("[NotificationPlugin] Sent notification reply to \(deviceId): \(replyText)")
-        } else if response.actionIdentifier == "TETHER_DISMISS_ACTION" {
+            NearoLog("[NotificationPlugin] Sent notification reply to \(deviceId): \(replyText)")
+        } else if response.actionIdentifier == "NEARO_DISMISS_ACTION" {
             if let notifId = userInfo["notifId"] as? String {
                 let dismissPacket = NetworkPacket(
                     type: "kdeconnect.notification.request",
@@ -498,7 +498,7 @@ public final class NotificationPlugin: NSObject, ObservableObject, TetherPlugin,
                 )
                 connection.send(packet: dismissPacket)
                 removeLocally(id: notifId, deviceId: deviceId)
-                TetherLog("[NotificationPlugin] Sent dismiss request for \(notifId)")
+                NearoLog("[NotificationPlugin] Sent dismiss request for \(notifId)")
             }
         }
 

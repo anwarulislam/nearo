@@ -36,5 +36,3 @@ public extension NearoPlugin {
     func handlePayloadProgress(connection: DeviceConnection, packet: NetworkPacket, fraction: Double) {}
     func handlePayloadFailure(connection: DeviceConnection, packet: NetworkPacket, error: Error) {}
 }
-
-public typealias TetherPlugin = NearoPlugin

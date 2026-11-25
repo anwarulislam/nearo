@@ -1,6 +1,6 @@
 //
 //  SMSPlugin.swift
-//  Tether
+//  Nearo
 //
 //  Plugin for viewing and replying to SMS conversations from macOS.
 //
@@ -8,7 +8,7 @@
 import Foundation
 import Combine
 
-public final class SMSPlugin: ObservableObject, TetherPlugin, @unchecked Sendable {
+public final class SMSPlugin: ObservableObject, NearoPlugin, @unchecked Sendable {
     public static let messagesType = "kdeconnect.sms.messages"
     public static let attachmentFileType = "kdeconnect.sms.attachment_file"
     public static let requestType = "kdeconnect.sms.request"
@@ -45,7 +45,7 @@ public final class SMSPlugin: ObservableObject, TetherPlugin, @unchecked Sendabl
         // as-is below but must never be used as a path without sanitising.
         let filename = packet.string(for: "filename") ?? "attachment"
         let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-        let attachmentDir = cachesDir.appendingPathComponent("TetherAttachments", isDirectory: true)
+        let attachmentDir = cachesDir.appendingPathComponent("NearoAttachments", isDirectory: true)
 
         try? FileManager.default.createDirectory(at: attachmentDir, withIntermediateDirectories: true)
         let fileURL = attachmentDir.appendingPathComponent(SafeFilename.sanitize(filename, fallback: "attachment"))
@@ -53,7 +53,7 @@ public final class SMSPlugin: ObservableObject, TetherPlugin, @unchecked Sendabl
         do {
             try? FileManager.default.removeItem(at: fileURL)
             try FileManager.default.moveItem(at: payloadURL, to: fileURL)
-            TetherLog("[SMSPlugin] Saved SMS attachment to \(fileURL.path)")
+            NearoLog("[SMSPlugin] Saved SMS attachment to \(fileURL.path)")
 
             let targetThreadId = (packet.int64(for: "thread_id")) != 0 ? packet.int64(for: "thread_id") : nil
             if let threadId = targetThreadId {
@@ -71,7 +71,7 @@ public final class SMSPlugin: ObservableObject, TetherPlugin, @unchecked Sendabl
                 }
             }
         } catch {
-            TetherLog("[SMSPlugin] Failed to write attachment: \(error)")
+            NearoLog("[SMSPlugin] Failed to write attachment: \(error)")
         }
     }
 
@@ -80,7 +80,7 @@ public final class SMSPlugin: ObservableObject, TetherPlugin, @unchecked Sendabl
     public func requestAllConversations(connection: DeviceConnection) {
         let packet = NetworkPacket(type: Self.requestConversationsType)
         connection.send(packet: packet)
-        TetherLog("[SMSPlugin] Requested all SMS conversations")
+        NearoLog("[SMSPlugin] Requested all SMS conversations")
     }
 
     /// Asks for a thread's messages. A negative `rangeStartTimestamp` means
@@ -97,7 +97,7 @@ public final class SMSPlugin: ObservableObject, TetherPlugin, @unchecked Sendabl
             ]
         )
         connection.send(packet: packet)
-        TetherLog("[SMSPlugin] Requested conversation \(threadId)")
+        NearoLog("[SMSPlugin] Requested conversation \(threadId)")
     }
 
     /// The page before the oldest message loaded, growing like desktop KDE
@@ -144,7 +144,7 @@ public final class SMSPlugin: ObservableObject, TetherPlugin, @unchecked Sendabl
         // than one: old messages can name a SIM that has since been replaced,
         // and the phone silently drops a message for a SIM it doesn't have.
         let activeSIMs = connection.peerDeviceInfo
-            .flatMap { TetherService.shared.connectivityReportPlugin.subscriptions[$0.deviceId] }
+            .flatMap { NearoService.shared.connectivityReportPlugin.subscriptions[$0.deviceId] }
             .map { Set($0.keys) } ?? []
         let conversationSubId = threadId.flatMap { conversations[$0]?.messages.last(where: { $0.subId != nil })?.subId }
         let chosenSubId = (subId ?? conversationSubId).flatMap { activeSIMs.count > 1 && activeSIMs.contains($0) ? $0 : nil }
@@ -153,7 +153,7 @@ public final class SMSPlugin: ObservableObject, TetherPlugin, @unchecked Sendabl
         }
         let packet = NetworkPacket(type: Self.requestType, body: body)
         connection.send(packet: packet)
-        TetherLog("[SMSPlugin] Dispatched SMS to \(addresses.count) recipient(s), SIM \(chosenSubId.map(String.init) ?? "default")"
+        NearoLog("[SMSPlugin] Dispatched SMS to \(addresses.count) recipient(s), SIM \(chosenSubId.map(String.init) ?? "default")"
             + " (asked for \((subId ?? conversationSubId).map(String.init) ?? "none"), phone has \(activeSIMs.sorted()))")
 
         // Optimistically add to local messages
@@ -220,7 +220,7 @@ public final class SMSPlugin: ObservableObject, TetherPlugin, @unchecked Sendabl
                 conversation.messages.sort(by: { $0.date < $1.date })
                 self.conversations[threadId] = conversation
             }
-            TetherLog("[SMSPlugin] Processed \(parsedMessages.count) messages across \(self.conversations.count) threads")
+            NearoLog("[SMSPlugin] Processed \(parsedMessages.count) messages across \(self.conversations.count) threads")
         }
     }
 }

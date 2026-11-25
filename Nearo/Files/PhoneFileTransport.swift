@@ -59,7 +59,7 @@ actor SFTPTransport: PhoneFileTransport {
         self.plugin = plugin
     }
 
-    static func hostKeyDefaultsKey(_ deviceId: String) -> String { "tether_files_hostkey_\(deviceId)" }
+    static func hostKeyDefaultsKey(_ deviceId: String) -> String { "nearo_files_hostkey_\(deviceId)" }
 
     private func session() async throws -> SFTPClient {
         if let client, !(await client.isClosed) { return client }

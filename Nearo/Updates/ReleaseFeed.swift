@@ -1,6 +1,6 @@
 //
 //  ReleaseFeed.swift
-//  Tether
+//  Nearo
 //
 //  Finds the newest release. It reads updates/latest.json from the repository
 //  through raw.githubusercontent.com first: GitHub's API allows only 60
@@ -37,7 +37,7 @@ nonisolated enum ReleaseFeed {
     /// `NEARO_UPDATE_FEED` points the updater at a test feed. Whatever it serves
     /// still has to pass the signature check before it is installed.
     private static var latestURL: URL {
-        if let override = ProcessInfo.processInfo.environment["NEARO_UPDATE_FEED"] ?? ProcessInfo.processInfo.environment["TETHER_UPDATE_FEED"],
+        if let override = ProcessInfo.processInfo.environment["NEARO_UPDATE_FEED"],
            let url = URL(string: override) {
             return url
         }
@@ -72,12 +72,11 @@ nonisolated enum ReleaseFeed {
     /// The latest release, or nil when it has no zip for this Mac (such a
     /// release can only be installed by hand), or when no releases exist.
     static func latest() async throws -> AvailableRelease? {
-        if ProcessInfo.processInfo.environment["NEARO_UPDATE_FEED"] == nil &&
-           ProcessInfo.processInfo.environment["TETHER_UPDATE_FEED"] == nil {
+        if ProcessInfo.processInfo.environment["NEARO_UPDATE_FEED"] == nil {
             do {
                 let manifestData = try await fetch(manifestURL)
                 let manifest = try JSONDecoder().decode(UpdateManifest.self, from: manifestData)
-                return available(from: manifest)
+                if let release = available(from: manifest) { return release }
             } catch {
                 NearoLog("[Updater] Manifest unavailable (\(error.localizedDescription)); asking GitHub's API")
             }
@@ -133,6 +132,7 @@ nonisolated enum ReleaseFeed {
     static func available(from manifest: UpdateManifest) -> AvailableRelease? {
         guard let version = AppVersion(manifest.version),
               let archive = manifest.archives[architectureLabel],
+              archive.name == "Nearo-\(version.description)-\(architectureLabel).zip",
               let url = URL(string: "https://github.com/\(repository)/releases/download/\(manifest.tag)/\(archive.name)"),
               let page = URL(string: "https://github.com/\(repository)/releases/tag/\(manifest.tag)") else { return nil }
         return AvailableRelease(
@@ -151,8 +151,7 @@ nonisolated enum ReleaseFeed {
               let version = AppVersion(release.tag_name) else { return nil }
 
         let nearoArchive = "Nearo-\(version.description)-\(architectureLabel).zip"
-        let tetherArchive = "Tether-\(version.description)-\(architectureLabel).zip"
-        guard let asset = release.assets.first(where: { $0.name == nearoArchive || $0.name == tetherArchive }) else { return nil }
+        guard let asset = release.assets.first(where: { $0.name == nearoArchive }) else { return nil }
 
         var sha256: String?
         if let digest = asset.digest, digest.hasPrefix("sha256:") {
@@ -176,8 +175,6 @@ nonisolated enum ReleaseFeed {
     static func changelog(from body: String) -> String {
         var text = body
         if let marker = text.range(of: installMarker) {
-            text = String(text[..<marker.lowerBound])
-        } else if let marker = text.range(of: "<!-- tether:install -->") {
             text = String(text[..<marker.lowerBound])
         } else if let rule = text.range(of: "\n---\n") {
             text = String(text[..<rule.lowerBound])

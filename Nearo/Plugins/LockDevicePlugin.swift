@@ -1,6 +1,6 @@
 //
 //  LockDevicePlugin.swift
-//  Tether
+//  Nearo
 //
 
 import Foundation
@@ -11,7 +11,7 @@ import Combine
 /// `kdeconnect.lock.request` asks the peer to lock itself (`setLocked: true`) or
 /// to report its current state (`requestLocked: true`). The peer answers with
 /// `kdeconnect.lock` carrying `isLocked` and, for a state query, `lockResult`.
-public final class LockDevicePlugin: ObservableObject, TetherPlugin, @unchecked Sendable {
+public final class LockDevicePlugin: ObservableObject, NearoPlugin, @unchecked Sendable {
 
     public let supportedPacketTypes = ["kdeconnect.lock"]
 
@@ -38,7 +38,7 @@ public final class LockDevicePlugin: ObservableObject, TetherPlugin, @unchecked 
     public func lock(connection: DeviceConnection) {
         let packet = NetworkPacket(type: "kdeconnect.lock.request", body: ["setLocked": true])
         connection.send(packet: packet)
-        TetherLog("[LockDevicePlugin] Sent lock request")
+        NearoLog("[LockDevicePlugin] Sent lock request")
     }
 
     /// Asks the peer to report its current lock state.

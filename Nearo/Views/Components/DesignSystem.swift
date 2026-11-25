@@ -187,7 +187,7 @@ enum FingerprintFormat {
 enum MotionPreference {
     /// Settings › General › "Reduce motion". Off by default: Nearo's few
     /// animations are short, and people who want them gone can say so here.
-    static let key = "tether_reduce_motion"
+    static let key = "nearo_reduce_motion"
 }
 
 private struct MotionPreferenceModifier: ViewModifier {

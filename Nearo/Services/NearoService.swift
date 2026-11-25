@@ -637,7 +637,7 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
             content.body = "\(info.deviceName) wants to pair with this Mac."
         }
         content.sound = .default
-        content.categoryIdentifier = "TETHER_PAIR_REQUEST_CATEGORY"
+        content.categoryIdentifier = "NEARO_PAIR_REQUEST_CATEGORY"
         content.userInfo = [
             "deviceId": info.deviceId,
             "fingerprint": connection.peerCertificateFingerprint ?? ""
@@ -662,6 +662,4 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id])
     }
 }
-
-public typealias TetherService = NearoService
 

@@ -1,6 +1,6 @@
 //
 //  RunCommandPlugin.swift
-//  Tether
+//  Nearo
 //
 //  Plugin allowing remote execution of predefined shell commands on macOS.
 //
@@ -8,7 +8,7 @@
 import Foundation
 import Combine
 
-public final class RunCommandPlugin: ObservableObject, TetherPlugin, @unchecked Sendable {
+public final class RunCommandPlugin: ObservableObject, NearoPlugin, @unchecked Sendable {
     public static let requestType = "kdeconnect.runcommand.request"
     public static let runCommandType = "kdeconnect.runcommand"
     public static let outputType = "kdeconnect.runcommand.output"
@@ -23,11 +23,11 @@ public final class RunCommandPlugin: ObservableObject, TetherPlugin, @unchecked 
     private let lock = NSLock()
     private var activeProcesses: [UInt32: Process] = [:]
     private var executionCounter: UInt32 = 0
-    private let userDefaultsKey = "tether_remote_commands"
+    private let userDefaultsKey = "nearo_remote_commands"
 
     /// Commands › "Show my Shortcuts on the phone". Off by default: a shortcut
     /// can do anything, so exposing them is the user's choice.
-    static let shortcutsKey = "tether_share_shortcuts"
+    static let shortcutsKey = "nearo_share_shortcuts"
     static let shortcutPrefix = "shortcut:"
     /// The user's Shortcuts, as commands, when sharing them is on.
     private var shortcutCommands: [RemoteCommand] = []
@@ -70,7 +70,7 @@ public final class RunCommandPlugin: ObservableObject, TetherPlugin, @unchecked 
                 return (changed, Array(self.connections.values))
             }
             guard changed else { return }
-            TetherLog("[RunCommandPlugin] Sharing \(commands.count) Shortcut(s)")
+            NearoLog("[RunCommandPlugin] Sharing \(commands.count) Shortcut(s)")
             for connection in targets { self.sendConfig(to: connection) }
         }
     }
@@ -188,7 +188,7 @@ public final class RunCommandPlugin: ObservableObject, TetherPlugin, @unchecked 
             ]
         )
         connection.send(packet: packet)
-        TetherLog("[RunCommandPlugin] Sent commandList (\(commandMap.count) commands) to \(connection.peerDeviceInfo?.deviceName ?? "device")")
+        NearoLog("[RunCommandPlugin] Sent commandList (\(commandMap.count) commands) to \(connection.peerDeviceInfo?.deviceName ?? "device")")
     }
 
     // MARK: - Process Execution
@@ -196,7 +196,7 @@ public final class RunCommandPlugin: ObservableObject, TetherPlugin, @unchecked 
     public func startCommand(key: String, connection: DeviceConnection?) {
         let shortcuts = lock.withLock { shortcutCommands }
         guard let command = (commands + shortcuts).first(where: { $0.id == key }) else {
-            TetherLog("[RunCommandPlugin] Unknown command key: \(key)")
+            NearoLog("[RunCommandPlugin] Unknown command key: \(key)")
             return
         }
 
@@ -205,7 +205,7 @@ public final class RunCommandPlugin: ObservableObject, TetherPlugin, @unchecked 
             return self.executionCounter
         }
 
-        TetherLog("[RunCommandPlugin] Starting command [\(currentId)]: \(command.name) ('\(command.command)')")
+        NearoLog("[RunCommandPlugin] Starting command [\(currentId)]: \(command.name) ('\(command.command)')")
 
         if let conn = connection {
             let startPacket = NetworkPacket(
@@ -319,13 +319,13 @@ public final class RunCommandPlugin: ObservableObject, TetherPlugin, @unchecked 
                 )
                 conn.send(packet: finishPacket)
             }
-            TetherLog("[RunCommandPlugin] Command [\(currentId)] finished with exit code \(exitCode)")
+            NearoLog("[RunCommandPlugin] Command [\(currentId)] finished with exit code \(exitCode)")
         }
 
         do {
             try process.run()
         } catch {
-            TetherLog("[RunCommandPlugin] Failed to run process: \(error)")
+            NearoLog("[RunCommandPlugin] Failed to run process: \(error)")
             lock.withLock {
                 _ = self.activeProcesses.removeValue(forKey: currentId)
             }

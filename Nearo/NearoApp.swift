@@ -50,8 +50,7 @@ struct NearoApp: App {
         // design work, without touching the network.
         // `-NearoDemoRinging` also shows the Ring panel, without sound.
         // `-NearoDemoCall` also shows the incoming-call card.
-        let isDemo = ProcessInfo.processInfo.arguments.contains("-NearoDemoData") ||
-                     ProcessInfo.processInfo.arguments.contains("-TetherDemoData")
+        let isDemo = ProcessInfo.processInfo.arguments.contains("-NearoDemoData")
         if isDemo {
             let demo = NearoAppModel.mock()
             _appModel = State(initialValue: demo)
@@ -59,14 +58,12 @@ struct NearoApp: App {
             NearoControlSession.model = demo
             demo.webAccess.restore()
             PhoneFilesController.shared.showDemoDrive(for: "mock_phone")
-            if ProcessInfo.processInfo.arguments.contains("-NearoDemoRinging") ||
-               ProcessInfo.processInfo.arguments.contains("-TetherDemoRinging") {
+            if ProcessInfo.processInfo.arguments.contains("-NearoDemoRinging") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                     MacRinger.shared.showDemoPanel(deviceName: "Pixel 9 Pro")
                 }
             }
-            if ProcessInfo.processInfo.arguments.contains("-NearoDemoCall") ||
-               ProcessInfo.processInfo.arguments.contains("-TetherDemoCall") {
+            if ProcessInfo.processInfo.arguments.contains("-NearoDemoCall") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                     CallCard.shared.showDemo()
                 }
@@ -102,10 +99,8 @@ struct NearoApp: App {
     /// (overview when not given).
     private static var demoSection: DeviceSection? {
         #if DEBUG
-        guard ProcessInfo.processInfo.arguments.contains("-NearoDemoData") ||
-              ProcessInfo.processInfo.arguments.contains("-TetherDemoData") else { return nil }
-        let key = UserDefaults.standard.string(forKey: "NearoDemoSection") ??
-                  UserDefaults.standard.string(forKey: "TetherDemoSection")
+        guard ProcessInfo.processInfo.arguments.contains("-NearoDemoData") else { return nil }
+        let key = UserDefaults.standard.string(forKey: "NearoDemoSection")
         return key.flatMap(DeviceSection.init) ?? .overview
         #else
         return nil

@@ -272,8 +272,6 @@ public enum NearoCredits {
     }
 }
 
-public typealias TetherCredits = NearoCredits
-
 struct AboutSettings: View {
     @Bindable private var updates = UpdateController.shared
 

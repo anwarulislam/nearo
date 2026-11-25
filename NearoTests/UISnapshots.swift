@@ -16,7 +16,7 @@ import ScreenCaptureKit
 
 @MainActor
 @Suite struct UISnapshots {
-    static let outputDirectory = testEnvironmentValue("SNAPSHOT_DIR")
+    static let outputDirectory = ProcessInfo.processInfo.environment["NEARO_SNAPSHOT_DIR"]
 
     @Test(.enabled(if: outputDirectory != nil))
     func renderScreens() async throws {
@@ -132,7 +132,7 @@ import ScreenCaptureKit
 
         // NEARO_SNAPSHOT_SCALE=2 draws at that scale, for crisp marketing
         // images on a 1x display, at the cost of Liquid Glass.
-        if let scale = testEnvironmentValue("SNAPSHOT_SCALE").flatMap(Double.init), scale > 1,
+        if let scale = ProcessInfo.processInfo.environment["NEARO_SNAPSHOT_SCALE"].flatMap(Double.init), scale > 1,
            let frameView = window.contentView?.superview ?? window.contentView {
             frameView.layoutSubtreeIfNeeded()
             let bounds = frameView.bounds

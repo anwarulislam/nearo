@@ -12,7 +12,7 @@ import Foundation
 nonisolated enum OneTimeCode {
     /// Settings › General › "Copy verification codes automatically". Off by
     /// default: replacing the clipboard unasked can lose what was on it.
-    static let autoCopyKey = "tether_copy_codes_automatically"
+    static let autoCopyKey = "nearo_copy_codes_automatically"
 
     private static let keywords = [
         "code", "otp", "verification", "verify", "passcode", "password", "pin",

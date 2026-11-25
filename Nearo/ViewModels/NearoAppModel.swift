@@ -534,8 +534,6 @@ public final class NearoAppModel {
     }
 }
 
-public typealias TetherAppModel = NearoAppModel
-
 #if DEBUG
 // MARK: - Mocks for Previews
 

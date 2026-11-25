@@ -1,6 +1,6 @@
 //
 //  PayloadTransfer.swift
-//  Tether
+//  Nearo
 //
 //  Binary payload transfer for the KDE Connect protocol.
 //
@@ -187,7 +187,7 @@ enum PayloadTLS {
     /// `errSSLClientCertRequested`, so the deadline here must be generous.
     static func handshake(_ ctx: SSLContext, fd: Int32, deadline: Date, label: String) -> OSStatus {
         let status = SocketTLS.handshake(ctx, fd: fd, deadline: deadline)
-        TetherLog("[PayloadTLS] \(label) handshake finished with status \(status)")
+        NearoLog("[PayloadTLS] \(label) handshake finished with status \(status)")
         return status
     }
 
@@ -197,7 +197,7 @@ enum PayloadTLS {
         guard let expected else { return true }
         let actual = SocketTLS.peerFingerprint(ctx)
         guard SocketTLS.fingerprintsMatch(actual, expected) else {
-            TetherLog("[PayloadTLS] \(label) peer certificate \(actual ?? "none") does not match paired device")
+            NearoLog("[PayloadTLS] \(label) peer certificate \(actual ?? "none") does not match paired device")
             return false
         }
         return true
@@ -252,7 +252,7 @@ public final class PayloadUploader: @unchecked Sendable {
     /// reference right after `start` would silently stall the transfer.
     private var selfReference: PayloadUploader?
 
-    private let queue = DispatchQueue(label: "com.subhashh.tether.payload.upload", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.anwarulislam.nearo.payload.upload", qos: .userInitiated)
 
     public init() {}
 
@@ -297,7 +297,7 @@ public final class PayloadUploader: @unchecked Sendable {
             self.listenFD = fd
             self.selfReference = self
         }
-        TetherLog("[PayloadUploader] Listening on port \(chosenPort) for \(fileURL.lastPathComponent) (\(size) bytes)")
+        NearoLog("[PayloadUploader] Listening on port \(chosenPort) for \(fileURL.lastPathComponent) (\(size) bytes)")
 
         onReady(Offer(port: chosenPort, size: size))
 
@@ -355,11 +355,11 @@ public final class PayloadUploader: @unchecked Sendable {
         // rather than a timer because this queue is blocked by the transfer.
         var pollFd = pollfd(fd: listenSocket, events: Int16(POLLIN), revents: 0)
         let pollResult = Darwin.poll(&pollFd, 1, Int32(PayloadPort.acceptTimeout * 1000))
-        TetherLog("[PayloadUploader] poll on fd \(listenSocket) returned \(pollResult) (revents \(pollFd.revents))")
+        NearoLog("[PayloadUploader] poll on fd \(listenSocket) returned \(pollResult) (revents \(pollFd.revents))")
 
         guard pollResult > 0, (pollFd.revents & Int16(POLLIN)) != 0 else {
             if stateLock.withLock({ isFinished }) { return }
-            TetherLog("[PayloadUploader] Timed out waiting for receiver to connect")
+            NearoLog("[PayloadUploader] Timed out waiting for receiver to connect")
             finish(
                 with: .failure(pollResult == 0 ? PayloadError.connectionTimeout : PayloadError.socketFailure(errno)),
                 onComplete: onComplete
@@ -381,7 +381,7 @@ public final class PayloadUploader: @unchecked Sendable {
         }
 
         stateLock.withLock { self.acceptedFD = clientFD }
-        TetherLog("[PayloadUploader] Accepted payload connection on fd \(clientFD)")
+        NearoLog("[PayloadUploader] Accepted payload connection on fd \(clientFD)")
 
         PayloadTLS.configureSocket(clientFD)
 
@@ -450,7 +450,7 @@ public final class PayloadUploader: @unchecked Sendable {
             return
         }
 
-        TetherLog("[PayloadUploader] Sent \(sent) bytes for \(fileURL.lastPathComponent)")
+        NearoLog("[PayloadUploader] Sent \(sent) bytes for \(fileURL.lastPathComponent)")
         finish(with: .success(()), onComplete: onComplete)
     }
 
@@ -505,7 +505,7 @@ public enum PayloadDownloader {
     /// Where in-flight downloads are written before a plugin claims them.
     public static var incomingDirectory: URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-        return caches.appendingPathComponent("TetherIncoming", isDirectory: true)
+        return caches.appendingPathComponent("NearoIncoming", isDirectory: true)
     }
 
     /// Connects to the peer's payload server and streams `size` bytes to a
@@ -567,7 +567,7 @@ public enum PayloadDownloader {
 
         if connectResult != 0 {
             guard errno == EINPROGRESS else {
-                TetherLog("[PayloadDownloader] Connect to \(host):\(port) failed (errno \(errno))")
+                NearoLog("[PayloadDownloader] Connect to \(host):\(port) failed (errno \(errno))")
                 return .failure(PayloadError.socketFailure(errno))
             }
 
@@ -579,12 +579,12 @@ public enum PayloadDownloader {
             var errorLength = socklen_t(MemoryLayout<Int32>.size)
             getsockopt(fd, SOL_SOCKET, SO_ERROR, &socketError, &errorLength)
             guard socketError == 0 else {
-                TetherLog("[PayloadDownloader] Connect to \(host):\(port) failed (SO_ERROR \(socketError))")
+                NearoLog("[PayloadDownloader] Connect to \(host):\(port) failed (SO_ERROR \(socketError))")
                 return .failure(PayloadError.socketFailure(socketError))
             }
         }
 
-        TetherLog("[PayloadDownloader] TCP connected to \(host):\(port), starting TLS client handshake")
+        NearoLog("[PayloadDownloader] TCP connected to \(host):\(port), starting TLS client handshake")
 
         guard let ctx = PayloadTLS.makeContext(isServer: false, fd: fd) else {
             return .failure(PayloadError.tlsHandshakeFailed(errSSLInternal))
@@ -598,7 +598,7 @@ public enum PayloadDownloader {
             label: "client"
         )
         guard status == noErr else {
-            TetherLog("[PayloadDownloader] TLS handshake failed with status \(status)")
+            NearoLog("[PayloadDownloader] TLS handshake failed with status \(status)")
             return .failure(PayloadError.tlsHandshakeFailed(status))
         }
         guard PayloadTLS.verifyPeer(ctx, expected: expectedPeerFingerprint, label: "client") else {
@@ -645,25 +645,25 @@ public enum PayloadDownloader {
             case errSSLWouldBlock, errSSLPeerAuthCompleted:
                 let stallDeadline = lastProgress.addingTimeInterval(PayloadPort.ioStallTimeout)
                 guard SocketTLS.wait(fd: fd, for: POLLIN, until: stallDeadline) else {
-                    TetherLog("[PayloadDownloader] Stalled after \(received)/\(size) bytes")
+                    NearoLog("[PayloadDownloader] Stalled after \(received)/\(size) bytes")
                     return .failure(PayloadError.connectionTimeout)
                 }
                 continue
             case noErr:
                 break
             default:
-                TetherLog("[PayloadDownloader] Read failed with status \(readStatus)")
+                NearoLog("[PayloadDownloader] Read failed with status \(readStatus)")
                 return .failure(PayloadError.peerClosedEarly(expected: size, received: received))
             }
             break
         }
 
         guard received == size else {
-            TetherLog("[PayloadDownloader] Incomplete payload: \(received)/\(size) bytes")
+            NearoLog("[PayloadDownloader] Incomplete payload: \(received)/\(size) bytes")
             return .failure(PayloadError.peerClosedEarly(expected: size, received: received))
         }
 
-        TetherLog("[PayloadDownloader] Received \(received) bytes from \(host):\(port)")
+        NearoLog("[PayloadDownloader] Received \(received) bytes from \(host):\(port)")
         return .success(destination)
     }
 

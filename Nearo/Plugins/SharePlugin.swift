@@ -1,6 +1,6 @@
 //
 //  SharePlugin.swift
-//  Tether
+//  Nearo
 //
 
 import Foundation
@@ -9,7 +9,7 @@ import AppKit
 import UserNotifications
 import UniformTypeIdentifiers
 
-public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Sendable {
+public final class SharePlugin: ObservableObject, NearoPlugin, @unchecked Sendable {
     public static let shareRequestType = "kdeconnect.share.request"
     public static let shareUpdateType = "kdeconnect.share.request.update"
 
@@ -22,7 +22,7 @@ public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Senda
     private let lock = NSLock()
     private var pendingIncomingItems: [Int64: TransferItem] = [:]
     private var activeUploaders: [UUID: PayloadUploader] = [:]
-    private let sendQueue = DispatchQueue(label: "com.subhashh.tether.share.send", qos: .userInitiated)
+    private let sendQueue = DispatchQueue(label: "com.anwarulislam.nearo.share.send", qos: .userInitiated)
 
     public init() {}
 
@@ -69,7 +69,7 @@ public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Senda
             DispatchQueue.main.async {
                 self.transfers.insert(item, at: 0)
             }
-            TetherLog("[SharePlugin] Incoming file '\(cleanFilename)' (\(size) bytes) announced from \(deviceName)")
+            NearoLog("[SharePlugin] Incoming file '\(cleanFilename)' (\(size) bytes) announced from \(deviceName)")
         }
     }
 
@@ -102,7 +102,7 @@ public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Senda
         do {
             try FileManager.default.moveItem(at: payloadURL, to: destinationURL)
             let size = (try? FileManager.default.attributesOfItem(atPath: destinationURL.path)[.size] as? NSNumber)?.int64Value ?? 0
-            TetherLog("[SharePlugin] Saved \(size) bytes to \(destinationURL.path)")
+            NearoLog("[SharePlugin] Saved \(size) bytes to \(destinationURL.path)")
 
             DispatchQueue.main.async {
                 if let index = self.transfers.firstIndex(where: { $0.id == itemId }) {
@@ -115,7 +115,7 @@ public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Senda
 
             postFileReceivedNotification(filename: destinationURL.lastPathComponent, from: deviceName, fileURL: destinationURL)
         } catch {
-            TetherLog("[SharePlugin] Failed to move incoming file to \(destinationURL.path): \(error)")
+            NearoLog("[SharePlugin] Failed to move incoming file to \(destinationURL.path): \(error)")
             DispatchQueue.main.async {
                 if let index = self.transfers.firstIndex(where: { $0.id == itemId }) {
                     self.transfers[index].status = .failed(error.localizedDescription)
@@ -138,7 +138,7 @@ public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Senda
             // the last one.
             let files = urls.compactMap { url -> (URL, Int64)? in
                 guard let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber else {
-                    TetherLog("[SharePlugin] Skipping unreadable file \(url.path)")
+                    NearoLog("[SharePlugin] Skipping unreadable file \(url.path)")
                     return nil
                 }
                 return (url, size.int64Value)
@@ -159,7 +159,7 @@ public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Senda
     private func sendSingleFileSynchronously(url: URL, batch: Batch, deviceId: String, deviceName: String, connection: DeviceConnection) {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
               let size = (attributes[.size] as? NSNumber)?.int64Value else {
-            TetherLog("[SharePlugin] Failed to read attributes for file \(url.path)")
+            NearoLog("[SharePlugin] Failed to read attributes for file \(url.path)")
             return
         }
 
@@ -189,10 +189,10 @@ public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Senda
         // is lost.
         var result: Result<Void, Error> = .failure(PayloadError.connectionTimeout)
         for attempt in 1...2 {
-            let current = TetherService.shared.connection(for: deviceId) ?? connection
+            let current = NearoService.shared.connection(for: deviceId) ?? connection
             result = upload(url: url, attributes: attributes, batch: batch, itemId: itemId, size: size, connection: current)
             guard case .failure(PayloadError.connectionTimeout) = result, attempt == 1 else { break }
-            TetherLog("[SharePlugin] \(deviceName) didn't pick up \(filename); announcing it again")
+            NearoLog("[SharePlugin] \(deviceName) didn't pick up \(filename); announcing it again")
         }
 
         DispatchQueue.main.async {
@@ -202,10 +202,10 @@ public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Senda
                 self.transfers[index].status = .completed
                 self.transfers[index].progress = 1.0
                 self.transfers[index].transferredBytes = size
-                TetherLog("[SharePlugin] Finished sending \(filename) successfully.")
+                NearoLog("[SharePlugin] Finished sending \(filename) successfully.")
             case .failure(let error):
                 self.transfers[index].status = .failed(error.localizedDescription)
-                TetherLog("[SharePlugin] Failed sending \(filename): \(error)")
+                NearoLog("[SharePlugin] Failed sending \(filename): \(error)")
             }
         }
     }
@@ -245,7 +245,7 @@ public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Senda
                 )
 
                 connection.send(packet: packet)
-                TetherLog("[SharePlugin] Sent share request announcement for \(filename) on port \(offer.port)")
+                NearoLog("[SharePlugin] Sent share request announcement for \(filename) on port \(offer.port)")
             },
             onProgress: { [weak self] progress in
                 DispatchQueue.main.async {
@@ -293,7 +293,7 @@ public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Senda
             body: ["text": AnyCodable(text)]
         )
         connection.send(packet: packet)
-        TetherLog("[SharePlugin] Sent text to \(connection.peerDeviceInfo?.deviceName ?? "Device")")
+        NearoLog("[SharePlugin] Sent text to \(connection.peerDeviceInfo?.deviceName ?? "Device")")
     }
 
     public func sendURL(_ url: URL, to connection: DeviceConnection) {
@@ -302,14 +302,14 @@ public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Senda
             body: ["url": AnyCodable(url.absoluteString)]
         )
         connection.send(packet: packet)
-        TetherLog("[SharePlugin] Sent URL to \(connection.peerDeviceInfo?.deviceName ?? "Device")")
+        NearoLog("[SharePlugin] Sent URL to \(connection.peerDeviceInfo?.deviceName ?? "Device")")
     }
 
     // MARK: - Helpers
     private func handleReceivedText(_ text: String, from deviceName: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        TetherLog("[SharePlugin] Received shared text from \(deviceName): \(text.prefix(50))...")
+        NearoLog("[SharePlugin] Received shared text from \(deviceName): \(text.prefix(50))...")
 
         let content = UNMutableNotificationContent()
         content.title = "Text Received from \(deviceName)"
@@ -324,7 +324,7 @@ public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Senda
         DispatchQueue.main.async {
             NSWorkspace.shared.open(url)
         }
-        TetherLog("[SharePlugin] Received shared URL from \(deviceName): \(url.absoluteString)")
+        NearoLog("[SharePlugin] Received shared URL from \(deviceName): \(url.absoluteString)")
 
         let content = UNMutableNotificationContent()
         content.title = "Link Received from \(deviceName)"

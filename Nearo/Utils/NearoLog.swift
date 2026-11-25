@@ -32,7 +32,3 @@ nonisolated public func NearoLog(_ message: String) {
         }
     }
 }
-
-nonisolated public func TetherLog(_ message: String) {
-    NearoLog(message)
-}

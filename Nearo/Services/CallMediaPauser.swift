@@ -14,7 +14,7 @@ final class CallMediaPauser {
     static let shared = CallMediaPauser()
 
     /// Settings › General › "Pause media during calls". On by default.
-    static let settingKey = "tether_pause_media_during_calls"
+    static let settingKey = "nearo_pause_media_during_calls"
 
     private var isEnabled: Bool {
         UserDefaults.standard.object(forKey: Self.settingKey) as? Bool ?? true

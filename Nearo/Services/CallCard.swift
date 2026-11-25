@@ -20,7 +20,7 @@ final class CallCard {
     static let shared = CallCard()
 
     /// Settings › General › "Show calls in a floating card". On by default.
-    nonisolated static let settingKey = "tether_call_card"
+    nonisolated static let settingKey = "nearo_call_card"
 
     nonisolated static var isEnabled: Bool {
         UserDefaults.standard.object(forKey: settingKey) as? Bool ?? true

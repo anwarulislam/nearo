@@ -13,7 +13,7 @@ import Testing
 @testable import Nearo
 
 @Suite(.serialized) struct SFTPLiveTests {
-    static let credentialsPath = testEnvironmentValue("SFTP_LIVE")
+    static let credentialsPath = ProcessInfo.processInfo.environment["NEARO_SFTP_LIVE"]
 
     private struct Credentials: Decodable {
         let ip: String
@@ -26,7 +26,7 @@ import Testing
     private func connect() async throws -> (SFTPClient, String) {
         let data = try Data(contentsOf: URL(fileURLWithPath: Self.credentialsPath!))
         let credentials = try JSONDecoder().decode(Credentials.self, from: data)
-        let host = testEnvironmentValue("SFTP_HOST") ?? credentials.ip
+        let host = ProcessInfo.processInfo.environment["NEARO_SFTP_HOST"] ?? credentials.ip
         let client = try await SFTPClient.connect(
             host: host, port: UInt16(credentials.port), user: credentials.user, password: credentials.password,
             checkHostKey: { key in
