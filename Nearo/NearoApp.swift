@@ -120,7 +120,7 @@ struct NearoApp: App {
         }
         .defaultSize(width: 1040, height: 700)
         .defaultLaunchBehavior(Self.demoSection == nil ? .automatic : .presented)
-        .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             NearoCommands(appModel: appModel)
         }
