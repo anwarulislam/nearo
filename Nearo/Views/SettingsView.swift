@@ -346,6 +346,21 @@ private struct WebAccessSettings: View {
         Section("Web access") {
             Toggle("Serve Nearo in a browser", isOn: Binding(get: { access.enabled }, set: access.setEnabled))
             if let link = access.link, let domain = access.domainAddress, let ip = access.ipAddress {
+                if ip.port == 8765 {
+                    Toggle("Use Apache for a portless address", isOn: Binding(
+                        get: { access.usesApacheAddress || access.configuringApache },
+                        set: { value in Task { await access.setUseApacheAddress(value) } }
+                    ))
+                    .disabled(access.configuringApache)
+                    if access.configuringApache {
+                        ProgressView("Checking nearo.local…").controlSize(.small)
+                    } else if let problem = access.apacheProblem {
+                        Text(problem).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    } else if !access.usesApacheAddress {
+                        Text("Use http://nearo.local with this Mac’s Apache server. Installing the route requires administrator approval.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 LabeledContent("Domain", value: domain.absoluteString).textSelection(.enabled)
                 LabeledContent("Loopback IP", value: ip.absoluteString).textSelection(.enabled)
                 HStack {
