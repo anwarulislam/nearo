@@ -53,13 +53,13 @@ public struct MenuBarView: View {
                 }
                 MenuRow(title: "Open Nearo", systemImage: "macwindow") { openMainWindow() }
                 if let link = appModel.webAccess.link {
-                    MenuRow(title: "Open Nearo on browser", systemImage: "globe") { NSWorkspace.shared.open(link) }
+                    MenuRow(title: "Open Nearo on Web", systemImage: "globe") { NSWorkspace.shared.open(link) }
                 }
                 MenuRow(title: "Settings…", systemImage: "gearshape") {
                     appModel.settingsTab = .general
                     openMainWindow()
                 }
-                MenuRow(title: "Quit Nearo", systemImage: "power") { NSApp.terminate(nil) }
+                MenuRow(title: "Quit Nearo", systemImage: "power", action: NearoAppDelegate.quit)
             }
         }
         .padding(12)

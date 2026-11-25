@@ -80,20 +80,18 @@ final class PhoneFilesController {
     private var routers: [String: PhoneFilesRouter] = [:]
     private var mounts: [String: PhoneMount] = [:]
     private var started = false
+    private var quitting = false
+    private var unmountingDevices = Set<String>()
+    private var onDrivesReadyForQuit: (() -> Void)?
 
-    private init() {
-        isEnabled = UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true
+    init(mountsEnabled: Bool? = nil) {
+        isEnabled = mountsEnabled ?? (UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true)
     }
 
     func start() {
         guard !started else { return }
         started = true
         PhoneMount.cleanUpStaleMounts()
-        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
-            MainActor.assumeIsolated {
-                for mount in PhoneFilesController.shared.mounts.values { mount.unmountNow() }
-            }
-        }
         // Notice a drive ejected in Finder (or by anything else), so Tether
         // stops its server and shows it as ejected instead of mounted.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didUnmountNotification, object: nil, queue: .main) { _ in
@@ -107,7 +105,33 @@ final class PhoneFilesController {
         }
     }
 
+    /// AppKit keeps dispatching events while the kernel flushes each NFS drive.
+    /// Those flushes can call back into the phone transport on the main actor.
+    func prepareToQuit(completion: @escaping () -> Void) -> Bool {
+        quitting = true
+        guard !drivesReadyForQuit else { return true }
+        let alreadyPreparing = onDrivesReadyForQuit != nil
+        onDrivesReadyForQuit = completion
+        if !alreadyPreparing {
+            for id in mounts.keys {
+                Task { await self.unmount(id) }
+            }
+        }
+        return false
+    }
+
+    private var drivesReadyForQuit: Bool {
+        mounts.isEmpty && mountingDevices.isEmpty && unmountingDevices.isEmpty
+    }
+
+    private func finishQuitIfReady() {
+        guard drivesReadyForQuit, let completion = onDrivesReadyForQuit else { return }
+        onDrivesReadyForQuit = nil
+        completion()
+    }
+
     private func checkForEjectedDrives() {
+        guard !quitting else { return }
         for (deviceId, mount) in mounts where !PhoneMount.isMounted(mount.mountPoint) {
             TetherLog("[Files] \(mount.name) was ejected")
             mounts.removeValue(forKey: deviceId)
@@ -208,6 +232,7 @@ final class PhoneFilesController {
 
     /// Mounts connected, paired phones and unmounts the rest.
     private func syncMounts() async {
+        guard !quitting else { return }
         // A drive that's already mounted outlives a short disconnect.
         let lingering = Set(disconnectedAt.compactMap { deviceId, date in
             mounts[deviceId] != nil && Date.now.timeIntervalSince(date) < Self.reconnectGrace ? deviceId : nil
@@ -243,9 +268,12 @@ final class PhoneFilesController {
     }
 
     private func mount(_ deviceId: String) async {
-        guard !mountingDevices.contains(deviceId), mounts[deviceId] == nil, let name = paired[deviceId] else { return }
+        guard !quitting, !mountingDevices.contains(deviceId), !unmountingDevices.contains(deviceId), mounts[deviceId] == nil, let name = paired[deviceId] else { return }
         mountingDevices.insert(deviceId)
-        defer { mountingDevices.remove(deviceId) }
+        defer {
+            mountingDevices.remove(deviceId)
+            finishQuitIfReady()
+        }
 
         let mount = PhoneMount(deviceId: deviceId, name: name, router: router(for: deviceId))
         do {
@@ -253,6 +281,7 @@ final class PhoneFilesController {
             mounts[deviceId] = mount
             mountedDevices.insert(deviceId)
             mountError[deviceId] = nil
+            if quitting { await unmount(deviceId) }
         } catch {
             TetherLog("[Files] \(error.localizedDescription)")
             mountError[deviceId] = error.localizedDescription
@@ -262,8 +291,13 @@ final class PhoneFilesController {
     private func unmount(_ deviceId: String) async {
         guard let mount = mounts.removeValue(forKey: deviceId) else { return }
         mountedDevices.remove(deviceId)
+        unmountingDevices.insert(deviceId)
+        defer {
+            unmountingDevices.remove(deviceId)
+            finishQuitIfReady()
+        }
         await mount.unmount()
-        if let router = routers[deviceId] { await router.close() }
+        if !quitting, let router = routers[deviceId] { await router.close() }
     }
 
     func mountedURL(for deviceId: String) -> URL? {

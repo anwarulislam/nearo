@@ -153,7 +153,7 @@ final class UpdateController {
                     }
                 }
                 Relauncher.relaunchAfterExit(installer.bundleURL)
-                NSApp.terminate(nil)
+                NearoAppDelegate.quit()
             } catch is CancellationError {
                 self?.state = .available(release)
             } catch {

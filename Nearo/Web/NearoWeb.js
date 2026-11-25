@@ -732,7 +732,8 @@ function settings() {
         ) +
         group(
           "Web access",
-          pref("Local address", esc(location.origin)) +
+          pref("Domain", esc(s.webDomain)) +
+            pref("Loopback IP", esc(s.webIP)) +
             pref("Available on this Mac", button("Turn off web access", null, "stopWeb"))
         ) +
         group(
