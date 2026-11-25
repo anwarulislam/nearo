@@ -1,3 +1,4 @@
+import Foundation
 import AppIntents
 import Testing
 @testable import Nearo
@@ -32,5 +33,21 @@ import Testing
         #expect(pages == [.media, .devices])
 
         await #expect(throws: (any Error).self) { try await NativeControlIntent(.ring).perform() }
+    }
+}
+
+@MainActor struct DeviceWidgetTests {
+    @Test func twoPinnedWidgetsKeepTheirDevicesWhenSelectionChanges() throws {
+        let phone = WidgetDeviceStatus(id: "phone", name: "Pixel", symbol: "iphone", connected: true, battery: 84)
+        let tablet = WidgetDeviceStatus(id: "tablet", name: "Galaxy Tab", symbol: "ipad", connected: false)
+        var snapshot = DeviceWidgetSnapshot(processID: 0, primaryID: phone.id, devices: [phone, tablet])
+        snapshot = try JSONDecoder().decode(DeviceWidgetSnapshot.self, from: JSONEncoder().encode(snapshot))
+        #expect(snapshot.device(pinnedTo: nil) == phone)
+        snapshot.primaryID = tablet.id
+        #expect(snapshot.device(pinnedTo: nil) == tablet)
+        #expect(snapshot.device(pinnedTo: phone.id) == phone)
+        #expect(snapshot.device(pinnedTo: tablet.id) == tablet)
+        snapshot.devices.removeAll { $0.id == phone.id }
+        #expect(snapshot.device(pinnedTo: phone.id) == nil)
     }
 }

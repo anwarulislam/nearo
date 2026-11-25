@@ -9,16 +9,20 @@ import SwiftUI
 final class NearoAppDelegate: NSObject, NSApplicationDelegate {
     var menuModel: NearoAppModel?
     var mainWindowAction: OpenWindowAction?
+    private var widgetPublisher: DeviceWidgetPublisher?
     private var statusMenu: StatusMenuController?
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let menuModel {
+            widgetPublisher = DeviceWidgetPublisher(model: menuModel)
             statusMenu = StatusMenuController(model: menuModel) { [weak self] in self?.mainWindowAction?(id: "main") }
             NearoControlSession.showPanel = { [weak self] page in self?.statusMenu?.show(page) ?? false }
         }
     }
+
+    func applicationWillTerminate(_ notification: Notification) { widgetPublisher?.stopped() }
 
     /// Finish drive work before a menu action enters AppKit’s modal termination loop.
     static func quit() {

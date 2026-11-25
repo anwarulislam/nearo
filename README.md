@@ -26,6 +26,8 @@ Pair once. Whenever your phone is nearby or connected to your Tailscale network,
 
 On macOS 26 or later, open **Control Center → Edit Controls** and search for **Nearo** to add Ring Phone, Send Clipboard, Send Files, or Play or Pause. Add **Switch Device** to open the device picker or **Now Playing on Phone** to open the selected device’s track, playback, volume, and seek controls.
 
+Right-click the desktop, choose **Edit Widgets**, and add **Nearo → Device Status**. The small size shows connection and battery, and the medium size also shows playback. Right-click each copy and choose **Edit Widget → Device** to pin a paired device or select **Follow Nearo**.
+
 ---
 
 ## ⚡ Compare Features: Nearo vs Official KDE Connect
