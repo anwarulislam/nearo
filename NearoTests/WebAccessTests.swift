@@ -33,7 +33,7 @@ final class WebAccessTests: XCTestCase {
         try await waitUntil { access.link != nil }
         let link = try XCTUnwrap(access.link)
         let base = try XCTUnwrap(URL(string: "/", relativeTo: link)?.absoluteURL)
-        XCTAssertEqual(base.host, "127.0.0.1")
+        XCTAssertEqual(base.host, "nearo.local")
         let (_, unauthorized) = try await URLSession.shared.data(from: base.appendingPathComponent("api/state"))
         XCTAssertEqual((unauthorized as? HTTPURLResponse)?.statusCode, 401)
 
@@ -51,6 +51,13 @@ final class WebAccessTests: XCTestCase {
         try await waitUntil {
             try await js("document.querySelector('.device-description h1')?.textContent === 'Pixel 9 Pro'") as? Bool == true
         }
+        let clock = try await js("document.querySelector('.phone-time').textContent") as? String
+        XCTAssertEqual(clock, phone.handset.time(at: .now))
+        let round = try await js("""
+            [...document.querySelectorAll('.native-quick .quick-icon')].every(icon =>
+              icon.offsetWidth === icon.offsetHeight && getComputedStyle(icon).borderRadius === '50%')
+            """) as? Bool
+        XCTAssertEqual(round, true)
         let screenshot = XCTAttachment(image: try await browser.takeSnapshot(configuration: nil))
         screenshot.name = "Nearo browser overview"
         screenshot.lifetime = .keepAlways
@@ -83,7 +90,7 @@ final class WebAccessTests: XCTestCase {
         XCTAssertNil(access.link)
         XCTAssertFalse(defaults.bool(forKey: WebAccess.preference))
         try await waitUntil {
-            do { _ = try await URLSession.shared.data(from: base); return false }
+            do { _ = try await URLSession.shared.data(for: URLRequest(url: base, timeoutInterval: 2)); return false }
             catch { return true }
         }
         defaults.set(true, forKey: WebAccess.preference)
@@ -106,7 +113,7 @@ final class WebAccessTests: XCTestCase {
         XCTAssertEqual(rings, 1)
 
         request.httpBody = Data(#"{"name":"stopWeb"}"#.utf8)
-        request.setValue("http://127.0.0.1:" + String(try XCTUnwrap(newLink.port)), forHTTPHeaderField: "Origin")
+        request.setValue("http://nearo.local" + (newLink.port.map { ":\($0)" } ?? ""), forHTTPHeaderField: "Origin")
         let (_, stopped) = try await URLSession.shared.data(for: request)
         XCTAssertEqual((stopped as? HTTPURLResponse)?.statusCode, 200)
         try await waitUntil { !access.enabled && access.link == nil }

@@ -52,6 +52,9 @@ public struct MenuBarView: View {
                     }
                 }
                 MenuRow(title: "Open Nearo", systemImage: "macwindow") { openMainWindow() }
+                if let link = appModel.webAccess.link {
+                    MenuRow(title: "Open Nearo on browser", systemImage: "globe") { NSWorkspace.shared.open(link) }
+                }
                 MenuRow(title: "Settings…", systemImage: "gearshape") {
                     appModel.settingsTab = .general
                     openMainWindow()

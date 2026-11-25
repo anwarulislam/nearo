@@ -18,10 +18,10 @@ const esc = (value) =>
 const icon = (name) => `<svg aria-hidden="true" viewBox="0 0 24 24"><use href="#i-${esc(name)}"></use></svg>`;
 const initialToken = location.hash.slice(1);
 if (initialToken) {
-  sessionStorage.setItem("nearo.session", initialToken);
+  localStorage.setItem("nearo.session", initialToken);
   history.replaceState(null, "", location.pathname);
 }
-const token = sessionStorage.getItem("nearo.session") || "";
+const token = localStorage.getItem("nearo.session") || "";
 const state = {
   page: "Overview",
   device: "",
@@ -49,6 +49,14 @@ function appearance() {
 }
 theme.addEventListener("change", appearance);
 appearance();
+
+document.addEventListener("pointermove", (event) => {
+  const surface = event.target.closest(".native-quick button")?.querySelector(".quick-icon");
+  if (!surface || event.pointerType === "touch") return;
+  const bounds = surface.getBoundingClientRect();
+  surface.style.setProperty("--shine-x", ((event.clientX - bounds.left) / bounds.width) * 100 + "%");
+  surface.style.setProperty("--shine-y", ((event.clientY - bounds.top) / bounds.height) * 100 + "%");
+});
 
 const button = (title, glyph, action, id = "", style = "", disabled = false) =>
   `<button type="button" class="btn ${style}" data-action="${action}" data-id="${esc(id)}" ${
@@ -260,7 +268,7 @@ function overview() {
     ["Send Files", "send", "sendFiles"],
     ["Phone Drive", "drive", info.drive === "Mounted" ? "finder" : "files"],
   ];
-  return `<div class="overview-native"><section class="device-summary"><div class="device-art" aria-hidden="true"><div class="mac-phone"><div class="mac-screen"><span class="camera-dot"></span><span class="phone-time">9:41</span><div class="wallpaper-shape one"></div><div class="wallpaper-shape two"></div><div class="phone-home"></div></div></div></div>
+  return `<div class="overview-native"><section class="device-summary"><div class="device-art" aria-hidden="true"><div class="mac-phone"><div class="mac-screen"><span class="camera-dot"></span><span class="phone-time"></span><div class="wallpaper-shape one"></div><div class="wallpaper-shape two"></div>${info.wallpaper ? img(imagePath("wallpaper", "", info.wallpaper)) : ""}<div class="phone-home"></div></div></div></div>
         <div class="device-description"><div class="hero-kicker">${dot(d.online)}${esc(
     d.status
   )}</div><h1>${esc(d.name)}</h1><p class="device-caption">${
@@ -810,6 +818,17 @@ function render() {
     lastView = key;
     watchImages();
   }
+  const clock = content.querySelector(".phone-time");
+  if (clock) {
+    clock.textContent = info.phoneTime || "";
+    const handset = clock.closest(".device-art");
+    handset.title = info.handsetHelp || "";
+    if (info.phoneTime) {
+      handset.removeAttribute("aria-hidden");
+      handset.setAttribute("role", "img");
+      handset.setAttribute("aria-label", info.clockDescription + ", " + info.phoneTime);
+    }
+  }
   document.title = state.page + " · Nearo";
 }
 function disconnected(message) {
@@ -826,7 +845,7 @@ function disconnected(message) {
 }
 async function refresh() {
   if (!token) {
-    disconnected("Open the private link from Settings → General → Web access in Nearo.");
+    disconnected("Choose “Open Nearo on Web” in the Nearo menu bar to connect this browser.");
     return;
   }
   const mine = ++revision;
@@ -863,7 +882,7 @@ async function refresh() {
     if (mine !== revision) return;
     disconnected(
       error.status === 401
-        ? "This link has expired. Open a new private link in Nearo Settings."
+        ? "This link has expired. Choose “Open Nearo on Web” in the Nearo menu bar to reconnect."
         : "Nearo is unavailable. Check that the app is running and web access is on."
     );
   }
@@ -1055,7 +1074,17 @@ async function action(name, id, el) {
       await run("savePhoto", { device, id }, "Saved to Downloads");
       return;
     case "copy":
-      await navigator.clipboard.writeText(id);
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(id);
+      } else {
+        const field = document.createElement("textarea");
+        field.value = id;
+        document.body.append(field);
+        field.select();
+        const copied = document.execCommand("copy");
+        field.remove();
+        if (!copied) throw new Error("The browser couldn’t copy this text.");
+      }
       toast("Copied");
       return;
     case "newSMS":

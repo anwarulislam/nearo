@@ -238,6 +238,9 @@ public final class NearoAppModel {
         let byName: (DeviceViewModel, DeviceViewModel) -> Bool = {
             $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
+        for previous in pairedDevices where trustStore.pairedDevice(for: previous.id) == nil {
+            previous.handset.forget()
+        }
         connectedDevices = connected.sorted(by: byName)
         availableDevices = available.sorted(by: byName)
         offlineDevices = offline.sorted(by: byName)

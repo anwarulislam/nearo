@@ -266,6 +266,10 @@ final class PhoneFilesController {
         if let router = routers[deviceId] { await router.close() }
     }
 
+    func mountedURL(for deviceId: String) -> URL? {
+        mounts[deviceId]?.mountPoint
+    }
+
     /// Opens the phone's drive in Finder. Through `open` on another thread:
     /// Tether's main thread must never wait on the drive, because answering
     /// the drive can need the main thread (e.g. to fetch SFTP login details).
