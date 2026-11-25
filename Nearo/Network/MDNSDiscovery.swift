@@ -7,6 +7,7 @@
 //  records' two-minute lifetime, so raw mDNS traffic is also watched for paired ids.
 //
 
+import NearoAPI
 import Foundation
 import Network
 import dnssd

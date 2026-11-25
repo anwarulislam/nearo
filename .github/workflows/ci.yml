@@ -24,6 +24,10 @@ jobs:
           sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
 
+      - name: Test the device API without an app host
+        if: matrix.arch == 'arm64'
+        run: swift test --package-path Packages/NearoKit
+
       - name: Build Nearo (${{ matrix.arch }})
         run: |
           xcodebuild -project Nearo.xcodeproj -scheme Nearo -configuration Release \

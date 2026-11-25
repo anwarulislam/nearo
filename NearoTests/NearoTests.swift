@@ -3,6 +3,7 @@
 //  NearoTests
 //
 
+import NearoAPI
 import Testing
 import Foundation
 @testable import Nearo

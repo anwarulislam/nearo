@@ -2,6 +2,7 @@ import AppKit
 import UserNotifications
 import ImageIO
 import UniformTypeIdentifiers
+import NearoAPI
 
 struct WebAction: Decodable {
     let name: String
@@ -18,6 +19,7 @@ struct WebAction: Decodable {
 struct WebWorkspace {
     typealias Object = [String: Any]
     let model: NearoAppModel
+    let deviceAccess: any DeviceAccess
     let domainAddress: URL
     let ipAddress: URL
     private var drives: PhoneFilesController { .shared }
@@ -202,6 +204,11 @@ struct WebWorkspace {
     func perform(_ a: WebAction, isServing: () -> Bool) async throws {
         let text = a.text ?? "", id = a.id ?? ""
         switch a.name {
+        case "ring", "clipboard":
+            guard let device = a.device else { throw missing }
+            let command: DeviceCommand = a.name == "ring" ? .ring : .sendClipboard(text)
+            try deviceAccess.perform(command, on: DeviceID(rawValue: device))
+            return
         case "discover": model.refreshDiscovery(); return
         case "connect":
             guard !text.isEmpty, await model.addManualPeer(address: text) else { throw WebFailure("Couldn’t connect to this address.") }
@@ -229,11 +236,8 @@ struct WebWorkspace {
         }
         guard d.isConnected else { throw WebFailure("This device is offline.") }
         switch a.name {
-        case "ring": d.findMyPhone()
         case "ping": d.ping()
         case "lock" where d.canLock: d.lockDevice()
-        case "clipboard":
-            guard !text.isEmpty, d.shareClipboardText(text) else { throw WebFailure("Enable clipboard sharing for this device.") }
         case "sendFiles":
             NSApp.activate()
             let panel = FilePicker.sendPanel(for: d.name)

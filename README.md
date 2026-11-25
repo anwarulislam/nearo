@@ -84,6 +84,8 @@ Settings shows the domain and the loopback IP address. Both open the workspace a
 
 Web access is off by default. Closing the main window keeps the web workspace available while Nearo runs in the menu bar. Turning the setting off or quitting Nearo ends the session. Use the new private link in Settings the next time the server starts.
 
+Local clients can list devices with `GET /api/v1/devices` on the domain and port in the private link. Send the link's fragment as an `Authorization: Bearer <token>` header. The JSON array includes each device's ID, name, type, connection status, and last-seen time when available.
+
 ## 📥 Download & Installation
 
 ### Option 1: Direct Download (DMG)

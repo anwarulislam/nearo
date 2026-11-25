@@ -47,13 +47,9 @@ struct NativeControlIntent: AppIntent {
             guard NearoControlSession.showPanel?(action == .switchDevice ? .devices : .media) == true else {
                 throw ControlFailure("Nearo’s menu is unavailable. Open Nearo and try again.")
             }
-        case .ring: try selectedDevice().findMyPhone()
+        case .ring: try selectedDevice().perform(.ring)
         case .clipboard:
-            let device = try selectedDevice()
-            guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty,
-                  device.shareClipboardText(text) else {
-                throw ControlFailure("Copy some text and enable clipboard sharing for this device.")
-            }
+            try selectedDevice().sendClipboardContents(of: .general)
         case .sendFiles:
             let device = try selectedDevice()
             let files = FilePicker.chooseFiles(sendingTo: device.name)
@@ -73,6 +69,7 @@ private struct ControlFailure: LocalizedError {
 }
 
 #if !NEARO_CONTROL_EXTENSION
+import NearoAPI
 import AppKit
 
 @MainActor enum NearoControlSession {

@@ -17,8 +17,7 @@ public final class ClipboardPlugin: NearoPlugin, @unchecked Sendable {
     private var lastSentContent: String = ""
     private var lastLocalClipboardTimestamp: Int64 = 0
     private var timer: Timer?
-    private var activeConnections: [DeviceConnection] = []
-    private let lock = NSLock()
+    @MainActor var onLocalChange: ((String) -> Void)?
 
     public init() {
         self.lastChangeCount = NSPasteboard.general.changeCount
@@ -31,12 +30,12 @@ public final class ClipboardPlugin: NearoPlugin, @unchecked Sendable {
     private func startMonitoring() {
         DispatchQueue.main.async {
             self.timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-                self?.checkPasteboard()
+                MainActor.assumeIsolated { self?.checkPasteboard() }
             }
         }
     }
 
-    private func checkPasteboard() {
+    @MainActor private func checkPasteboard() {
         let currentCount = NSPasteboard.general.changeCount
         guard currentCount != lastChangeCount else { return }
         lastChangeCount = currentCount
@@ -50,28 +49,12 @@ public final class ClipboardPlugin: NearoPlugin, @unchecked Sendable {
 
         lastSentContent = text
         lastLocalClipboardTimestamp = Int64(Date().timeIntervalSince1970 * 1000)
-        NearoLog("[ClipboardPlugin] Local clipboard changed: \(text.prefix(30))... Broadcasting to paired devices")
-        broadcastClipboard(content: text)
+        NearoLog("[ClipboardPlugin] Broadcasting clipboard change to paired devices")
+        onLocalChange?(text)
     }
 
-    public func onConnected(connection: DeviceConnection) {
-        guard let deviceId = connection.peerDeviceInfo?.deviceId,
-              let paired = TrustStore.shared.pairedDevice(for: deviceId),
-              paired.isClipboardSyncEnabled else {
-            return
-        }
-
-        lock.withLock {
-            activeConnections.removeAll { $0.peerDeviceInfo?.deviceId == deviceId }
-            activeConnections.append(connection)
-        }
-    }
-
-    public func onDisconnected(connection: DeviceConnection) {
-        lock.withLock {
-            activeConnections.removeAll { $0 === connection }
-        }
-    }
+    public func onConnected(connection: DeviceConnection) {}
+    public func onDisconnected(connection: DeviceConnection) {}
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
         guard packet.type == "kdeconnect.clipboard" || packet.type == "kdeconnect.clipboard.connect" else { return }
@@ -110,27 +93,11 @@ public final class ClipboardPlugin: NearoPlugin, @unchecked Sendable {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(content, forType: .string)
             self.lastChangeCount = NSPasteboard.general.changeCount
-            NearoLog("[ClipboardPlugin] Synced clipboard from \(connection.peerDeviceInfo?.deviceName ?? "Device"): \(content.prefix(30))...")
+            NearoLog("[ClipboardPlugin] Synced clipboard from \(connection.peerDeviceInfo?.deviceName ?? "Device")")
         }
     }
 
-    @discardableResult
-    public func broadcastClipboard(content: String, to recipient: String? = nil) -> Bool {
-        let packet = NetworkPacket(
-            type: "kdeconnect.clipboard",
-            body: ["content": content]
-        )
-        let targets: [DeviceConnection] = lock.withLock { activeConnections }
-        var sent = false
-        for connection in targets {
-            if let deviceId = connection.peerDeviceInfo?.deviceId,
-               recipient == nil || recipient == deviceId,
-               let paired = TrustStore.shared.pairedDevice(for: deviceId),
-               paired.isClipboardSyncEnabled {
-                connection.send(packet: packet)
-                sent = true
-            }
-        }
-        return sent
+    func send(_ content: String, to connection: DeviceConnection) {
+        connection.send(packet: NetworkPacket(type: "kdeconnect.clipboard", body: ["content": content]))
     }
 }

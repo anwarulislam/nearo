@@ -1,6 +1,7 @@
 import AppKit
 import dnssd
 import Network
+import NearoAPI
 import Observation
 import Security
 
@@ -21,6 +22,7 @@ final class WebAccess {
     var domainAddress: URL? { link?.deletingURLFragment }
     private(set) var problem: String?
     private weak var model: NearoAppModel?
+    private let deviceAccess: any DeviceAccess
     private let defaults: UserDefaults
     private let installApache: @Sendable () async throws -> Void
     private let preferredPort: NWEndpoint.Port
@@ -36,6 +38,7 @@ final class WebAccess {
         self.installApache = installApache
         self.preferredPort = preferredPort
         self.model = model
+        self.deviceAccess = model.deviceAccess
         self.defaults = defaults
     }
 
@@ -298,8 +301,12 @@ final class WebAccess {
             return .error(401, "Open the private link in Nearo Settings.")
         }
         do {
-            let api = WebWorkspace(model: model, domainAddress: domainAddress, ipAddress: ipAddress)
+            let api = WebWorkspace(model: model, deviceAccess: deviceAccess, domainAddress: domainAddress, ipAddress: ipAddress)
             switch (request.method, request.path) {
+            case ("GET", "/api/v1/devices"):
+                let encoder = JSONEncoder()
+                encoder.dateEncodingStrategy = .iso8601
+                return WebResponse(try encoder.encode(deviceAccess.listDevices()))
             case ("GET", "/api/state"): return try api.state(request.query)
             case ("GET", "/api/image"): return try await api.image(request.query)
             case ("POST", "/api/action"):

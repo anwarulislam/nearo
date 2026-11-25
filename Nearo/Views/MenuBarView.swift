@@ -1,3 +1,4 @@
+import NearoAPI
 import SwiftUI
 import AppKit
 

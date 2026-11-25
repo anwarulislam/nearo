@@ -3,6 +3,7 @@
 //  Nearo
 //
 
+import NearoAPI
 import Foundation
 import Security
 import Network

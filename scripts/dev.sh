@@ -120,17 +120,17 @@ launch "$@"
 trap '[[ "$app_pid" -gt 0 ]] && kill "$app_pid" 2>/dev/null' EXIT
 trap 'exit 0' INT TERM HUP
 
-# Sources under Nearo/; editor swap files and dotfiles are skipped.
+# Watch the app and its local runtime package, excluding build products.
 sources() {
-  find Nearo -type f -not -name '.*' -not -name '*.swp' 2>/dev/null
+  find Nearo Packages/NearoKit/Sources Packages/NearoKit/Package.swift \
+    -type f -not -name '.*' -not -name '*.swp' "$@" 2>/dev/null
 }
 
 # A change is a file newer than the marker (edits, additions) or a shift
 # in the file count (deletions, which `-newer` cannot see).
 last_count=$(sources | wc -l)
 changed() {
-  [[ -n "$(find Nearo -type f -not -name '.*' -not -name '*.swp' \
-        -newer "$MARKER" -print -quit 2>/dev/null)" ]] && return 0
+  [[ -n "$(sources -newer "$MARKER" -print -quit)" ]] && return 0
   [[ "$(sources | wc -l)" != "$last_count" ]]
 }
 
