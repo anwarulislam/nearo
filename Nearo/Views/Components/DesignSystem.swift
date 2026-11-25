@@ -78,6 +78,7 @@ struct BatteryLabel: View {
 /// A contact monogram in one neutral style, as in Messages. Phone numbers get
 /// a person silhouette since they have no meaningful initials.
 struct InitialsAvatar: View {
+    @Environment(\.workspaceTheme) private var theme
     let name: String
     var size: CGFloat = 32
     /// The contact's photo, shown instead of initials when there is one.
@@ -108,7 +109,7 @@ struct InitialsAvatar: View {
 
     var body: some View {
         Circle()
-            .fill(Color.gray.gradient)
+            .fill(theme.color(.selection).gradient)
             .frame(width: size, height: size)
             .overlay {
                 if let image {

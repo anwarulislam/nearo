@@ -120,6 +120,7 @@ struct CallHistoryTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["NEARO_TEST_PBAP_PHONE"] != nil))
     func readsPairedPhoneHistory() async throws {
         let name = try #require(ProcessInfo.processInfo.environment["NEARO_TEST_PBAP_PHONE"])
+        try #require(await BluetoothService.shared.requestAccessForFeature())
         let source = try BluetoothCallHistory(name: name, address: nil)
         let calls = try await source.fetch()
         #expect(calls.count <= CallHistory.limit)

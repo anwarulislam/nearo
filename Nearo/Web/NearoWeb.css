@@ -80,28 +80,6 @@ a {
   padding: 22px 14px 14px;
   min-height: 0;
 }
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 11px;
-  margin-bottom: 30px;
-}
-.brandmark {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: linear-gradient(145deg, #a5b9ff, #6381ec);
-  display: grid;
-  place-items: center;
-  color: #121a34;
-  box-shadow: 0 4px 12px #6b8aff30;
-}
-.brandmark svg {
-  width: 23px;
-  height: 23px;
-  stroke-width: 2.3;
-}
 .brand strong {
   font-size: 19px;
   letter-spacing: -0.7px;
@@ -177,7 +155,7 @@ a {
 .offline {
   background: #646772;
 }
-.device .check {
+.device .check, .person .check {
   color: var(--blue);
   width: 14px;
 }
@@ -833,9 +811,6 @@ p.sub {
 }
 .person:hover {
   background: var(--panel2);
-}
-.person.active {
-  background: var(--blue-bg);
 }
 .avatar {
   width: 39px;
@@ -1669,14 +1644,21 @@ body {
   border-right: 1px solid var(--hair);
   position: relative;
 }
-.windowbar {
-  height: 51px;
+.sidebar-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 7px;
-  flex-shrink: 0;
+  min-height: 57px;
+  padding: 0 6px;
+  margin-bottom: 8px;
 }
+.brand, .window-title small, .device-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.brand { gap: 7px; }
+.device-status .dot { margin: 0; }
 .traffic {
   display: flex;
   gap: 8px;
@@ -1693,38 +1675,6 @@ body {
 }
 .traffic i:nth-child(3) {
   background: #28c840;
-}
-.sidebar-control {
-  display: grid;
-  place-items: center;
-  width: 27px;
-  height: 27px;
-  color: var(--muted);
-  border-radius: 6px;
-}
-.sidebar-control:hover {
-  background: var(--hover);
-}
-.sidebar-control svg {
-  width: 18px;
-  height: 18px;
-}
-.brand {
-  padding: 5px 8px 12px;
-  margin: 0 0 13px;
-  gap: 8px;
-}
-.brandmark {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: linear-gradient(155deg, #70baff, #007aff 65%, #0060d7);
-  box-shadow: inset 0 1px 1px #fff5, 0 1px 3px #0002;
-  color: white;
-}
-.brandmark svg {
-  width: 18px;
-  height: 18px;
 }
 .brand strong {
   font-size: 16px;
@@ -1748,7 +1698,7 @@ body {
   margin: 1px 0;
   min-height: 47px;
 }
-.device.active {
+.device.active, .person.active {
   background: var(--selected);
   border: 0;
 }
@@ -1781,11 +1731,11 @@ body {
   height: 6px;
   margin-right: 4px;
 }
-.device .check {
+.device .check, .person .check {
   color: var(--blue);
   display: flex;
 }
-.device .check svg {
+.device .check svg, .person .check svg {
   width: 13px;
 }
 .navgroup {
@@ -2485,18 +2435,10 @@ p.sub {
   height: 1px;
   background: var(--hair);
 }
-.person.active {
-  background: var(--blue-bg);
-  color: white;
-}
-.person.active small,
-.person.active time {
-  color: #ffffffc7;
-}
 .person .avatar {
   width: 36px;
   height: 36px;
-  background: linear-gradient(#a9a9b1, #777780);
+  background: var(--blue-bg);
   font-size: 13px;
   font-weight: 500;
   color: white;
@@ -2578,7 +2520,7 @@ p.sub {
   margin: auto;
 }
 .contact-hero .avatar {
-  background: linear-gradient(#b7b7bf, #83838c);
+  background: var(--blue-bg);
   color: white;
   width: 80px;
   height: 80px;
@@ -2969,9 +2911,6 @@ dialog .modal-actions {
     transform: translateX(0);
     visibility: visible;
   }
-  .sidebar-control {
-    display: none;
-  }
   .mobile-toggle {
     display: grid;
   }
@@ -3084,10 +3023,6 @@ dialog .modal-actions {
   width: 0;
   height: 0;
   overflow: hidden;
-}
-.windowbar {
-  justify-content: flex-end;
-  height: 36px;
 }
 .sidebar {
   overflow: auto;
@@ -3270,20 +3205,6 @@ dialog .error {
   overflow-wrap: anywhere;
   text-align: right;
 }
-.sidebar .brand {
-  margin-top: 0;
-}
-@media (max-width: 800px) {
-  .windowbar {
-    height: 20px;
-  }
-  .sidebar.open .sidebar-control {
-    display: grid;
-  }
-  .sidebar.open .windowbar {
-    height: 38px;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   *,
   *:before,
@@ -3353,4 +3274,22 @@ dialog .error {
 }
 body.light .sample-dark, body:not(.light) .sample-light {
   display: none;
+}
+
+
+.top-actions .search {
+  width: clamp(96px, 17vw, 210px);
+  border-radius: 999px;
+  padding-inline: 11px;
+  background: color-mix(in srgb, var(--field) 68%, transparent);
+  border-color: color-mix(in srgb, var(--blue) 25%, transparent);
+  backdrop-filter: blur(14px);
+}
+.top-actions .search:focus-within { border-color: var(--blue); }
+.top-actions .search svg { color: var(--blue); }
+.top-actions .search input { min-width: 0; }
+.list-top { justify-content: flex-end; }
+@media (max-width: 560px) {
+  .topbar:has(.search) { flex-wrap: wrap; height: auto; padding-block: 5px; }
+  .topbar:has(.search) .top-actions { flex-wrap: wrap; }
 }

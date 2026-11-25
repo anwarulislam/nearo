@@ -40,6 +40,7 @@ final class NearoAppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct NearoApp: App {
     @NSApplicationDelegateAdaptor(NearoAppDelegate.self) private var delegate
+    @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.system
     @State private var appModel: NearoAppModel
     @Environment(\.openWindow) private var openWindow
 
@@ -121,6 +122,7 @@ struct NearoApp: App {
         .defaultSize(width: 1040, height: 700)
         .defaultLaunchBehavior(Self.demoSection == nil ? .automatic : .presented)
         .windowToolbarStyle(.unified(showsTitle: false))
+        .onChange(of: appearance, initial: true) { NSApp.appearance = appearance.appKitAppearance }
         .commands {
             NearoCommands(appModel: appModel)
         }

@@ -258,6 +258,12 @@ final class WebAccess {
         }
     }
 
+    private static let logoPNG: Data? = {
+        guard let image = NSImage(named: "NearoLogo")?.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: image) else { return nil }
+        return bitmap.representation(using: .png, properties: [:])
+    }()
+
     private func response(for request: WebRequest) async -> WebResponse {
         let host = request.headers["host"]?.lowercased()
         if request.method == "GET", request.path == "/.well-known/nearo",
@@ -277,6 +283,10 @@ final class WebAccess {
         let origin = String(domainAddress.absoluteString.dropLast())
         if let source = request.headers["origin"], source != origin { return .error(403, "Origin denied.") }
 
+        if request.method == "GET", request.path == "/nearo-logo.png" {
+            guard let logo = Self.logoPNG else { return .error(500, "The Nearo logo is missing.") }
+            return WebResponse(logo, mime: "image/png")
+        }
         let resources = ["/": ("html", "text/html"), "/workspace.css": ("css", "text/css"),
                          "/workspace.js": ("js", "text/javascript")]
         if request.method == "GET", let (ext, mime) = resources[request.path] {

@@ -12,7 +12,7 @@ struct ContactsPane: View {
     @Bindable var device: DeviceViewModel
     var onSelectSection: ((DeviceSection) -> Void)?
 
-    @State private var searchText = ""
+    var searchText = ""
     @State private var selectedContactId: String?
     @State private var copiedNumber: String?
 
@@ -85,16 +85,6 @@ struct ContactsPane: View {
 
     private var contactList: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                WorkspaceSearch(placeholder: "Search contacts", query: $searchText)
-                if device.isConnected {
-                    WorkspaceIconButton(title: "Sync contacts", icon: .refresh) { device.refreshContacts() }
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-            .padding(.bottom, 6)
-
             HStack {
                 if searchText.isEmpty {
                     Text("\(device.contacts.count) \(device.contacts.count == 1 ? "contact" : "contacts")")
@@ -102,10 +92,14 @@ struct ContactsPane: View {
                     Text("\(filteredContacts.count) \(filteredContacts.count == 1 ? "match" : "matches")")
                 }
                 Spacer()
+                if device.isConnected {
+                    WorkspaceIconButton(title: "Sync contacts", icon: .refresh) { device.refreshContacts() }
+                }
             }
+            .padding(.top, 8)
             .font(.caption)
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, WorkspaceSplitMetrics.listInset)
             .padding(.bottom, 6)
 
             if filteredContacts.isEmpty && !searchText.isEmpty {
@@ -114,7 +108,7 @@ struct ContactsPane: View {
                 List(selection: $selectedContactId) {
                     ForEach(filteredContacts) { contact in
                         ContactRowView(contact: contact)
-                            .workspaceListRow()
+                            .workspaceListRow(selected: selectedContactId == contact.id)
                             .tag(contact.id)
                     }
                 }

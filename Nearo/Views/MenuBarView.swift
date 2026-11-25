@@ -76,8 +76,18 @@ public struct MenuBarView: View {
     }
 
     @ViewBuilder private var dashboard: some View {
-        if let device = appModel.primaryDevice {
-            MenuDeviceHeader(device: device) { show(.devices) }
+        let primary = appModel.primaryDevice
+        if let device = primary ?? appModel.offlineDevices.first {
+            MenuDeviceHeader(device: device) {
+                appModel.selectedDeviceId = device.id
+                appModel.settingsTab = nil
+                openMainWindow()
+            } chooseDevice: { show(.devices) }
+        } else {
+            MenuControl("No Devices", icon: .phone, subtitle: "Open KDE Connect on your phone to pair.",
+                        disclosure: true) { show(.devices) }
+        }
+        if let device = primary {
             HStack(alignment: .top, spacing: 12) {
                 VStack(spacing: 12) {
                     HStack(spacing: 12) {
@@ -96,10 +106,6 @@ public struct MenuBarView: View {
             if device.canLock {
                 MenuControl("Lock", icon: .lock) { device.lockDevice() }
             }
-        } else {
-            MenuControl(appModel.offlineDevices.isEmpty ? "No Devices" : "Not Connected", icon: .phone,
-                        subtitle: appModel.offlineDevices.first?.name ?? "Open KDE Connect on your phone to pair.",
-                        disclosure: true) { show(.devices) }
         }
         if !appModel.availableDevices.isEmpty { nearbyCard }
         if let release = UpdateController.shared.availableRelease {
@@ -197,11 +203,15 @@ public struct MenuBarView: View {
                     onDismiss?()
                     NSWorkspace.shared.open(link)
                 } label: {
-                    Label("Open Nearo on Web", systemImage: "globe")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                        .contentShape(.rect)
+                    HStack {
+                        Image(systemName: "globe").foregroundStyle(theme.color(.accent))
+                        Text("Open Nearo on Web").fontWeight(.medium)
+                        Spacer()
+                        Image(systemName: "arrow.up.right").imageScale(.small)
+                    }
+                    .foregroundStyle(.primary)
+                    .frame(minHeight: 32)
+                    .contentShape(.rect)
                 }
                 .buttonStyle(MenuDeviceRowStyle())
             }

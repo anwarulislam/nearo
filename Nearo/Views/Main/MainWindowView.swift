@@ -6,6 +6,16 @@ enum DeviceSection: String, CaseIterable, Identifiable {
     var id: Self { self }
     var title: String { rawValue.capitalized }
 
+    var searchPrompt: String? {
+        switch self {
+        case .contacts: "Search contacts"
+        case .photos: "Search photos"
+        case .messages: "Search conversations"
+        case .calls: "Search calls"
+        default: nil
+        }
+    }
+
     var icon: WorkspaceIcon {
         switch self {
         case .overview: .home
@@ -21,15 +31,27 @@ enum DeviceSection: String, CaseIterable, Identifiable {
 
     func isAvailable(for device: DeviceViewModel) -> Bool {
         device.isConnected || self == .overview ||
-            (self == .calls && device.status == .offline && !device.calls.isEmpty) ||
+            (self == .calls && device.status == .offline && (device.onSyncCalls != nil || !device.calls.isEmpty)) ||
             (self == .photos && !device.photos.isEmpty) ||
             (self == .contacts && !device.contacts.isEmpty)
     }
 }
 
+@Observable private final class WorkspaceNavigation {
+    var section: DeviceSection
+    var searchText = ""
+
+    init(section: DeviceSection) { self.section = section }
+
+    func visibleSection(for device: DeviceViewModel?) -> DeviceSection {
+        guard let device, section.isAvailable(for: device) else { return .overview }
+        return section
+    }
+}
+
 public struct MainWindowView: View {
     @Bindable var appModel: NearoAppModel
-    @State private var section: DeviceSection
+    @State private var navigation: WorkspaceNavigation
     @State private var hidesSidebar = false
     @State private var compactSidebarOpen = false
     @State private var clipboardDevice: DeviceViewModel?
@@ -39,7 +61,6 @@ public struct MainWindowView: View {
     @AppStorage(MotionPreference.key) private var reduceMotion = false
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.system
 
     public init(appModel: NearoAppModel) {
         self.init(appModel: appModel, initialSection: .overview)
@@ -47,18 +68,18 @@ public struct MainWindowView: View {
 
     init(appModel: NearoAppModel, initialSection: DeviceSection) {
         self.appModel = appModel
-        _section = State(initialValue: initialSection)
+        _navigation = State(initialValue: WorkspaceNavigation(section: initialSection))
     }
 
     private var visibleSection: DeviceSection {
-        guard let device = appModel.selectedDevice, section.isAvailable(for: device) else { return .overview }
-        return section
+        navigation.visibleSection(for: appModel.selectedDevice)
     }
 
     public var body: some View {
         GeometryReader { geometry in
             let compact = geometry.size.width <= 800
             let showsSidebar = compact ? compactSidebarOpen : !hidesSidebar
+            let sidebarAnimation: Animation? = systemReduceMotion || reduceMotion ? nil : .easeInOut(duration: 0.22)
             let sidebarWidth: CGFloat = geometry.size.width <= 1100 ? 210 : 222
             ZStack(alignment: .leading) {
                 HStack(spacing: 0) {
@@ -72,16 +93,20 @@ public struct MainWindowView: View {
                     detail
                         .environment(\.isCompactWorkspace, compact)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(theme.color(.background).opacity(reduceTransparency ? 1 : 0.16))
+                        .background(theme.color(.background).opacity(reduceTransparency ? 1 : 0.24))
                 }
                 if compact && showsSidebar {
                     Color.black.opacity(0.18).onTapGesture { compactSidebarOpen = false }
                     sidebar.frame(width: 222).transition(.move(edge: .leading))
                 }
             }
-            .animation(systemReduceMotion || reduceMotion ? nil : .easeInOut(duration: 0.22), value: showsSidebar)
+            .animation(sidebarAnimation, value: showsSidebar)
             .toolbar {
-                windowControls(showsSidebar: showsSidebar) {
+                let columnLeading = !compact && showsSidebar ? sidebarWidth : 0
+                WorkspaceWindowControls(appModel: appModel, navigation: navigation,
+                                        showsSidebar: showsSidebar, columnLeading: columnLeading,
+                                        sidebarAnimation: sidebarAnimation,
+                                        clipboard: { clipboardDevice = $0 }, settings: settings) {
                     if compact { compactSidebarOpen.toggle() } else { hidesSidebar.toggle() }
                 }
             }
@@ -89,7 +114,6 @@ public struct MainWindowView: View {
         .background { if !reduceTransparency { WorkspaceBackdrop().ignoresSafeArea() } }
         .containerBackground(.clear, for: .window)
         .frame(minWidth: 760, minHeight: 520)
-        .preferredColorScheme(appearance.colorScheme)
         .sheet(item: $clipboardDevice) { ClipboardSheet(device: $0) }
         .sheet(isPresented: $appModel.isShowingConnectByIP) {
             ConnectByIPSheet { await appModel.addManualPeer(address: $0) }
@@ -112,7 +136,7 @@ public struct MainWindowView: View {
             AppPresence.windowDidAppear()
         }
         .onDisappear { AppPresence.windowDidDisappear() }
-        .onChange(of: appModel.selectedDeviceId) { section = .overview }
+        .onChange(of: appModel.selectedDeviceId) { navigation.section = .overview; navigation.searchText = "" }
     }
 
     @ViewBuilder private var detail: some View {
@@ -129,9 +153,11 @@ public struct MainWindowView: View {
     }
 
     @ViewBuilder private var devicePage: some View {
+        @Bindable var navigation = navigation
         if let device = appModel.selectedDevice {
-            DeviceDetailView(device: device, appModel: appModel, section: visibleSection,
+            DeviceDetailView(device: device, appModel: appModel, section: visibleSection, searchText: $navigation.searchText,
                              onSelectSection: select, onConnectByIP: connect, onClipboard: { clipboardDevice = device })
+                .onChange(of: visibleSection) { navigation.searchText = "" }
                 .id(device.id)
         } else if appModel.allDevices.isEmpty {
             OnboardingView(appModel: appModel, onConnectByIP: connect)
@@ -142,7 +168,7 @@ public struct MainWindowView: View {
     }
 
     private func select(_ destination: DeviceSection) {
-        section = destination
+        navigation.section = destination
         appModel.settingsTab = nil
         compactSidebarOpen = false
     }
@@ -182,12 +208,6 @@ public struct MainWindowView: View {
             Divider().padding(.vertical, 7)
             sidebarButton("Connect a device", icon: .plus, footer: true, action: connect)
             sidebarButton("Settings", icon: .settings, active: appModel.settingsTab != nil, footer: true, action: settings)
-            HStack(spacing: 6) {
-                WorkspaceIcon.shield.view(12)
-                Text(appModel.selectedDevice?.isViaTailscale == true ? "Tailscale connection" : "Local connection")
-            }
-            .font(.system(size: 10)).foregroundStyle(.secondary)
-            .padding(.horizontal, 9).padding(.top, 7)
         }
         .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 12)
         .background(theme.color(.sidebar).opacity(reduceTransparency || compactSidebarOpen ? 1 : 0.23))
@@ -229,10 +249,10 @@ public struct MainWindowView: View {
                             }
                         }
                         Spacer(minLength: 0)
-                        if selected { WorkspaceIcon.check.view(13).foregroundStyle(theme.color(.accent)) }
+                        if selected { WorkspaceSelectionCheck() }
                     }
                     .lineLimit(1).padding(.horizontal, 8).frame(height: 47)
-                    .background(selected ? Color.primary.opacity(0.06) : .clear, in: .rect(cornerRadius: 7))
+                    .workspaceSelection(selected)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -268,60 +288,127 @@ public struct MainWindowView: View {
         .accessibilityAddTraits(active ? .isSelected : [])
     }
 
-    @ToolbarContentBuilder
-    private func windowControls(showsSidebar: Bool, toggleSidebar: @escaping () -> Void) -> some ToolbarContent {
+}
+
+// Keep the toolbar declaration independent of the current section. The title and
+// search field observe navigation inside their existing toolbar items.
+private struct WorkspaceWindowControls: ToolbarContent {
+    let appModel: NearoAppModel
+    let navigation: WorkspaceNavigation
+    let showsSidebar: Bool
+    let columnLeading: CGFloat
+    let sidebarAnimation: Animation?
+    let clipboard: (DeviceViewModel) -> Void
+    let settings: () -> Void
+    let toggleSidebar: () -> Void
+
+    var body: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
-            toolbarButton(showsSidebar ? "Hide sidebar" : "Show sidebar", .sidebar, action: toggleSidebar)
+            Button(action: toggleSidebar) {
+                Label { Text(showsSidebar ? "Hide sidebar" : "Show sidebar") } icon: { WorkspaceIcon.sidebar.view(17) }
+            }
+            .help(showsSidebar ? "Hide sidebar" : "Show sidebar")
             if appModel.settingsTab != nil {
                 Button("Back", systemImage: "chevron.backward") { appModel.settingsTab = nil }
                     .help("Back")
             }
         }
         if #available(macOS 26, *) {
-            sectionTitle.sharedBackgroundVisibility(.hidden)
+            titleItem.sharedBackgroundVisibility(.hidden)
+            ToolbarSpacer(.flexible, placement: .primaryAction)
+            actionsItem.sharedBackgroundVisibility(.hidden)
         } else {
-            sectionTitle
+            titleItem
+            actionsItem
         }
-        if appModel.settingsTab == nil {
-            ToolbarItemGroup(placement: .primaryAction) {
-                if let device = appModel.selectedDevice {
+    }
+
+    private var titleItem: some ToolbarContent {
+        ToolbarItem(id: "workspace-title", placement: .navigation) {
+            GeometryReader { geometry in
+                let itemLeading = geometry.frame(in: .global).minX
+                WorkspaceSectionLabel(appModel: appModel, navigation: navigation)
+                    .padding(.leading, max(4, columnLeading + WorkspaceSplitMetrics.listInset - itemLeading))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .animation(sidebarAnimation, value: columnLeading)
+            }
+            .frame(width: 222, height: 36)
+        }
+    }
+
+    private var actionsItem: some ToolbarContent {
+        ToolbarItem(id: "workspace-actions", placement: .primaryAction) {
+            WorkspaceToolbarActions(appModel: appModel, navigation: navigation, clipboard: clipboard, settings: settings)
+        }
+    }
+}
+
+private struct WorkspaceSectionLabel: View {
+    let appModel: NearoAppModel
+    let navigation: WorkspaceNavigation
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(appModel.settingsTab != nil ? "Settings" : appModel.selectedDevice == nil ? "Devices" :
+                    navigation.visibleSection(for: appModel.selectedDevice).title)
+                .font(.headline)
+            if appModel.settingsTab == nil, let device = appModel.selectedDevice {
+                HStack(spacing: 5) {
+                    ConnectionDot(connected: device.isConnected)
+                    Text(device.name)
+                }
+                .font(.caption).foregroundStyle(.secondary)
+                .accessibilityLabel("\(device.name), \(device.status.rawValue)")
+            }
+        }
+        .lineLimit(1)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct WorkspaceToolbarActions: View {
+    let appModel: NearoAppModel
+    @Bindable var navigation: WorkspaceNavigation
+    let clipboard: (DeviceViewModel) -> Void
+    let settings: () -> Void
+
+    var body: some View {
+        let device = appModel.selectedDevice
+        let inSettings = appModel.settingsTab != nil
+        let prompt = inSettings ? nil : navigation.visibleSection(for: device).searchPrompt
+        HStack(spacing: 8) {
+            ZStack {
+                if let prompt {
+                    WorkspaceSearch(placeholder: prompt, query: $navigation.searchText)
+                }
+            }
+            .frame(width: 180, height: WorkspaceSearch.toolbarHeight)
+            HStack(spacing: 0) {
+                if let device {
                     Group {
-                        toolbarButton("Ring phone", .ring) { device.findMyPhone() }
-                        toolbarButton("Share clipboard", .clipboard) { clipboardDevice = device }
-                        toolbarButton("Send files", .send) { device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name)) }
+                        button("Ring phone", .ring) { device.findMyPhone() }
+                        button("Share clipboard", .clipboard) { clipboard(device) }
+                        button("Send files", .send) { device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name)) }
                     }
                     .disabled(!device.isConnected)
                 }
-                toolbarButton("Settings", .settings, action: settings)
+                button("Settings", .settings, action: settings)
             }
+            .glassCapsule()
         }
+        .opacity(inSettings ? 0 : 1)
+        .disabled(inSettings)
+        .allowsHitTesting(!inSettings)
+        .accessibilityHidden(inSettings)
+        .transaction { $0.animation = nil }
     }
 
-    private var sectionTitle: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
-            VStack(spacing: 1) {
-                Text(appModel.settingsTab != nil ? "Settings" : appModel.selectedDevice == nil ? "Devices" : visibleSection.title)
-                    .font(.headline)
-                if appModel.settingsTab == nil, let device = appModel.selectedDevice {
-                    HStack(spacing: 5) {
-                        ConnectionDot(connected: device.isConnected)
-                        Text(device.name)
-                    }
-                    .font(.caption).foregroundStyle(.secondary)
-                    .accessibilityLabel("\(device.name), \(device.status.rawValue)")
-                }
-            }
-            .lineLimit(1)
-            .padding(.horizontal, 12)
-            .fixedSize()
-        }
-    }
-
-    private func toolbarButton(_ title: String, _ icon: WorkspaceIcon, action: @escaping () -> Void) -> some View {
+    private func button(_ title: String, _ icon: WorkspaceIcon, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label { Text(title) } icon: { icon.view(17) }
+            icon.view(17).frame(width: WorkspaceSearch.toolbarHeight, height: WorkspaceSearch.toolbarHeight).contentShape(.rect)
         }
-        .labelStyle(.iconOnly)
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
         .help(title)
     }
 }

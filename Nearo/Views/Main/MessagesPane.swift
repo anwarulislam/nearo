@@ -10,7 +10,7 @@ struct MessagesPane: View {
     /// Opens on a new message, for design snapshots.
     var startsComposing = false
     @State private var selectedThreadId: Int64?
-    @State private var searchText = ""
+    var searchText = ""
     @State private var isComposing = false
     @State private var composingRecipient: (number: String, name: String?)?
     /// The conversation to go back to when a new message is cancelled.
@@ -125,11 +125,13 @@ struct MessagesPane: View {
     private var threadList: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                WorkspaceSearch(placeholder: "Search conversations", query: $searchText)
+                Text("Conversations").font(.headline)
+                Spacer()
                 WorkspaceIconButton(title: "New message", icon: .edit, action: startComposing)
                     .keyboardShortcut("n", modifiers: .command)
             }
-            .padding(10)
+            .padding(.horizontal, WorkspaceSplitMetrics.listInset)
+            .padding(.vertical, 10)
 
             List(selection: $selectedThreadId) {
                 if isComposing {
@@ -143,13 +145,13 @@ struct MessagesPane: View {
                             .fontWeight(.semibold)
                         Spacer()
                     }
-                    .padding(.vertical, 4)
+                    .workspaceListRow(selected: selectedThreadId == Self.draftTag)
                     .tag(Self.draftTag)
                 }
                 if searchText.isEmpty {
                     ForEach(filteredThreads) { thread in
                         ThreadRow(thread: thread, device: device)
-                            .workspaceListRow()
+                            .workspaceListRow(selected: selectedThreadId == thread.id)
                             .tag(thread.id)
                     }
                 } else {
@@ -157,7 +159,7 @@ struct MessagesPane: View {
                         Section("Conversations") {
                             ForEach(filteredThreads) { thread in
                                 ThreadRow(thread: thread, device: device)
-                                    .workspaceListRow()
+                                    .workspaceListRow(selected: selectedThreadId == thread.id)
                                     .tag(thread.id)
                             }
                         }

@@ -117,6 +117,19 @@ final class WebAccessTests: XCTestCase {
         try await waitUntil {
             try await js("document.querySelector('.device-description h1')?.textContent === 'Pixel 9 Pro'") as? Bool == true
         }
+        try await waitUntil {
+            try await js("""
+                (() => {
+                  const logo = document.querySelector('.sidebar-header img');
+                  const toggle = document.querySelector('.sidebar-header button');
+                  if (!logo?.naturalWidth || !toggle) return false;
+                  const centerY = el => { const r = el.getBoundingClientRect(); return r.y + r.height / 2; };
+                  return Math.abs(centerY(logo) - centerY(toggle)) <= 1
+                    && !!document.querySelector('.window-title .device-status')
+                    && !document.querySelector('.top-actions .connection');
+                })()
+                """) as? Bool == true
+        }
         let clock = try await js("document.querySelector('.phone-time').textContent") as? String
         XCTAssertEqual(clock, phone.handset.time(at: .now))
         let round = try await js("""

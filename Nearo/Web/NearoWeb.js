@@ -109,12 +109,12 @@ const avatar = (p) =>
         )
   }</span>`;
 const search = (placeholder) =>
-  `<label class="search">${icon("search")}<input id="search" value="${esc(state.search)}" placeholder="${esc(
+  `<label class="search">${icon("search")}<input id="search" placeholder="${esc(
     placeholder
   )}" aria-label="${esc(placeholder)}"></label>`;
 const match = (...values) => values.join(" ").toLocaleLowerCase().includes(state.search.toLocaleLowerCase());
 const available = (page) =>
-  d.online || page === "Overview" || (page === "Calls" && d.calls) || (page === "Contacts" && d.contacts) || (page === "Photos" && d.photos);
+  d.online || page === "Overview" || (page === "Calls" && (d.calls || d.canSyncCalls)) || (page === "Contacts" && d.contacts) || (page === "Photos" && d.photos);
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
@@ -189,11 +189,11 @@ function sidebar() {
       )
       .join("");
   const nearby = devices.filter((p) => p.status === "Nearby");
-  return `<div class="windowbar">${ib(
+  return `<div class="sidebar-header"><div class="brand"><img src="/nearo-logo.png" width="30" height="30" alt=""><strong>Nearo</strong></div>${ib(
     "Hide sidebar",
     "sidebar",
     "collapse"
-  )}</div><div class="brand"><div class="brandmark">${icon("nearby")}</div><strong>Nearo</strong></div>
+  )}</div>
         <div class="section-label">My devices</div>${rows(devices.filter((p) => p.status !== "Nearby"))}
         ${nearby.length ? '<div class="section-label mt">Nearby</div>' + rows(nearby) : ""}
         ${
@@ -216,23 +216,21 @@ function sidebar() {
           "plus"
         )}<span>Connect a device</span></button><button class="nav ${
     state.page === "Settings" ? "active" : ""
-  }" data-page="Settings">${icon("settings")}<span>Settings</span></button><div class="local">${icon(
-    "shield"
-  )} This Mac</div></div>`;
+  }" data-page="Settings">${icon("settings")}<span>Settings</span></button></div>`;
 }
+const searchPrompts = { Contacts: "Search contacts", Messages: "Search conversations", Photos: "Search photos", Calls: "Search calls" };
 function toolbar() {
+  const prompt = d.id && available(state.page) && searchPrompts[state.page];
   return `<div class="crumb"><button class="iconbtn mobile-toggle" data-action="sidebar" aria-label="Show sidebar">${icon(
     "sidebar"
   )}</button><button class="iconbtn expand-sidebar" data-action="collapse" aria-label="Show sidebar">${icon(
     "sidebar"
-  )}</button><div class="window-title"><b>${esc(state.page)}</b><small>${esc(
+  )}</button><div class="window-title"><b>${esc(state.page)}</b><small>${d.id && state.page !== "Settings" ? `<span class="device-status" role="img" aria-label="${esc(d.status)}" title="${esc(d.status)}">${dot(d.online)}</span>` : ""}${esc(
     state.page === "Settings" ? "Nearo" : d.name || "Devices"
   )}</small></div></div>
-        <div class="top-actions">${
+        <div class="top-actions">${prompt ? search(prompt) : ""}${
           d.id && state.page !== "Settings"
-            ? `<span class="connection">${dot(d.online)}${esc(
-                d.status
-              )}</span><span class="toolbar-sep"></span>${ib("Ring phone", "ring", "ring", !d.online)}${ib(
+            ? `${ib("Ring phone", "ring", "ring", !d.online)}${ib(
                 "Share clipboard",
                 "clipboard",
                 "clipboard",
@@ -388,17 +386,15 @@ function deviceState() {
   );
 }
 const listRow = (p, active, action, sub) =>
-  `<button class="person ${active ? "active" : ""}" data-action="${action}" data-id="${esc(p.id)}">${avatar(
+  `<button class="person ${active ? "active" : ""}" aria-pressed="${active}" data-action="${action}" data-id="${esc(p.id)}">${avatar(
     p
-  )}<span class="grow"><b>${esc(p.name)}</b><small>${esc(sub)}</small></span></button>`;
+  )}<span class="grow"><b>${esc(p.name)}</b><small>${esc(sub)}</small></span>${active ? `<span class="check">${icon("check")}</span>` : ""}</button>`;
 function messages() {
   const threads = info.threads || [];
   const t = threads.find((t) => t.id === info.thread);
   const list = threads.filter((t) => match(t.name, t.snippet, ...t.addresses));
   const sims = info.sims || [];
-  return `<div class="split"><div class="listpane"><div class="list-top">${search(
-    "Search conversations"
-  )}${ib("New message", "edit", "newSMS")}${ib(
+  return `<div class="split"><div class="listpane"><div class="list-top">${ib("New message", "edit", "newSMS")}${ib(
     "Sync messages",
     "refresh",
     "refreshMessages"
@@ -441,22 +437,23 @@ function messages() {
         }</div></div>`;
 }
 function calls() {
-  const rows = (info.calls || []).map((call) => {
+  const rows = (info.calls || []).filter((c) => match(c.caller, c.number, c.kind)).map((call) => {
     const subtitle = call.number && call.caller !== call.number ? call.kind + " · " + call.number : call.kind;
     return `<div class="transfer"><span class="tile-icon">${icon("call")}</span><div class="grow"><b>${esc(
       call.caller
     )}</b><small>${esc(subtitle)}</small></div><small>${esc(date(call.date))}</small></div>`;
   });
-  return head("Calls", "Calls received by Nearo while " + d.name + " is connected.") +
+  const status = info.syncing ? "Reading call history over Bluetooth…" : info.syncMessage || "Recent calls on " + d.name;
+  return head("Calls", status, button("Sync calls", "refresh", "syncCalls", "", "", !d.canSyncCalls || info.syncing)) +
     `<div class="card grouped">${rows.join("") || empty(
-      "No calls yet. Enable call notifications and grant KDE Connect phone and call log permissions on your phone."
+      state.search ? "No matching calls" : "Allow contact and call history sharing for this Mac in your phone’s Bluetooth settings."
     )}</div>`;
 }
 
 function contacts() {
   const list = (info.contacts || []).filter((c) => match(c.name, ...c.numbers, ...c.emails));
   const c = list.find((c) => c.id === state.contact) || list[0];
-  return `<div class="split"><div class="listpane"><div class="list-top">${search("Search contacts")}${ib(
+  return `<div class="split"><div class="listpane"><div class="list-top">${ib(
     "Sync contacts",
     "refresh",
     "refreshContacts",
@@ -519,7 +516,7 @@ function photos() {
       "Photos and albums on " + d.name,
       button("Refresh", "refresh", "refreshPhotos", "", "", !d.online || info.loading)
     ) +
-    `<div class="toolbar">${search("Search photos…")}<div class="filters">${albums
+    `<div class="toolbar"><div class="filters">${albums
       .map(
         (f) =>
           `<button class="filter ${state.album === f ? "active" : ""}" data-action="album" data-id="${esc(
@@ -802,7 +799,15 @@ const draftKey = () => JSON.stringify([d.id, info.thread]);
 function render() {
   appearance();
   replace($("sidebar"), sidebar());
+  const activeSearch = document.activeElement?.id === "search" ? document.activeElement : null;
+  const selection = activeSearch && [activeSearch.selectionStart, activeSearch.selectionEnd];
   replace($("topbar"), toolbar());
+  const input = $("search");
+  if (input && input.value !== state.search) input.value = state.search;
+  if (input && activeSearch && activeSearch !== input) {
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(...selection);
+  }
   const content = $("content");
   content.dataset.view = state.page;
   const key = [state.device, state.page, info.thread].join("/");
@@ -899,6 +904,7 @@ async function refresh() {
       for (const id of state.selection) if (!ids.has(id)) state.selection.delete(id);
     }
     render();
+    if (state.page === "Calls" && info.needsSync) await act("loadCalls");
     if (state.page === "Messages" && d.online && info.thread) {
       state.thread = info.thread;
       const threadKey = draftKey();
@@ -1242,6 +1248,7 @@ async function action(name, id, el) {
           "pair",
           "discover",
           "refreshPhotos",
+          "syncCalls",
           "refreshContacts",
           "refreshMessages",
           "earlier",
@@ -1282,6 +1289,13 @@ document.addEventListener("click", async (e) => {
     toast(error.message);
   } finally {
     delete el.dataset.busy;
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f" && $("search") && !$("modal").open) {
+    event.preventDefault();
+    $("search").focus();
+    $("search").select();
   }
 });
 document.addEventListener("input", (e) => {

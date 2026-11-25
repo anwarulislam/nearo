@@ -17,7 +17,7 @@ public struct PhotosPane: View {
     @State private var selectedPhotos: Set<String> = []
     @State private var isDownloading = false
     @State private var downloadStatus = ""
-    @State private var searchText = ""
+    @Binding private var searchText: String
     @State private var selectedFolder: String? = nil
     @State private var previewPhoto: PhonePhoto? = nil
 
@@ -26,8 +26,9 @@ public struct PhotosPane: View {
     @State private var filteredPhotos: [PhonePhoto] = []
     @State private var availableFolders: [String] = ["All"]
 
-    public init(device: DeviceViewModel) {
+    public init(device: DeviceViewModel, searchText: Binding<String> = .constant("")) {
         self.device = device
+        self._searchText = searchText
     }
 
     public var body: some View {
@@ -122,18 +123,10 @@ public struct PhotosPane: View {
                     .glassButton().disabled(device.isLoadingPhotos || !device.isConnected)
             }
 
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 9) {
-                    WorkspaceSearch(placeholder: "Search photos…", query: $searchText)
-                        .frame(minWidth: 150, maxWidth: 260)
-                    folderPicker
-                    Spacer(minLength: 0)
-                    downloadButton
-                }
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack { WorkspaceSearch(placeholder: "Search photos…", query: $searchText); downloadButton }
-                    ScrollView(.horizontal, showsIndicators: false) { folderPicker }
-                }
+            HStack(spacing: 9) {
+                ScrollView(.horizontal, showsIndicators: false) { folderPicker }
+                Spacer(minLength: 0)
+                downloadButton
             }
             HStack {
                 if device.isLoadingPhotos { ProgressView().controlSize(.small) }
