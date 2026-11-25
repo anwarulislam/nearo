@@ -13,6 +13,52 @@ final class WebAccessTests: XCTestCase {
         throw WebFailure("Timed out waiting for the browser workspace at check \(line).")
     }
 
+    func testApacheAuthorizationRequiresExplicitSetup() async throws {
+        // A different HTTP service already owns the desired port.
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        let occupied = try NWListener(using: parameters, on: .any)
+        occupied.newConnectionHandler = { $0.cancel() }
+        occupied.start(queue: .main)
+        defer { occupied.cancel() }
+        try await waitUntil { occupied.port != nil }
+
+        actor Authorization {
+            var calls = 0
+            func cancel() throws { calls += 1; throw CancellationError() }
+        }
+        let authorization = Authorization()
+        let suite = "ApacheSetupTests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let model = NearoAppModel.mock()
+        let access = WebAccess(model: model, defaults: defaults, preferredPort: try XCTUnwrap(occupied.port)) {
+            try await authorization.cancel()
+        }
+        defer {
+            access.setEnabled(false)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        defaults.set(true, forKey: WebAccess.preference)
+        access.restore()
+        try await waitUntil { access.link != nil }
+        guard access.ipAddress?.port == 8765 else { throw XCTSkip("Apache backend port is in use") }
+        let original = access.link
+        let startupCalls = await authorization.calls
+        XCTAssertEqual(startupCalls, 0)
+        await access.setUseApacheAddress(true)
+        let explicitCalls = await authorization.calls
+        XCTAssertEqual(explicitCalls, 1)
+        XCTAssertEqual(access.link, original)
+        XCTAssertFalse(access.usesApacheAddress)
+        XCTAssertNil(access.apacheProblem)
+        await access.setUseApacheAddress(false)
+        access.setEnabled(false)
+        access.setEnabled(true)
+        try await waitUntil { access.link != nil }
+        let finalCalls = await authorization.calls
+        XCTAssertEqual(finalCalls, 1)
+    }
+
     func testBrowserTracksDeviceStateAndDispatchesActions() async throws {
         let model = NearoAppModel.mock()
         let phone = try XCTUnwrap(model.selectedDevice)
@@ -25,7 +71,9 @@ final class WebAccessTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         // A dedicated Apache listener can exercise the reverse-proxy path in this same browser test.
         let proxyPort = ProcessInfo.processInfo.environment["NEARO_TEST_PROXY_PORT"].flatMap(UInt16.init)
-        let access = WebAccess(model: model, defaults: defaults, preferredPort: proxyPort.flatMap(NWEndpoint.Port.init(rawValue:)) ?? .http)
+        let access = WebAccess(model: model, defaults: defaults, preferredPort: proxyPort.flatMap(NWEndpoint.Port.init(rawValue:)) ?? .http) {
+            throw WebFailure("The browser test must not request administrator access.")
+        }
         defer {
             access.setEnabled(false)
             defaults.removePersistentDomain(forName: suite)
@@ -40,6 +88,11 @@ final class WebAccessTests: XCTestCase {
         if let proxyPort {
             XCTAssertEqual(base.port ?? 80, Int(proxyPort))
             XCTAssertEqual(access.ipAddress?.port, 8765)
+            XCTAssertTrue(access.usesApacheAddress)
+            await access.setUseApacheAddress(false)
+            XCTAssertEqual(access.domainAddress?.port, 8765)
+            await access.setUseApacheAddress(true)
+            XCTAssertEqual(access.domainAddress, base)
         }
         XCTAssertEqual(access.domainAddress, base)
         let ip = try XCTUnwrap(access.ipAddress)

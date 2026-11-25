@@ -8,6 +8,13 @@ import Security
 @MainActor @Observable
 final class WebAccess {
     static let preference = "nearoWebAccessEnabled"
+    private static let apachePreference = "nearoUseApacheAddress"
+    private(set) var configuringApache = false
+    private(set) var apacheProblem: String?
+    var usesApacheAddress: Bool {
+        guard let domainAddress, ipAddress?.port == 8765 else { return false }
+        return (domainAddress.port ?? 80) == Int(preferredPort.rawValue)
+    }
     private(set) var enabled = false
     private(set) var link: URL?
     private(set) var ipAddress: URL?
@@ -15,6 +22,7 @@ final class WebAccess {
     private(set) var problem: String?
     private weak var model: NearoAppModel?
     private let defaults: UserDefaults
+    private let installApache: @Sendable () async throws -> Void
     private let preferredPort: NWEndpoint.Port
     @ObservationIgnored private var listener: NWListener?
     @ObservationIgnored private var clients: [ObjectIdentifier: NWConnection] = [:]
@@ -23,7 +31,9 @@ final class WebAccess {
     private var token = ""
     @ObservationIgnored private var routeID = ""
 
-    init(model: NearoAppModel, defaults: UserDefaults = .standard, preferredPort: NWEndpoint.Port = .http) {
+    init(model: NearoAppModel, defaults: UserDefaults = .standard, preferredPort: NWEndpoint.Port = .http,
+         installApache: @escaping @Sendable () async throws -> Void = ApacheSetup.install) {
+        self.installApache = installApache
         self.preferredPort = preferredPort
         self.model = model
         self.defaults = defaults
@@ -118,11 +128,12 @@ final class WebAccess {
         return url.url!
     }
 
-    private func publishAddresses(port: NWEndpoint.Port, registrationID: String) async {
+    private func publishAddresses(port: NWEndpoint.Port, registrationID: String, probeApache: Bool? = nil) async {
         // Probe the actual port-80 virtual host before handing the browser a private link.
         // The public routing marker is independent of the bearer token.
         var publicPort = port
-        if port == 8765, port != preferredPort {
+        let useProxy = probeApache ?? (defaults.object(forKey: Self.apachePreference) as? Bool ?? true)
+        if useProxy, port == 8765, port != preferredPort {
             let probe = Self.address("127.0.0.1", port: preferredPort).appending(path: ".well-known/nearo")
             var request = URLRequest(url: probe, timeoutInterval: 2)
             request.setValue(Self.hostname + (probe.port.map { ":\($0)" } ?? ""), forHTTPHeaderField: "Host")
@@ -140,6 +151,35 @@ final class WebAccess {
         guard registrationID == routeID, listener?.port == port else { return }
         ipAddress = Self.address("127.0.0.1", port: port)
         link = Self.address(Self.hostname, port: publicPort, token: token)
+    }
+
+    func setUseApacheAddress(_ use: Bool) async {
+        guard !configuringApache, enabled, let port = listener?.port, port == 8765, link != nil else { return }
+        let id = routeID
+        configuringApache = true
+        apacheProblem = nil
+        defer { configuringApache = false }
+        await publishAddresses(port: port, registrationID: id, probeApache: use)
+        guard routeID == id else { return }
+        if use && !usesApacheAddress {
+            do {
+                try await installApache()
+                // Apache may still be handing off connections after a graceful reload.
+                for _ in 0..<8 {
+                    guard routeID == id else { return }
+                    await publishAddresses(port: port, registrationID: id, probeApache: true)
+                    if usesApacheAddress { break }
+                    try await Task.sleep(for: .milliseconds(250))
+                }
+                guard routeID == id else { return }
+                guard usesApacheAddress else { throw WebFailure("Apache hasn’t routed nearo.local to Nearo. Your address with a port is still available.") }
+            } catch is CancellationError { return }
+            catch {
+                if routeID == id { apacheProblem = error.localizedDescription }
+                return
+            }
+        }
+        defaults.set(use, forKey: Self.apachePreference)
     }
 
     isolated deinit {
@@ -165,6 +205,7 @@ final class WebAccess {
         ipAddress = nil
         link = nil
         problem = nil
+        apacheProblem = nil
     }
 
     private func accept(_ client: NWConnection) {
