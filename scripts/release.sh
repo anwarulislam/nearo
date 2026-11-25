@@ -3,6 +3,7 @@
 # Builds the release disk images: one for Apple Silicon, one for Intel.
 #
 #   scripts/release.sh            build both DMGs into dist/
+#   scripts/release.sh --beta N   build DMGs and ZIPs for beta build N
 #   scripts/release.sh --publish  also create the GitHub release for this version
 #
 # The version comes from the Xcode project (MARKETING_VERSION). Release notes
@@ -19,10 +20,17 @@ BUILD="$(mktemp -d)"
 trap 'rm -rf "$BUILD"' EXIT
 
 VERSION=$(xcodebuild -project Nearo.xcodeproj -target Nearo -configuration Release -showBuildSettings 2>/dev/null \
-  | awk -F' = ' '/ MARKETING_VERSION = / { print $2; exit }')
+  | awk -F' = ' '/ MARKETING_VERSION = / { print $2 }')
 MIN_MACOS=$(xcodebuild -project Nearo.xcodeproj -target Nearo -configuration Release -showBuildSettings 2>/dev/null \
-  | awk -F' = ' '/ MACOSX_DEPLOYMENT_TARGET = / { print $2; exit }')
+  | awk -F' = ' '/ MACOSX_DEPLOYMENT_TARGET = / { print $2 }')
 [[ -n "$VERSION" ]] || { echo "Could not read MARKETING_VERSION" >&2; exit 1; }
+
+build_settings=()
+if [[ ${1:-} == --beta ]]; then
+  [[ $# == 2 && $2 == <1-> ]] || { echo "Usage: scripts/release.sh --beta BUILD_NUMBER" >&2; exit 2; }
+  build_settings=("CURRENT_PROJECT_VERSION=$2")
+  VERSION="$VERSION-beta.$2"
+fi
 
 mkdir -p "$DIST"
 echo "Nearo $VERSION (macOS $MIN_MACOS+)"
@@ -39,7 +47,7 @@ for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
     ARCHS="$arch" ONLY_ACTIVE_ARCH=NO \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
     DEPLOYMENT_POSTPROCESSING=YES ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO \
-    build -quiet
+    "${build_settings[@]}" build -quiet
 
   app="$derived/Build/Products/Release/Nearo.app"
   binary="$app/Contents/MacOS/Nearo"
