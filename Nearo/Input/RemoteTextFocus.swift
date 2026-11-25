@@ -8,11 +8,21 @@ final class RemoteTextFocus {
     private(set) var token = ""
     var onChange: ((String) -> Void)?
     private var timer: Timer?
+    private var observer: AXObserver?
+    private var observedPID: pid_t?
+    private var appActivation: NSObjectProtocol?
     private var mouseMonitor: Any?
     private var localMonitor: Any?
 
     func start() {
         guard timer == nil else { return }
+        observeFrontmostApp()
+        appActivation = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.observeFrontmostApp()
+            self?.refresh()
+        }
         let clicked: (NSEvent) -> Void = { [weak self] event in
             guard let self, let point = event.cgEvent?.location else { return }
             let clickToken = self.token
@@ -27,12 +37,44 @@ final class RemoteTextFocus {
             return event
         }
         refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            // Some custom and web controls omit focus-change notifications.
+            self?.observeFrontmostApp()
             self?.refresh()
         }
     }
 
+    private func observeFrontmostApp() {
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != observedPID else { return }
+        removeFocusObserver()
+        observedPID = pid
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.15)
+        var next: AXObserver?
+        let result = AXObserverCreate(pid, { _, _, _, context in
+            guard let context else { return }
+            Unmanaged<RemoteTextFocus>.fromOpaque(context).takeUnretainedValue().refresh()
+        }, &next)
+        guard result == .success, let next else { return }
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        AXObserverAddNotification(next, app, kAXFocusedUIElementChangedNotification as CFString, context)
+        AXObserverAddNotification(next, app, kAXFocusedWindowChangedNotification as CFString, context)
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(next), .commonModes)
+        observer = next
+    }
+
+    private func removeFocusObserver() {
+        if let observer {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+        }
+        observer = nil
+        observedPID = nil
+    }
+
     func stop() {
+        removeFocusObserver()
+        if let appActivation { NSWorkspace.shared.notificationCenter.removeObserver(appActivation) }
+        appActivation = nil
         timer?.invalidate()
         timer = nil
         if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
@@ -65,7 +107,16 @@ final class RemoteTextFocus {
     }
 
     func refresh(click: CGPoint? = nil) {
-        let focused = elementAttribute(system, kAXFocusedUIElementAttribute)
+        var value: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(system, kAXFocusedUIElementAttribute as CFString, &value)
+        // An unresponsive app has not necessarily blurred its text field.
+        guard status == .success || status == .noValue || status == .attributeUnsupported else { return }
+        let focused: AXUIElement?
+        if let value, CFGetTypeID(value) == AXUIElementGetTypeID() {
+            focused = (value as! AXUIElement)
+        } else {
+            focused = nil
+        }
         let field = focused.flatMap { editable($0) ? $0 : nil }
         let repeatedClick = click.flatMap { point in field.map { hitField($0, point) } } ?? false
         if let field, let previous, CFEqual(field, previous), !repeatedClick { return }
