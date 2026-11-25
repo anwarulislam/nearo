@@ -51,6 +51,9 @@ public final class DeviceViewModel: Identifiable, Hashable {
     /// The phone's contacts, for names and photos instead of numbers.
     public var contacts = ContactBook()
     var calls: [CallEntry] = []
+    var isSyncingCalls = false
+    var callSyncMessage: String?
+    var onSyncCalls: ((_ automatic: Bool) -> Void)?
     /// The phone's photos gallery.
     public var photos: [PhonePhoto] = []
     public var isLoadingPhotos: Bool = false
