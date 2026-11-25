@@ -7,6 +7,18 @@ import SwiftUI
 
 @MainActor
 final class NearoAppDelegate: NSObject, NSApplicationDelegate {
+    var menuModel: NearoAppModel?
+    var mainWindowAction: OpenWindowAction?
+    private var statusMenu: StatusMenuController?
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if let menuModel {
+            statusMenu = StatusMenuController(model: menuModel) { [weak self] in self?.mainWindowAction?(id: "main") }
+        }
+    }
+
     /// Finish drive work before a menu action enters AppKit’s modal termination loop.
     static func quit() {
         if PhoneFilesController.shared.prepareToQuit(completion: { NSApp.terminate(nil) }) {
@@ -24,6 +36,7 @@ final class NearoAppDelegate: NSObject, NSApplicationDelegate {
 struct NearoApp: App {
     @NSApplicationDelegateAdaptor(NearoAppDelegate.self) private var delegate
     @State private var appModel: NearoAppModel
+    @Environment(\.openWindow) private var openWindow
 
     init() {
         #if DEBUG
@@ -36,6 +49,7 @@ struct NearoApp: App {
         if isDemo {
             let demo = NearoAppModel.mock()
             _appModel = State(initialValue: demo)
+            delegate.menuModel = demo
             demo.webAccess.restore()
             PhoneFilesController.shared.showDemoDrive(for: "mock_phone")
             if ProcessInfo.processInfo.arguments.contains("-NearoDemoRinging") ||
@@ -60,6 +74,8 @@ struct NearoApp: App {
         // would connect to the phone next to the real Nearo and unmount its
         // phone drive as a "leftover".
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return }
+
+        delegate.menuModel = .shared
 
         // Eagerly initialize identity on main thread
         _ = DeviceIdentity.shared
@@ -89,13 +105,9 @@ struct NearoApp: App {
     }
 
     var body: some Scene {
-        MenuBarExtra("Nearo", systemImage: appModel.statusMenuBarSystemImageName) {
-            MenuBarView(appModel: appModel)
-                .nearoMotionPreference()
-        }
-        .menuBarExtraStyle(.window)
-
-        Window("Nearo", id: "main") {
+        // The AppKit status panel uses the same SwiftUI scene even after its last window closes.
+        delegate.mainWindowAction = openWindow
+        return Window("Nearo", id: "main") {
             MainWindowView(appModel: appModel, initialSection: Self.demoSection ?? .overview)
                 .nearoMotionPreference()
         }

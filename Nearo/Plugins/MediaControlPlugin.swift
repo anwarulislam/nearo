@@ -6,6 +6,21 @@
 import Foundation
 import Combine
 
+/// The last position reported by the player and the clock used to advance it between packets.
+struct PlaybackTimeline: Sendable, Equatable {
+    var length = 0
+    var position = 0
+    var reportedAt = Date.distantPast
+    var rate = 1.0
+    var canSeek = false
+
+    func milliseconds(at date: Date, playing: Bool) -> Int {
+        let elapsed = playing && reportedAt != .distantPast ? max(0, date.timeIntervalSince(reportedAt)) : 0
+        let projected = max(0, Double(position) + elapsed * rate * 1000)
+        return projected >= Double(length) ? max(0, length) : Int(projected)
+    }
+}
+
 /// What the phone's media player is currently doing.
 public struct NowPlaying: Sendable, Equatable {
     public var player: String = ""
@@ -13,10 +28,18 @@ public struct NowPlaying: Sendable, Equatable {
     public var artist: String = ""
     public var album: String = ""
 
+    var timeline = PlaybackTimeline()
+
     /// Track length in milliseconds, 0 when unknown (live streams).
-    public var length: Int = 0
+    public var length: Int {
+        get { timeline.length }
+        set { timeline.length = newValue }
+    }
     /// Playback position in milliseconds.
-    public var position: Int = 0
+    public var position: Int {
+        get { timeline.position }
+        set { timeline.position = newValue }
+    }
 
     public var isPlaying: Bool = false
     public var volume: Int = 0
@@ -25,7 +48,10 @@ public struct NowPlaying: Sendable, Equatable {
     public var canPause: Bool = false
     public var canGoNext: Bool = false
     public var canGoPrevious: Bool = false
-    public var canSeek: Bool = false
+    public var canSeek: Bool {
+        get { timeline.canSeek }
+        set { timeline.canSeek = newValue }
+    }
 
     public var hasTrack: Bool { !title.isEmpty }
 
@@ -76,20 +102,41 @@ public final class MediaControlPlugin: ObservableObject, TetherPlugin, @unchecke
         guard packet.type == "kdeconnect.mpris",
               let deviceId = connection.peerDeviceInfo?.deviceId else { return }
 
-        let playerList = packet.stringArray(for: "playerList")
-        if !playerList.isEmpty {
-            players[deviceId] = playerList
+        if packet.has("playerList") {
+            let list = packet.stringArray(for: "playerList")
+            players[deviceId] = list
+            guard let player = nowPlaying[deviceId]?.player, list.contains(player) else {
+                nowPlaying.removeValue(forKey: deviceId)
+                albumArt.removeValue(forKey: deviceId)
+                albumArtURLs.removeValue(forKey: deviceId)
+                if let first = list.first { requestMetadata(first, connection: connection) }
+                return
+            }
+            requestMetadata(player, connection: connection)
+            return
         }
 
         var state = nowPlaying[deviceId] ?? NowPlaying()
-
-        if let player = packet.string(for: "player") { state.player = player }
+        let newPlayer = packet.string(for: "player") ?? state.player
+        let newTitle = packet.string(for: "title") ?? state.title
+        if newPlayer != state.player || newTitle != state.title {
+            state.timeline = PlaybackTimeline()
+        }
+        let now = Date()
+        if packet.has("pos") || packet.has("isPlaying") || packet.has("rate") {
+            state.position = packet.has("pos") ? packet.int(for: "pos") : state.timeline.milliseconds(at: now, playing: state.isPlaying)
+            state.timeline.reportedAt = now
+        }
+        if packet.has("rate") {
+            let rate = packet.double(for: "rate", default: 1)
+            state.timeline.rate = rate.isFinite ? rate : 1
+        }
+        state.player = newPlayer
         if let title = packet.string(for: "title") { state.title = title }
         if let artist = packet.string(for: "artist") { state.artist = artist }
         if let album = packet.string(for: "album") { state.album = album }
 
         if packet.body["length"] != nil { state.length = packet.int(for: "length") }
-        if packet.body["pos"] != nil { state.position = packet.int(for: "pos") }
         if packet.body["volume"] != nil { state.volume = packet.int(for: "volume") }
         if packet.body["isPlaying"] != nil { state.isPlaying = packet.bool(for: "isPlaying") }
 
@@ -131,15 +178,22 @@ public final class MediaControlPlugin: ObservableObject, TetherPlugin, @unchecke
     // MARK: - Commands
 
     public func requestState(connection: DeviceConnection) {
-        let packet = NetworkPacket(
-            type: "kdeconnect.mpris.request",
-            body: [
-                "requestPlayerList": true,
-                "requestNowPlaying": true,
-                "requestVolume": true
-            ]
-        )
-        connection.send(packet: packet)
+        connection.send(packet: NetworkPacket(type: "kdeconnect.mpris.request", body: ["requestPlayerList": true]))
+    }
+
+    private func requestMetadata(_ player: String, connection: DeviceConnection) {
+        connection.send(packet: NetworkPacket(type: "kdeconnect.mpris.request",
+            body: ["player": player, "requestNowPlaying": true, "requestVolume": true]))
+    }
+
+    func setPosition(_ milliseconds: Int, connection: DeviceConnection) {
+        guard let id = connection.peerDeviceInfo?.deviceId, var state = nowPlaying[id],
+              !state.player.isEmpty, state.canSeek, state.length > 0 else { return }
+        state.position = min(max(0, milliseconds), state.length)
+        state.timeline.reportedAt = .now
+        nowPlaying[id] = state
+        connection.send(packet: NetworkPacket(type: "kdeconnect.mpris.request",
+            body: ["SetPosition": state.position, "player": state.player]))
     }
 
     /// Sends a transport action: Play, Pause, PlayPause, Next or Previous.
