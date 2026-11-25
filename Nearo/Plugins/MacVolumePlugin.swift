@@ -1,6 +1,6 @@
 //
 //  MacVolumePlugin.swift
-//  Tether
+//  Nearo
 //
 //  KDE Connect's volume panel on the phone, controlling this Mac: the phone
 //  asks for the Mac's outputs ("sinks") and sets their volume and mute. Like
@@ -13,7 +13,7 @@
 import CoreAudio
 import Foundation
 
-public final class MacVolumePlugin: TetherPlugin, @unchecked Sendable {
+public final class MacVolumePlugin: NearoPlugin, @unchecked Sendable {
     static let requestType = "kdeconnect.systemvolume.request"
     static let reportType = "kdeconnect.systemvolume"
     /// The one sink the phone sees: whichever device is the Mac's output.
@@ -21,7 +21,7 @@ public final class MacVolumePlugin: TetherPlugin, @unchecked Sendable {
 
     public let supportedPacketTypes = [requestType]
 
-    private let queue = DispatchQueue(label: "com.subhashh.tether.macvolume")
+    private let queue = DispatchQueue(label: "com.nearo.macvolume")
     private var connections: [String: DeviceConnection] = [:]
     private var listening = false
     private var watchedDevice: AudioObjectID?
@@ -49,7 +49,7 @@ public final class MacVolumePlugin: TetherPlugin, @unchecked Sendable {
         guard packet.type == Self.requestType else { return }
         queue.async {
             if packet.has("requestSinks") {
-                TetherLog("[MacVolume] \(connection.peerDeviceInfo?.deviceName ?? "Phone") asked for this Mac's volume")
+                NearoLog("[MacVolume] \(connection.peerDeviceInfo?.deviceName ?? "Phone") asked for this Mac's volume")
                 self.startListening()
                 connection.send(packet: self.sinkList())
                 return

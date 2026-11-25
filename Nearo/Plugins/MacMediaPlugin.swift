@@ -1,6 +1,6 @@
 //
 //  MacMediaPlugin.swift
-//  Tether
+//  Nearo
 //
 //  This Mac as a media player in KDE Connect's Multimedia control on the
 //  phone: play, pause, next and previous for whatever is playing on the Mac,
@@ -17,14 +17,14 @@
 
 import Foundation
 
-public final class MacMediaPlugin: TetherPlugin, @unchecked Sendable {
+public final class MacMediaPlugin: NearoPlugin, @unchecked Sendable {
     static let requestType = "kdeconnect.mpris.request"
     static let reportType = "kdeconnect.mpris"
     static let playerName = "This Mac"
 
     public let supportedPacketTypes = [requestType]
 
-    private let queue = DispatchQueue(label: "com.subhashh.tether.macmedia")
+    private let queue = DispatchQueue(label: "com.anwarulislam.nearo.macmedia")
     private var connections: [String: DeviceConnection] = [:]
     private let reader = NowPlayingReader.shared
 
@@ -63,9 +63,9 @@ public final class MacMediaPlugin: TetherPlugin, @unchecked Sendable {
 
     private func handle(_ packet: NetworkPacket, from connection: DeviceConnection) {
         let fields = packet.body.filter { $0.key != "player" }.map { "\($0.key)=\($0.value.value)" }.sorted()
-        TetherLog("[MacMedia] Request: \(fields.joined(separator: ", "))")
+        NearoLog("[MacMedia] Request: \(fields.joined(separator: ", "))")
         if packet.bool(for: "requestPlayerList") || packet.string(for: "player") != Self.playerName {
-            TetherLog("[MacMedia] \(connection.peerDeviceInfo?.deviceName ?? "Phone") asked for this Mac's players")
+            NearoLog("[MacMedia] \(connection.peerDeviceInfo?.deviceName ?? "Phone") asked for this Mac's players")
             connection.send(packet: NetworkPacket(type: Self.reportType, body: [
                 "playerList": [Self.playerName],
                 "supportAlbumArtPayload": true,
@@ -121,7 +121,7 @@ public final class MacMediaPlugin: TetherPlugin, @unchecked Sendable {
         }
         guard let key else { return }
         if !InputSynthesizer.shared.pressMediaKey(key) {
-            TetherLog("[MacMedia] No Accessibility access for media keys; some players will ignore \(action)")
+            NearoLog("[MacMedia] No Accessibility access for media keys; some players will ignore \(action)")
             MediaRemote.send(fallback)
         }
     }
@@ -155,7 +155,7 @@ public final class MacMediaPlugin: TetherPlugin, @unchecked Sendable {
     /// Sends the artwork as a payload, the way KDE Connect transfers files.
     private func sendArtwork(_ url: String, to connection: DeviceConnection) {
         guard let artwork = reader.artwork(named: url) else { return }
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("tether-artwork-\(UUID().uuidString)")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("nearo-artwork-\(UUID().uuidString)")
         guard (try? artwork.data.write(to: file)) != nil else { return }
 
         let id = UUID()

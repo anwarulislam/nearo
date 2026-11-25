@@ -16,7 +16,7 @@ import AppKit
 
 @MainActor
 @Suite struct MarketingCaptures {
-    static let outputDirectory = testEnvironmentValue("MARKETING_DIR")
+    static let outputDirectory = ProcessInfo.processInfo.environment["NEARO_MARKETING_DIR"]
 
     @Test(.enabled(if: outputDirectory != nil))
     func captureScreens() async throws {

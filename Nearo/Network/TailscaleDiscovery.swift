@@ -1,14 +1,14 @@
 //
 //  TailscaleDiscovery.swift
-//  Tether
+//  Nearo
 //
-//  Finds the user's own phones on their Tailscale network, so Tether can reach
+//  Finds the user's own phones on their Tailscale network, so Nearo can reach
 //  them when they're not on the same Wi-Fi. Tailscale doesn't carry the UDP
 //  broadcasts KDE Connect discovery relies on, but it does carry unicast, so
 //  sending our identity straight to each phone's tailnet address is enough for
 //  the phone to connect back.
 //
-//  Everything comes from the local `tailscale status --json`; Tether never
+//  Everything comes from the local `tailscale status --json`; Nearo never
 //  talks to Tailscale's servers.
 //
 
@@ -30,7 +30,7 @@ public struct TailscalePeer: Sendable, Equatable, Identifiable {
 
 public nonisolated enum TailscaleDiscovery {
     /// Settings › General › "Find devices over Tailscale". On unless turned off.
-    public static let enabledKey = "tether_tailscale_discovery"
+    public static let enabledKey = "nearo_tailscale_discovery"
 
     public static var isEnabled: Bool {
         UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true
@@ -85,7 +85,7 @@ public nonisolated enum TailscaleDiscovery {
         return .running(selfIP: selfIP, phones: phones)
     }
 
-    /// Tether's sockets are IPv4; Tailscale gives every device a stable 100.x address.
+    /// Nearo's sockets are IPv4; Tailscale gives every device a stable 100.x address.
     private static func firstIPv4(_ value: Any?) -> String? {
         (value as? [String])?.first { !$0.contains(":") }
     }
@@ -114,7 +114,7 @@ public nonisolated enum TailscaleDiscovery {
 
         // Read concurrently so a large status can't fill the pipe and stall the CLI.
         var data = Data()
-        let reader = DispatchQueue(label: "com.subhashh.tether.tailscale.read")
+        let reader = DispatchQueue(label: "com.anwarulislam.nearo.tailscale.read")
         reader.async { data = output.fileHandleForReading.readDataToEndOfFile() }
 
         if finished.wait(timeout: .now() + timeout) == .timedOut {

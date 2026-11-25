@@ -27,7 +27,7 @@ enum PhoneFilesMethod: String, CaseIterable, Identifiable {
 final class PhoneFilesController {
     static let shared = PhoneFilesController()
 
-    private static let enabledKey = "tether_files_enabled"
+    private static let enabledKey = "nearo_files_enabled"
 
     /// Mounts connected phones as drives.
     var isEnabled: Bool {
@@ -160,21 +160,21 @@ final class PhoneFilesController {
     // MARK: - Settings per phone
 
     func method(for deviceId: String) -> PhoneFilesMethod {
-        UserDefaults.standard.string(forKey: "tether_files_method_\(deviceId)").flatMap(PhoneFilesMethod.init) ?? .sftp
+        UserDefaults.standard.string(forKey: "nearo_files_method_\(deviceId)").flatMap(PhoneFilesMethod.init) ?? .sftp
     }
 
     func setMethod(_ method: PhoneFilesMethod, for deviceId: String) {
-        UserDefaults.standard.set(method.rawValue, forKey: "tether_files_method_\(deviceId)")
+        UserDefaults.standard.set(method.rawValue, forKey: "nearo_files_method_\(deviceId)")
         reconfigure(deviceId)
     }
 
     func adbAddress(for deviceId: String) -> String {
-        UserDefaults.standard.string(forKey: "tether_files_adb_\(deviceId)") ?? ""
+        UserDefaults.standard.string(forKey: "nearo_files_adb_\(deviceId)") ?? ""
     }
 
     func setADBAddress(_ address: String, for deviceId: String) {
         let trimmed = address.trimmingCharacters(in: .whitespaces)
-        UserDefaults.standard.set(trimmed, forKey: "tether_files_adb_\(deviceId)")
+        UserDefaults.standard.set(trimmed, forKey: "nearo_files_adb_\(deviceId)")
         reconfigure(deviceId)
     }
 

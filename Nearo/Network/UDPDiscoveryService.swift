@@ -31,7 +31,7 @@ public final class UDPDiscoveryService: @unchecked Sendable {
     /// connected makes KDE Connect open a new connection and drop the current
     /// one. Kept across launches: Tailscale addresses don't change.
     private var hostOwners: [String: String] = [:]
-    private static let hostOwnersKey = "tether_host_owners"
+    private static let hostOwnersKey = "nearo_host_owners"
     private var lastLoggedBroadcastTargets = Set<String>()
     private var hasLoggedOutboundPacket = false
     /// Bumped by each new sweep, so an older one still pausing stops.
@@ -39,10 +39,10 @@ public final class UDPDiscoveryService: @unchecked Sendable {
 
     public init() {
         hostOwners = UserDefaults.standard.dictionary(forKey: Self.hostOwnersKey) as? [String: String] ?? [:]
-        if let lastIP = UserDefaults.standard.string(forKey: "tether_last_peer_ip") {
+        if let lastIP = UserDefaults.standard.string(forKey: "nearo_last_peer_ip") {
             knownTargetIPs.insert(lastIP)
         }
-        if let manualIPs = UserDefaults.standard.stringArray(forKey: "tether_manual_peer_ips") {
+        if let manualIPs = UserDefaults.standard.stringArray(forKey: "nearo_manual_peer_ips") {
             for ip in manualIPs {
                 knownTargetIPs.insert(ip)
             }
@@ -54,10 +54,10 @@ public final class UDPDiscoveryService: @unchecked Sendable {
         guard !trimmed.isEmpty else { return }
         queue.async {
             self.knownTargetIPs.insert(trimmed)
-            var current = UserDefaults.standard.stringArray(forKey: "tether_manual_peer_ips") ?? []
+            var current = UserDefaults.standard.stringArray(forKey: "nearo_manual_peer_ips") ?? []
             if !current.contains(trimmed) {
                 current.append(trimmed)
-                UserDefaults.standard.set(current, forKey: "tether_manual_peer_ips")
+                UserDefaults.standard.set(current, forKey: "nearo_manual_peer_ips")
             }
         }
     }
@@ -201,7 +201,7 @@ public final class UDPDiscoveryService: @unchecked Sendable {
 
         knownTargetIPs.insert(senderIP)
         noteHost(senderIP, belongsTo: deviceInfo.deviceId)
-        UserDefaults.standard.set(senderIP, forKey: "tether_last_peer_ip")
+        UserDefaults.standard.set(senderIP, forKey: "nearo_last_peer_ip")
 
         let isConnected = delegate?.isDeviceConnected(deviceId: deviceInfo.deviceId) ?? false
 

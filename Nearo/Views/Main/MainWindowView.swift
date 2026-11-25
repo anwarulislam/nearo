@@ -481,5 +481,3 @@ public struct NearoCommands: Commands {
     }
 }
 
-public typealias TetherCommands = NearoCommands
-

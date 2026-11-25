@@ -16,7 +16,7 @@ final class AwayLock {
     static let shared = AwayLock()
 
     /// Settings › General › "Lock this Mac when your phone leaves". Off by default.
-    static let settingKey = "tether_lock_when_phone_leaves"
+    static let settingKey = "nearo_lock_when_phone_leaves"
     static let grace: TimeInterval = 30
 
     private var pending: [String: Task<Void, Never>] = [:]

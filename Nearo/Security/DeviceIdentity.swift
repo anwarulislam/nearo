@@ -1,6 +1,6 @@
 //
 //  DeviceIdentity.swift
-//  Tether
+//  Nearo
 //
 
 import Foundation
@@ -29,7 +29,7 @@ public final class DeviceIdentity: @unchecked Sendable {
 
     /// PKCS#12 passwords used by builds before 1.3. Only tried so an existing
     /// identity can be re-wrapped with a per-install passphrase.
-    private static let legacyPassphrases = ["tether", "kdeconnect"]
+    private static let legacyPassphrases = ["kdeconnect"]
 
     private struct Paths {
         let directory: URL
@@ -52,15 +52,7 @@ public final class DeviceIdentity: @unchecked Sendable {
     private init() {
         let fm = FileManager.default
         let appSupportRoot = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let nearoDir = appSupportRoot.appendingPathComponent("Nearo", isDirectory: true)
-        let tetherDir = appSupportRoot.appendingPathComponent("Tether", isDirectory: true)
-
-        // Seamless migration from Tether directory if it exists
-        if !fm.fileExists(atPath: nearoDir.path), fm.fileExists(atPath: tetherDir.path) {
-            try? fm.copyItem(at: tetherDir, to: nearoDir)
-        }
-
-        let paths = Paths(directory: nearoDir)
+        let paths = Paths(directory: appSupportRoot.appendingPathComponent("Nearo", isDirectory: true))
 
         try? fm.createDirectory(at: paths.directory, withIntermediateDirectories: true)
         try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: paths.directory.path)
@@ -114,17 +106,15 @@ public final class DeviceIdentity: @unchecked Sendable {
                 try? fm.copyItem(at: oldCertURL, to: paths.cert)
                 try? fm.copyItem(at: oldKeyURL, to: paths.key)
                 Self.exportPKCS12(paths: paths, passphrase: Self.storedOrNewPassphrase(paths: paths))
-                if let oldId = UserDefaults.standard.string(forKey: "tether_device_id") ?? UserDefaults.standard.string(forKey: "kdeconnect_device_id") {
+                if let oldId = UserDefaults.standard.string(forKey: "kdeconnect_device_id") {
                     UserDefaults.standard.set(oldId, forKey: "nearo_device_id")
                 }
             }
         }
 
         var id = UserDefaults.standard.string(forKey: "nearo_device_id")
-            ?? UserDefaults.standard.string(forKey: "tether_device_id")
             ?? UserDefaults.standard.string(forKey: "kdeconnect_device_id")
         let name = UserDefaults.standard.string(forKey: "nearo_device_name")
-            ?? UserDefaults.standard.string(forKey: "tether_device_name")
             ?? UserDefaults.standard.string(forKey: "kdeconnect_device_name")
             ?? Host.current().localizedName ?? "Mac"
 
@@ -134,7 +124,6 @@ public final class DeviceIdentity: @unchecked Sendable {
 
         // Remove any legacy on-disk keychain that caused password prompts
         try? fm.removeItem(at: paths.directory.appendingPathComponent("nearo.keychain-db"))
-        try? fm.removeItem(at: paths.directory.appendingPathComponent("tether.keychain-db"))
 
         var identity = Self.importIdentity(paths: paths)
         if identity == nil {
@@ -227,19 +216,19 @@ public final class DeviceIdentity: @unchecked Sendable {
         openssl ecparam -name prime256v1 -genkey -noout -out "$KEY" && \
         chmod 600 "$KEY" && \
         openssl req -new -x509 -key "$KEY" -out "$CERT" -days 3650 -subj "/CN=\(newId)/O=KDE/OU=KDE Connect" && \
-        openssl pkcs12 -export -in "$CERT" -inkey "$KEY" -out "$P12" -passout env:TETHER_P12_PASS
+        openssl pkcs12 -export -in "$CERT" -inkey "$KEY" -out "$P12" -passout env:NEARO_P12_PASS
         """, paths: paths, passphrase: passphrase)
 
         writePassphrase(passphrase, paths: paths)
         restrictPermissions(paths: paths)
-        UserDefaults.standard.set(newId, forKey: "tether_device_id")
-        UserDefaults.standard.set(deviceName, forKey: "tether_device_name")
+        UserDefaults.standard.set(newId, forKey: "nearo_device_id")
+        UserDefaults.standard.set(deviceName, forKey: "nearo_device_name")
         return newId
     }
 
     private static func exportPKCS12(paths: Paths, passphrase: String) {
         runOpenSSL(
-            #"openssl pkcs12 -export -in "$CERT" -inkey "$KEY" -out "$P12" -passout env:TETHER_P12_PASS"#,
+            #"openssl pkcs12 -export -in "$CERT" -inkey "$KEY" -out "$P12" -passout env:NEARO_P12_PASS"#,
             paths: paths,
             passphrase: passphrase
         )
@@ -257,13 +246,13 @@ public final class DeviceIdentity: @unchecked Sendable {
             "KEY": paths.key.path,
             "CERT": paths.cert.path,
             "P12": paths.p12.path,
-            "TETHER_P12_PASS": passphrase
+            "NEARO_P12_PASS": passphrase
         ]
         do {
             try process.run()
             process.waitUntilExit()
         } catch {
-            TetherLog("[DeviceIdentity] openssl failed to launch: \(error)")
+            NearoLog("[DeviceIdentity] openssl failed to launch: \(error)")
         }
     }
 

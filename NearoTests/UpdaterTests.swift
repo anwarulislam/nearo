@@ -34,7 +34,7 @@ struct ReleaseFeedTests {
     private func release(tag: String = "v1.6", assets: [String], prerelease: Bool = false) -> GitHubRelease {
         GitHubRelease(
             tag_name: tag,
-            body: "### New\n- A thing\n\n<!-- tether:install -->\n### Install\n- brew",
+            body: "### New\n- A thing\n\n<!-- nearo:install -->\n### Install\n- brew",
             html_url: URL(string: "https://github.com/\(ReleaseFeed.repository)/releases/tag/\(tag)")!,
             draft: false,
             prerelease: prerelease,
@@ -75,12 +75,12 @@ struct ReleaseFeedTests {
 
     @Test func dropsInstallSectionsFromOlderNotes() {
         let body = """
-            ## What's New in Tether 1.5
+            ## What's New in Nearo 1.5
 
             ### ⬇️ Pick your download
-            - **Apple Silicon:** `Tether-1.5-AppleSilicon.dmg`
+            - **Apple Silicon:** `Nearo-1.5-AppleSilicon.dmg`
 
-            ### 📤 Tether in the Share menu
+            ### 📤 Nearo in the Share menu
             - Share from Finder.
 
             ---
@@ -89,9 +89,9 @@ struct ReleaseFeedTests {
             Run xattr.
             """
         #expect(ReleaseFeed.changelog(from: body) == """
-            ## What's New in Tether 1.5
+            ## What's New in Nearo 1.5
 
-            ### 📤 Tether in the Share menu
+            ### 📤 Nearo in the Share menu
             - Share from Finder.
             """)
     }
@@ -103,8 +103,8 @@ struct ReleaseFeedTests {
 ///   NEARO_UPDATE_FIXTURE  folder with old.app, new.zip (1.5.1) and adhoc.zip
 ///   NEARO_UPDATE_SERVER   http:// URL serving that folder
 @Suite(.serialized) struct UpdateInstallerTests {
-    static let fixture = testEnvironmentValue("UPDATE_FIXTURE").map(URL.init(fileURLWithPath:))
-    static let server = testEnvironmentValue("UPDATE_SERVER").flatMap(URL.init(string:))
+    static let fixture = ProcessInfo.processInfo.environment["NEARO_UPDATE_FIXTURE"].map(URL.init(fileURLWithPath:))
+    static let server = ProcessInfo.processInfo.environment["NEARO_UPDATE_SERVER"].flatMap(URL.init(string:))
 
     private func prepare() throws -> (UpdateInstaller, URL) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

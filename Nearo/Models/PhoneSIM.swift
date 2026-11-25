@@ -19,7 +19,7 @@ public struct PhoneSIM: Identifiable, Hashable, Sendable {
 /// Names given to SIMs in Nearo, stored as JSON keyed "deviceId/subId" so
 /// views can watch them with @AppStorage.
 enum SIMNames {
-    static let key = "tether_sim_names"
+    static let key = "nearo_sim_names"
 
     static func decode(_ json: String) -> [String: String] {
         (try? JSONDecoder().decode([String: String].self, from: Data(json.utf8))) ?? [:]

@@ -6,10 +6,10 @@
 #
 # <tag>          the release tag, e.g. v1.9.2
 # <notes-file>   the release notes (markdown); everything from the install
-#                marker (<!-- nearo:install --> or <!-- tether:install -->)
+#                marker (<!-- nearo:install -->)
 #                on is dropped, since the app shows the notes verbatim
 # <zips-dir>     directory holding Nearo-<version>-AppleSilicon.zip and
-#                Nearo-<version>-Intel.zip (Tether- prefix also accepted)
+#                Nearo-<version>-Intel.zip
 #
 # --force   write even when the tag's version is not newer than the manifest
 # --commit  also bump MARKETING_VERSION in the Xcode project to match, commit
@@ -76,18 +76,6 @@ file_size() {
   fi
 }
 
-archive() {
-  local label="$1" candidate prefix
-  for prefix in Nearo Tether; do
-    candidate="$ZIPS_DIR/$prefix-$VERSION-$label.zip"
-    if [[ -f "$candidate" ]]; then
-      printf '%s' "$candidate"
-      return 0
-    fi
-  done
-  return 1
-}
-
 archive_json() {
   jq -n \
     --arg name "$(basename "$1")" \
@@ -96,12 +84,12 @@ archive_json() {
     '{name: $name, size: $size, sha256: $sha256}'
 }
 
-SILICON="$(archive AppleSilicon)"
-INTEL="$(archive Intel)"
-[[ -n "$SILICON" ]] || { echo "missing Nearo-$VERSION-AppleSilicon.zip (or Tether-…) in $ZIPS_DIR" >&2; exit 1; }
-[[ -n "$INTEL" ]] || { echo "missing Nearo-$VERSION-Intel.zip (or Tether-…) in $ZIPS_DIR" >&2; exit 1; }
+SILICON="$ZIPS_DIR/Nearo-$VERSION-AppleSilicon.zip"
+INTEL="$ZIPS_DIR/Nearo-$VERSION-Intel.zip"
+[[ -f "$SILICON" ]] || { echo "missing Nearo-$VERSION-AppleSilicon.zip in $ZIPS_DIR" >&2; exit 1; }
+[[ -f "$INTEL" ]] || { echo "missing Nearo-$VERSION-Intel.zip in $ZIPS_DIR" >&2; exit 1; }
 
-notes="$(awk '/<!-- (nearo|tether):install -->/{exit} {print}' "$NOTES_FILE")"
+notes="$(awk '/<!-- nearo:install -->/{exit} {print}' "$NOTES_FILE")"
 
 archives="$(jq -n \
   --argjson silicon "$(archive_json "$SILICON")" \

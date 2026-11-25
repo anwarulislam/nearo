@@ -1,20 +1,20 @@
 //
 //  ContactsPlugin.swift
-//  Tether
+//  Nearo
 //
 //  Keeps a copy of the phone's contacts so Messages and call notifications
 //  show names and photos. Like desktop KDE Connect: ask for every contact's ID
 //  and last-changed time, then fetch only the vCards that are new or changed.
 //  The phone asks the user for contacts permission the first time.
 //
-//  Copies live in ~/Library/Application Support/Tether/Contacts/<device>,
+//  Copies live in ~/Library/Application Support/Nearo/Contacts/<device>,
 //  readable only by this user, and are deleted when the device is unpaired.
 //
 
 import Foundation
 import Combine
 
-public final class ContactsPlugin: ObservableObject, TetherPlugin, @unchecked Sendable {
+public final class ContactsPlugin: ObservableObject, NearoPlugin, @unchecked Sendable {
     static let requestAllType = "kdeconnect.contacts.request_all_uids_timestamps"
     // Singular "uid", unlike the other three: that is the name on both sides.
     static let requestVCardsType = "kdeconnect.contacts.request_vcards_by_uid"
@@ -202,38 +202,11 @@ public final class ContactsPlugin: ObservableObject, TetherPlugin, @unchecked Se
 
     // MARK: - Files
 
-    private static var root: URL {
-        let fm = FileManager.default
-        let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let nearoContacts = appSupport.appendingPathComponent("Nearo/Contacts", isDirectory: true)
-        let tetherContacts = appSupport.appendingPathComponent("Tether/Contacts", isDirectory: true)
-
-        if !fm.fileExists(atPath: nearoContacts.path) && fm.fileExists(atPath: tetherContacts.path) {
-            try? fm.createDirectory(at: nearoContacts.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? fm.copyItem(at: tetherContacts, to: nearoContacts)
-        }
-
-        if fm.fileExists(atPath: nearoContacts.path) {
-            return nearoContacts
-        } else if fm.fileExists(atPath: tetherContacts.path) {
-            return tetherContacts
-        }
-        return nearoContacts
-    }
-
     private static func directory(for deviceId: String) -> URL {
         let safe = deviceId.filter { $0.isLetter || $0.isNumber || $0 == "_" }
-        let dir = root.appendingPathComponent(safe, isDirectory: true)
-        let fm = FileManager.default
-        if !fm.fileExists(atPath: dir.path) {
-            let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            let tetherDir = appSupport.appendingPathComponent("Tether/Contacts/\(safe)", isDirectory: true)
-            if fm.fileExists(atPath: tetherDir.path) {
-                try? fm.createDirectory(at: root, withIntermediateDirectories: true)
-                try? fm.copyItem(at: tetherDir, to: dir)
-            }
-        }
-        return dir
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return appSupport.appendingPathComponent("Nearo/Contacts", isDirectory: true)
+            .appendingPathComponent(safe, isDirectory: true)
     }
 
     private static func indexFile(_ deviceId: String) -> URL {

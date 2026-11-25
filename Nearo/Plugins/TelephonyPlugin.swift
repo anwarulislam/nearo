@@ -1,6 +1,6 @@
 //
 //  TelephonyPlugin.swift
-//  Tether
+//  Nearo
 //
 
 import AppKit
@@ -12,10 +12,10 @@ import UserNotifications
 /// `missedCall`, `talking` or `sms`, plus `phoneNumber`, and `contactName` and
 /// a JPEG `phoneThumbnail` when the phone knows the caller. `isCancel` marks a
 /// previously announced event as no longer relevant.
-public final class TelephonyPlugin: TetherPlugin, @unchecked Sendable {
+public final class TelephonyPlugin: NearoPlugin, @unchecked Sendable {
     static let requestMuteType = "kdeconnect.telephony.request_mute"
-    static let callCategory = "TETHER_CALL_CATEGORY"
-    static let muteAction = "TETHER_MUTE_RINGER_ACTION"
+    static let callCategory = "NEARO_CALL_CATEGORY"
+    static let muteAction = "NEARO_MUTE_RINGER_ACTION"
 
     public let supportedPacketTypes = ["kdeconnect.telephony"]
 
@@ -35,13 +35,13 @@ public final class TelephonyPlugin: TetherPlugin, @unchecked Sendable {
         guard packet.type == "kdeconnect.telephony",
               let deviceId = connection.peerDeviceInfo?.deviceId else { return }
 
-        if connection.pairState == .paired, TetherService.shared.connection(for: deviceId) === connection {
+        if connection.pairState == .paired, NearoService.shared.connection(for: deviceId) === connection {
             history.record(packet, for: deviceId)
         }
         let event = packet.string(for: "event") ?? ""
-        let identifier = "tether-telephony-\(deviceId)-\(event)"
+        let identifier = "nearo-telephony-\(deviceId)-\(event)"
         let isCall = event == "ringing" || event == "talking"
-        TetherLog("[TelephonyPlugin] \(event)\(packet.bool(for: "isCancel") ? " cancelled" : "") from \(connection.peerDeviceInfo?.deviceName ?? deviceId)")
+        NearoLog("[TelephonyPlugin] \(event)\(packet.bool(for: "isCancel") ? " cancelled" : "") from \(connection.peerDeviceInfo?.deviceName ?? deviceId)")
 
         // A cancel retracts what was posted for this event; for a call, it ended.
         if packet.bool(for: "isCancel") {
@@ -58,10 +58,10 @@ public final class TelephonyPlugin: TetherPlugin, @unchecked Sendable {
             Task { @MainActor in CallMediaPauser.shared.callStarted(deviceId) }
         }
 
-        // The phone's own contact name wins; otherwise Tether's copy of the
+        // The phone's own contact name wins; otherwise Nearo's copy of the
         // contacts; otherwise the number.
         let number = packet.string(for: "phoneNumber")
-        let contact = number.flatMap { TetherService.shared.contactsPlugin.contactNow(for: $0, on: deviceId) }
+        let contact = number.flatMap { NearoService.shared.contactsPlugin.contactNow(for: $0, on: deviceId) }
         let name = packet.string(for: "contactName").flatMap { $0.isEmpty ? nil : $0 } ?? contact?.name
         let who = name ?? number ?? "Unknown number"
         let photo = packet.string(for: "phoneThumbnail").flatMap { Data(base64Encoded: $0, options: .ignoreUnknownCharacters) }
@@ -107,7 +107,7 @@ public final class TelephonyPlugin: TetherPlugin, @unchecked Sendable {
             content.title = "Message from \(who)"
             content.body = packet.string(for: "messageBody") ?? ""
         default:
-            TetherLog("[TelephonyPlugin] Ignoring unknown telephony event '\(event)'")
+            NearoLog("[TelephonyPlugin] Ignoring unknown telephony event '\(event)'")
             return
         }
         if let photo, let attachment = Self.attachment(photo) {
@@ -117,22 +117,22 @@ public final class TelephonyPlugin: TetherPlugin, @unchecked Sendable {
         let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request) { error in
             if let error {
-                TetherLog("[TelephonyPlugin] Failed to post notification: \(error)")
+                NearoLog("[TelephonyPlugin] Failed to post notification: \(error)")
             }
         }
     }
 
     /// Asks the phone to silence its ringer, from the incoming-call notification.
     static func muteRinger(deviceId: String) {
-        guard let connection = TetherService.shared.connection(for: deviceId) else { return }
+        guard let connection = NearoService.shared.connection(for: deviceId) else { return }
         connection.send(packet: NetworkPacket(type: requestMuteType))
-        TetherLog("[TelephonyPlugin] Asked the phone to mute its ringer")
+        NearoLog("[TelephonyPlugin] Asked the phone to mute its ringer")
     }
 
     /// The caller's photo as a notification attachment. The notification
     /// center moves the file into its own store.
     private static func attachment(_ photo: Data) -> UNNotificationAttachment? {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("tether-caller-\(UUID().uuidString).jpg")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("nearo-caller-\(UUID().uuidString).jpg")
         guard (try? photo.write(to: url)) != nil else { return nil }
         return try? UNNotificationAttachment(identifier: "photo", url: url, options: nil)
     }

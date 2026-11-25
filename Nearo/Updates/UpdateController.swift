@@ -55,11 +55,8 @@ final class UpdateController {
 
     private init() {
         let defaults = UserDefaults.standard
-        checksAutomatically = defaults.object(forKey: Self.automaticKey) as? Bool
-            ?? defaults.object(forKey: "tether_update_automatic") as? Bool
-            ?? true
+        checksAutomatically = defaults.object(forKey: Self.automaticKey) as? Bool ?? true
         lastChecked = defaults.object(forKey: Self.lastCheckedKey) as? Date
-            ?? defaults.object(forKey: "tether_update_last_checked") as? Date
     }
 
     // MARK: - Checking

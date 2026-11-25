@@ -1,6 +1,6 @@
 //
 //  TrustStore.swift
-//  Tether
+//  Nearo
 //
 
 import Foundation
@@ -24,7 +24,7 @@ public final class TrustStore: ObservableObject, @unchecked Sendable {
     private static let removedPreloadedDeviceIds: Set<String> = ["5bbcb3e152d34b9597997d39ca4587ce"]
 
     private func loadDevices() {
-        var stored = Self.decode(key: userDefaultsKey) ?? Self.decode(key: "tether_paired_devices") ?? Self.decode(key: "kdeconnect_paired_devices") ?? []
+        var stored = Self.decode(key: userDefaultsKey) ?? Self.decode(key: "kdeconnect_paired_devices") ?? []
         if stored.isEmpty {
             stored = Self.loadFromKdeConnectPreferences()
         }
@@ -70,7 +70,7 @@ public final class TrustStore: ObservableObject, @unchecked Sendable {
                     certificatePEM: currentCert.replacingOccurrences(of: "\\n", with: "\n").replacingOccurrences(of: "\"", with: "")
                 )
                 result.append(dev)
-                TetherLog("[TrustStore] Migrated KDE Connect device \(dev.deviceName) (\(dev.deviceId)) with fingerprint \(fp)")
+                NearoLog("[TrustStore] Migrated KDE Connect device \(dev.deviceName) (\(dev.deviceId)) with fingerprint \(fp)")
             }
         }
 
@@ -102,7 +102,7 @@ public final class TrustStore: ObservableObject, @unchecked Sendable {
         } catch {
             // Never silently treat unreadable pairings as "none": that would let
             // the next save overwrite them. Keep the raw bytes for recovery.
-            TetherLog("[TrustStore] Could not read \(key): \(error)")
+            NearoLog("[TrustStore] Could not read \(key): \(error)")
             UserDefaults.standard.set(data, forKey: "\(key)_unreadable_backup")
             return nil
         }
@@ -141,7 +141,7 @@ public final class TrustStore: ObservableObject, @unchecked Sendable {
     public func remove(deviceId: String, reason: String) {
         lock.withLock {
             let name = self.pairedDevices[deviceId]?.deviceName ?? "unknown"
-            TetherLog("[TrustStore] Removing \(name) (\(deviceId)): \(reason)")
+            NearoLog("[TrustStore] Removing \(name) (\(deviceId)): \(reason)")
             self.pairedDevices.removeValue(forKey: deviceId)
             self.saveDevices()
         }
