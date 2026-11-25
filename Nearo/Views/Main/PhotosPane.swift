@@ -11,6 +11,7 @@ import AppKit
 import SwiftUI
 
 public struct PhotosPane: View {
+    @Environment(\.workspaceTheme) private var theme
     @Bindable var device: DeviceViewModel
 
     @State private var selectedPhotos: Set<String> = []
@@ -153,7 +154,7 @@ public struct PhotosPane: View {
                 } label: {
                     Text(folder).font(.callout).lineLimit(1)
                         .padding(.horizontal, 10).frame(height: 24)
-                        .background(selected ? WorkspaceColor.panel : .clear, in: .rect(cornerRadius: 5))
+                        .background(selected ? theme.color(.panel) : .clear, in: .rect(cornerRadius: 5))
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
@@ -283,6 +284,7 @@ public struct PhotosPane: View {
 // MARK: - Grid Cell
 
 private struct PhotoGridCell: View {
+    @Environment(\.workspaceTheme) private var theme
     let photo: PhonePhoto
     let deviceId: String
     let isSelected: Bool
@@ -305,7 +307,7 @@ private struct PhotoGridCell: View {
         ZStack(alignment: .topTrailing) {
             Button(action: onSelect) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Rectangle().fill(WorkspaceColor.panel)
+                    Rectangle().fill(theme.color(.panel))
                         .aspectRatio(1, contentMode: .fit)
                         .overlay {
                             if let thumbnail { Image(nsImage: thumbnail).resizable().scaledToFill() }
@@ -316,13 +318,13 @@ private struct PhotoGridCell: View {
                     Text("\(photo.folder) · \(photo.formattedSize)").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
                 .padding(3)
-                .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(isSelected ? WorkspaceColor.blue : .clear, lineWidth: 2) }
+                .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(isSelected ? theme.color(.accent) : .clear, lineWidth: 2) }
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
             Button(action: toggle) {
                 ZStack {
-                    Circle().fill(isSelected ? WorkspaceColor.selection : Color.black.opacity(0.25))
+                    Circle().fill(isSelected ? theme.color(.selection) : Color.black.opacity(0.25))
                     Circle().strokeBorder(.white.opacity(0.9))
                     if isSelected { WorkspaceIcon.check.view(12).foregroundStyle(.white) }
                 }.frame(width: 18, height: 18)

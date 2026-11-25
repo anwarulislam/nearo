@@ -27,12 +27,18 @@ struct WebWorkspace {
         let devices = model.allDevices
         var result: Object = ["devices": devices.map(summary), "selected": model.selectedDeviceId ?? "",
                               "appearance": UserDefaults.standard.string(forKey: "workspaceAppearance") ?? "system"]
+        let theme = WorkspaceTheme.saved
+        result["theme"] = theme.rawValue
+        result["themeColors"] = theme.webColors
         let page = query["page"] ?? "Overview"
         if let pair = model.incomingPairRequest {
             result["request"] = ["id": pair.id, "name": pair.deviceName, "code": pair.verificationCode ?? "",
                                  "fingerprint": pair.fingerprint ?? ""]
         }
-        if page == "Settings" { result["settings"] = settings() }
+        if page == "Settings" {
+            result["settings"] = settings()
+            result["themeOptions"] = WorkspaceTheme.allCases.map(\.rawValue)
+        }
         if let device = devices.first(where: { $0.id == query["device"] }) ?? model.selectedDevice ?? devices.first {
             result["device"] = device.id
             result["detail"] = detail(device, page: page, thread: query["thread"])
@@ -274,6 +280,9 @@ struct WebWorkspace {
         case "appearance":
             guard let value = a.value, WorkspaceAppearance(rawValue: value) != nil else { throw missing }
             prefs.set(value, forKey: "workspaceAppearance")
+        case "theme":
+            guard let value = a.value, let theme = WorkspaceTheme(rawValue: value) else { throw missing }
+            prefs.set(theme.rawValue, forKey: WorkspaceTheme.key)
         case "login": s.setLaunchAtLogin(on)
         case "reduceMotion": prefs.set(on, forKey: MotionPreference.key)
         case "copyCodes": prefs.set(on, forKey: OneTimeCode.autoCopyKey)

@@ -32,6 +32,8 @@ public struct MainWindowView: View {
     @State private var compactSidebarOpen = false
     @State private var clipboardDevice: DeviceViewModel?
     @State private var deviceToUnpair: DeviceViewModel?
+    @AppStorage(WorkspaceTheme.key) private var theme = WorkspaceTheme.nearo
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.system
 
     public init(appModel: NearoAppModel) {
@@ -67,7 +69,7 @@ public struct MainWindowView: View {
                             .environment(\.isCompactWorkspace, compact)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    .background(WorkspaceColor.background)
+                    .background(theme.color(.background).opacity(reduceTransparency ? 1 : 0.64))
                 }
                 if compact && showsSidebar {
                     Color.black.opacity(0.18).onTapGesture { compactSidebarOpen = false }
@@ -75,6 +77,8 @@ public struct MainWindowView: View {
                 }
             }
         }
+        .background { if !reduceTransparency { WorkspaceBackdrop().ignoresSafeArea() } }
+        .containerBackground(.clear, for: .window)
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 760, minHeight: 520)
         .preferredColorScheme(appearance.colorScheme)
@@ -93,6 +97,8 @@ public struct MainWindowView: View {
         } message: { device in
             Text("You'll need to pair again from \(device.name) to reconnect.")
         }
+        .environment(\.workspaceTheme, theme)
+        .tint(theme.color(.accent))
         .onAppear {
             appModel.checkNotificationStatus()
             AppPresence.windowDidAppear()
@@ -189,7 +195,7 @@ public struct MainWindowView: View {
             .padding(.horizontal, 9).padding(.top, 7)
         }
         .padding(.horizontal, 10).padding(.bottom, 12)
-        .background(WorkspaceColor.sidebar)
+        .background(theme.color(.sidebar).opacity(reduceTransparency || compactSidebarOpen ? 1 : 0.52))
         .overlay(alignment: .trailing) { Divider() }
     }
 
@@ -213,7 +219,7 @@ public struct MainWindowView: View {
                             else if device.deviceType == .desktop || device.deviceType == .laptop { WorkspaceIcon.monitor.view(22) }
                             else { Image(systemName: device.deviceType.systemImageName) }
                         }
-                        .frame(width: 27).foregroundStyle(selected ? WorkspaceColor.blue : .secondary)
+                        .frame(width: 27).foregroundStyle(selected ? theme.color(.accent) : .secondary)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(device.name).fontWeight(.medium)
                             HStack(spacing: 4) {
@@ -222,7 +228,7 @@ public struct MainWindowView: View {
                             }
                         }
                         Spacer(minLength: 0)
-                        if selected { WorkspaceIcon.check.view(13).foregroundStyle(WorkspaceColor.blue) }
+                        if selected { WorkspaceIcon.check.view(13).foregroundStyle(theme.color(.accent)) }
                     }
                     .lineLimit(1).padding(.horizontal, 8).frame(height: 47)
                     .background(selected ? Color.primary.opacity(0.06) : .clear, in: .rect(cornerRadius: 7))
@@ -247,14 +253,14 @@ public struct MainWindowView: View {
                                footer: Bool = false, count: Int = 0, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 9) {
-                icon.view().foregroundStyle(active ? .white : footer ? .secondary : WorkspaceColor.blue)
+                icon.view().foregroundStyle(active ? .white : footer ? .secondary : theme.color(.accent))
                 Text(title)
                 Spacer()
                 if count > 0 { Text(count, format: .number).font(.caption) }
             }
             .foregroundStyle(active ? Color.white : .primary)
             .padding(.horizontal, 9).frame(height: 31)
-            .background(active ? WorkspaceColor.selection : .clear, in: .rect(cornerRadius: 6))
+            .background(active ? theme.color(.selection) : .clear, in: .rect(cornerRadius: 6))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -296,7 +302,7 @@ public struct MainWindowView: View {
             }
         }
         .padding(.horizontal, 20).frame(height: 57)
-        .background { WorkspaceColor.toolbar.gesture(WindowDragGesture()) }
+        .background { theme.color(.toolbar).opacity(reduceTransparency ? 1 : 0.58).gesture(WindowDragGesture()) }
     }
 }
 

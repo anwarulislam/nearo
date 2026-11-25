@@ -42,10 +42,14 @@ let snapshot = {},
   openedThread = "";
 const theme = matchMedia("(prefers-color-scheme: light)");
 function appearance() {
-  document.body.classList.toggle(
-    "light",
-    snapshot.appearance === "light" || (snapshot.appearance !== "dark" && theme.matches)
-  );
+  const light = snapshot.appearance === "light" || (snapshot.appearance !== "dark" && theme.matches);
+  document.body.classList.toggle("light", light);
+  const colors = snapshot.themeColors?.[light ? "light" : "dark"];
+  if (colors) {
+    for (const [property, value] of Object.entries(colors)) {
+      document.body.style.setProperty(property, value);
+    }
+  }
 }
 theme.addEventListener("change", appearance);
 appearance();
@@ -719,6 +723,7 @@ function settings() {
               "light",
               "dark",
             ]) +
+            selectPref("Theme", "theme", snapshot.theme || "Nearo", snapshot.themeOptions || ["Nearo"]) +
             [
               ["Open at Login", "login"],
               ["Reduce motion", "reduceMotion"],
