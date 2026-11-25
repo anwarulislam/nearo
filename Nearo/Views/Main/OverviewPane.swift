@@ -175,12 +175,13 @@ struct OverviewPane: View {
 }
 
 struct SendDropArea: View {
+    @Environment(\.workspaceTheme) private var theme
     let device: DeviceViewModel
     var body: some View {
         Button { device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name)) } label: {
             VStack(spacing: 5) {
-                WorkspaceIcon.upload.view(24).foregroundStyle(WorkspaceColor.blue)
-                Text("Drop files here or \(Text("browse").foregroundStyle(WorkspaceColor.blue))")
+                WorkspaceIcon.upload.view(24).foregroundStyle(theme.color(.accent))
+                Text("Drop files here or \(Text("browse").foregroundStyle(theme.color(.accent)))")
                 Text("Send directly to \(device.name) · No cloud required")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -383,6 +384,7 @@ private struct HandsetArtwork: View {
 }
 
 private struct OverviewActionButton: View {
+    @Environment(\.workspaceTheme) private var theme
     let title: String
     let icon: WorkspaceIcon
     let action: () -> Void
@@ -394,7 +396,7 @@ private struct OverviewActionButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 7) {
-                let symbol = icon.view(23).foregroundStyle(WorkspaceColor.blue)
+                let symbol = icon.view(23).foregroundStyle(theme.color(.accent))
                     .frame(width: 49, height: 49)
                 Group {
                     if #available(macOS 26, *) {

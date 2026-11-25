@@ -63,7 +63,6 @@ public struct SettingsView: View {
             .frame(maxWidth: 800)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(WorkspaceColor.background)
         .onAppear { viewModel.refresh() }
     }
 }
@@ -263,6 +262,7 @@ private struct GeneralSettings: View {
     @Bindable var viewModel: SettingsViewModel
     var webAccess: WebAccess?
     @State private var name = ""
+    @AppStorage(WorkspaceTheme.key) private var theme = WorkspaceTheme.nearo
     @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.system
     @AppStorage(MotionPreference.key) private var reduceMotion = false
     @AppStorage(OneTimeCode.autoCopyKey) private var copyCodes = false
@@ -287,6 +287,16 @@ private struct GeneralSettings: View {
                 Picker("Appearance", selection: $appearance) {
                     ForEach(WorkspaceAppearance.allCases, id: \.self) { choice in
                         Text(choice.rawValue.capitalized).tag(choice)
+                    }
+                }
+                Picker("Theme", selection: $theme) {
+                    ForEach(WorkspaceTheme.allCases, id: \.self) { option in
+                        Label {
+                            Text(option.rawValue)
+                        } icon: {
+                            Image(systemName: "circle.fill").foregroundStyle(option.color(.accent))
+                        }
+                        .tag(option)
                     }
                 }
                 Toggle("Open at Login", isOn: Binding(

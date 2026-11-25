@@ -12,6 +12,7 @@ public struct MenuBarView: View {
     @Environment(\.openWindow) private var openWindow
     var onOpenMain: (() -> Void)?
     var onDismiss: (() -> Void)?
+    @AppStorage(WorkspaceTheme.key) private var theme = WorkspaceTheme.nearo
     @State private var isDropTargeted = false
 
     var navigation = MenuNavigation()
@@ -35,6 +36,8 @@ public struct MenuBarView: View {
                 }
             }
         }
+        .environment(\.workspaceTheme, theme)
+        .tint(theme.color(.accent))
         .padding(8)
         .frame(width: Self.panelWidth)
         .onExitCommand {
@@ -158,7 +161,7 @@ public struct MenuBarView: View {
                     HStack(spacing: 8) {
                         Image(systemName: device.deviceType.systemImageName)
                             .frame(width: 26, height: 26)
-                            .background(current ? Color.accentColor : .secondary.opacity(0.18), in: Circle())
+                            .background(current ? theme.color(.selection) : .secondary.opacity(0.18), in: Circle())
                             .foregroundStyle(current ? Color.white : .primary)
                         Text(device.name).lineLimit(1)
                         Spacer(minLength: 0)

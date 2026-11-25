@@ -21,17 +21,10 @@ enum WorkspaceIcon: String {
 }
 
 enum WorkspaceColor {
-    static let background = adaptive(0xffffff, 0x252527)
-    static let sidebar = adaptive(0xf0f0f2, 0x2d2d30)
-    static let toolbar = adaptive(0xfafafa, 0x2b2b2d)
-    static let panel = adaptive(0xf6f6f7, 0x303033)
-    static let field = adaptive(0xf4f4f5, 0x373739)
-    static let blue = adaptive(0x007aff, 0x409cff)
-    static let selection = adaptive(0x007aff, 0x0a66ce)
     static let green = adaptive(0x259b42, 0x32d74b)
     static let hairline = Color.primary.opacity(0.08)
 
-    private static func adaptive(_ light: Int, _ dark: Int) -> Color {
+    static func adaptive(_ light: Int, _ dark: Int) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
             let rgb = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
             return NSColor(srgbRed: CGFloat(rgb >> 16) / 255,
@@ -43,20 +36,20 @@ enum WorkspaceColor {
 
 extension View {
     func workspaceCard(radius: CGFloat = 10) -> some View {
-        background(WorkspaceColor.panel, in: .rect(cornerRadius: radius))
+        background(WorkspacePaint(role: .panel), in: .rect(cornerRadius: radius))
             .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(WorkspaceColor.hairline) }
     }
 
     func workspaceListRow(selected: Bool) -> some View {
         padding(.horizontal, 8)
             .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-            .background(selected ? WorkspaceColor.selection : .clear, in: .rect(cornerRadius: 7))
+            .background(WorkspacePaint(role: .selection).opacity(selected ? 1 : 0), in: .rect(cornerRadius: 7))
             .modifier(SelectedRowAppearance(selected: selected))
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
     }
 
     func workspaceField() -> some View {
-        background(WorkspaceColor.field, in: .rect(cornerRadius: 7))
+        background(WorkspacePaint(role: .field), in: .rect(cornerRadius: 7))
             .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(WorkspaceColor.hairline) }
     }
 }
@@ -118,7 +111,7 @@ struct WorkspaceSplit<ListContent: View, Detail: View>: View {
         GeometryReader { geometry in
             HStack(spacing: 0) {
                 list.frame(width: geometry.size.width < 900 ? 240 : 278)
-                    .background(WorkspaceColor.toolbar)
+                    .background(WorkspacePaint(role: .toolbar))
                 Divider()
                 detail.frame(maxWidth: .infinity, maxHeight: .infinity)
             }

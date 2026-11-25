@@ -3,6 +3,7 @@ import SwiftUI
 // Control Center's grid has a 64-point unit and 12-point gutters.
 // A two-unit pill spans 140 points, and its leading disc is inset 14 points.
 struct MenuControl: View {
+    @Environment(\.workspaceTheme) private var theme
     let title: String
     var icon: WorkspaceIcon?
     var system: String?
@@ -30,7 +31,7 @@ struct MenuControl: View {
                     if let icon { icon.view(compact ? 25 : 21) }
                     else if let system { Image(systemName: system).font(.system(size: compact ? 23 : 19, weight: .semibold)) }
                 }
-                .foregroundStyle(compact ? Color.primary : Color(nsColor: .systemBlue))
+                .foregroundStyle(compact ? Color.primary : theme.badgeInk)
                 .frame(width: compact ? 64 : 36, height: compact ? 64 : 36)
                 .background(compact ? .clear : Color.white, in: Circle())
                 if !compact {
@@ -63,6 +64,7 @@ struct MenuControl: View {
 }
 
 struct MenuDeviceHeader: View {
+    @Environment(\.workspaceTheme) private var theme
     let device: DeviceViewModel
     let action: () -> Void
     @State private var hovered = false
@@ -72,7 +74,7 @@ struct MenuDeviceHeader: View {
             HStack(spacing: 10) {
                 Image(systemName: device.deviceType.systemImageName)
                     .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(Color(nsColor: .systemBlue))
+                    .foregroundStyle(theme.badgeInk)
                     .frame(width: 36, height: 36)
                     .background(.white, in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
