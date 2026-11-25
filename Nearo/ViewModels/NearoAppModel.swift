@@ -282,6 +282,8 @@ public final class NearoAppModel {
         Task {
             defer { device.isSyncingCalls = false }
             do {
+                guard await BluetoothService.shared.requestAccessForFeature() else { throw PhoneHistoryError.permission }
+                guard stillPaired() else { return }
                 let connection = service.connection(for: device.id)
                 let address = connection?.pairState == .paired ? connection?.bluetoothAddress : nil
                 let source = try BluetoothCallHistory(name: pairing.deviceName, address: address,
