@@ -9,7 +9,9 @@
 /* Begin PBXBuildFile section */
 		3800AD02308A000000A0B001 /* MediaRemoteAdapter.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 3800AD01308A000000A0B001 /* MediaRemoteAdapter.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		38226D9A307CF7BF00449642 /* NearoShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 38226D8E307CF7BE00449642 /* NearoShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		CF00CC9A307CF7BF00449642 /* NearoControls.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CF00CC8E307CF7BE00449642 /* NearoControls.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		38F25CBC307F5E5B00B2D78B /* UniformTypeIdentifiers.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 38F25CBB307F5E5B00B2D78B /* UniformTypeIdentifiers.framework */; };
+		CE1100000000000000000002 /* NativeControlIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE1100000000000000000001; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -34,6 +36,13 @@
 			remoteGlobalIDString = 38226D8D307CF7BE00449642;
 			remoteInfo = NearoShare;
 		};
+		CF00CC98307CF7BF00449642 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 380DA59E306B8D3000598FE4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CF00CC8D307CF7BE00449642;
+			remoteInfo = NearoControls;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -52,6 +61,7 @@
 			dstSubfolder = PlugIns;
 			files = (
 				38226D9A307CF7BF00449642 /* NearoShare.appex in Embed Foundation Extensions */,
+				CF00CC9A307CF7BF00449642 /* NearoControls.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 		};
@@ -63,7 +73,9 @@
 		380DA5B3306B8D3200598FE4 /* NearoTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NearoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		380DA5BD306B8D3200598FE4 /* NearoUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NearoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		38226D8E307CF7BE00449642 /* NearoShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NearoShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		CF00CC8E307CF7BE00449642 /* NearoControls.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NearoControls.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		38F25CBB307F5E5B00B2D78B /* UniformTypeIdentifiers.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UniformTypeIdentifiers.framework; path = System/Library/Frameworks/UniformTypeIdentifiers.framework; sourceTree = SDKROOT; };
+		CE1100000000000000000001 /* NativeControlIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Nearo/Controls/NativeControlIntent.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -73,6 +85,13 @@
 				Info.plist,
 			);
 			target = 38226D8D307CF7BE00449642 /* NearoShare */;
+		};
+		CF00CC9B307CF7BF00449642 /* Exceptions for "NearoControls" folder in "NearoControls" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = CF00CC8D307CF7BE00449642 /* NearoControls */;
 		};
 		38E1A7C2309F00A100D15C0D /* Exceptions for "Nearo" folder in "Nearo" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
@@ -110,6 +129,14 @@
 			path = NearoShare;
 			sourceTree = "<group>";
 		};
+		CF00CC8F307CF7BE00449642 /* NearoControls */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				CF00CC9B307CF7BF00449642 /* Exceptions for "NearoControls" folder in "NearoControls" target */,
+			);
+			path = NearoControls;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -133,6 +160,11 @@
 			files = (
 			);
 		};
+		CF00CC8B307CF7BE00449642 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+			);
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -151,6 +183,7 @@
 				380DA5B6306B8D3200598FE4 /* NearoTests */,
 				380DA5C0306B8D3200598FE4 /* NearoUITests */,
 				38226D8F307CF7BE00449642 /* NearoShare */,
+				CF00CC8F307CF7BE00449642 /* NearoControls */,
 				3800AD04308A000000A0B001 /* Vendor */,
 				38F25CBA307F5E5B00B2D78B /* Frameworks */,
 				380DA5A7306B8D3000598FE4 /* Products */,
@@ -164,6 +197,7 @@
 				380DA5B3306B8D3200598FE4 /* NearoTests.xctest */,
 				380DA5BD306B8D3200598FE4 /* NearoUITests.xctest */,
 				38226D8E307CF7BE00449642 /* NearoShare.appex */,
+				CF00CC8E307CF7BE00449642 /* NearoControls.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -193,6 +227,7 @@
 			);
 			dependencies = (
 				38226D99307CF7BF00449642 /* PBXTargetDependency */,
+				CF00CC99307CF7BF00449642 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				380DA5A8306B8D3000598FE4 /* Nearo */,
@@ -262,6 +297,24 @@
 			productReference = 38226D8E307CF7BE00449642 /* NearoShare.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		CF00CC8D307CF7BE00449642 /* NearoControls */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CF00CC9C307CF7BF00449642 /* Build configuration list for PBXNativeTarget "NearoControls" */;
+			buildPhases = (
+				CF00CC8A307CF7BE00449642 /* Sources */,
+				CF00CC8B307CF7BE00449642 /* Frameworks */,
+				CF00CC8C307CF7BE00449642 /* Resources */,
+			);
+			buildRules = (
+			);
+			fileSystemSynchronizedGroups = (
+				CF00CC8F307CF7BE00449642 /* NearoControls */,
+			);
+			name = NearoControls;
+			productName = NearoControls;
+			productReference = CF00CC8E307CF7BE00449642 /* NearoControls.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -306,6 +359,7 @@
 				380DA5B2306B8D3200598FE4 /* NearoTests */,
 				380DA5BC306B8D3200598FE4 /* NearoUITests */,
 				38226D8D307CF7BE00449642 /* NearoShare */,
+				CF00CC8D307CF7BE00449642 /* NearoControls */,
 			);
 		};
 /* End PBXProject section */
@@ -327,6 +381,11 @@
 			);
 		};
 		38226D8C307CF7BE00449642 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
+		CF00CC8C307CF7BE00449642 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			files = (
 			);
@@ -354,6 +413,12 @@
 			files = (
 			);
 		};
+		CF00CC8A307CF7BE00449642 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+				CE1100000000000000000002 /* NativeControlIntent.swift in Sources */,
+			);
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -371,6 +436,11 @@
 			isa = PBXTargetDependency;
 			target = 38226D8D307CF7BE00449642 /* NearoShare */;
 			targetProxy = 38226D98307CF7BF00449642 /* PBXContainerItemProxy */;
+		};
+		CF00CC99307CF7BF00449642 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = CF00CC8D307CF7BE00449642 /* NearoControls */;
+			targetProxy = CF00CC98307CF7BF00449642 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -713,6 +783,38 @@
 			};
 			name = Debug;
 		};
+		CF00CC9D307CF7BF00449642 /* Debug configuration for PBXNativeTarget "NearoControls" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 13;
+				ENABLE_APP_SANDBOX = YES;
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) NEARO_CONTROL_EXTENSION";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NearoControls/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Subhash. Licensed under GPL-2.0.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.9.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.anwarulislam.Nearo.Controls;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
 		38226D9E307CF7BF00449642 /* Release configuration for PBXNativeTarget "NearoShare" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -733,6 +835,38 @@
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.9.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.anwarulislam.Nearo.Share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		CF00CC9E307CF7BF00449642 /* Release configuration for PBXNativeTarget "NearoControls" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 13;
+				ENABLE_APP_SANDBOX = YES;
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) NEARO_CONTROL_EXTENSION";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NearoControls/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Subhash. Licensed under GPL-2.0.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.9.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.anwarulislam.Nearo.Controls;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
 				SKIP_INSTALL = YES;
@@ -784,6 +918,14 @@
 			buildConfigurations = (
 				38226D9D307CF7BF00449642 /* Debug configuration for PBXNativeTarget "NearoShare" */,
 				38226D9E307CF7BF00449642 /* Release configuration for PBXNativeTarget "NearoShare" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		CF00CC9C307CF7BF00449642 /* Build configuration list for PBXNativeTarget "NearoControls" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CF00CC9D307CF7BF00449642 /* Debug configuration for PBXNativeTarget "NearoControls" */,
+				CF00CC9E307CF7BF00449642 /* Release configuration for PBXNativeTarget "NearoControls" */,
 			);
 			defaultConfigurationName = Release;
 		};
