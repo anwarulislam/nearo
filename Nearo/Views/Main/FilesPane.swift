@@ -1,6 +1,6 @@
 //
 //  FilesPane.swift
-//  Tether
+//  Nearo
 //
 
 import SwiftUI

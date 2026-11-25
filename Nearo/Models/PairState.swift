@@ -1,6 +1,6 @@
 //
 //  PairState.swift
-//  Tether
+//  Nearo
 //
 
 import Foundation

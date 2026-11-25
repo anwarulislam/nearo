@@ -1,6 +1,6 @@
 //
 //  RemoteFile.swift
-//  Tether
+//  Nearo
 //
 
 import Foundation

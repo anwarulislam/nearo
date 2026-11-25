@@ -1,11 +1,11 @@
 //
 //  UISnapshots.swift
-//  TetherTests
+//  NearoTests
 //
 //  Renders the main screens to PNG for design review. Skipped unless the
-//  TETHER_SNAPSHOT_DIR environment variable is set, e.g.
+//  NEARO_SNAPSHOT_DIR environment variable is set, e.g.
 //
-//    TEST_RUNNER_TETHER_SNAPSHOT_DIR=/tmp/shots xcodebuild test ... -only-testing:TetherTests/UISnapshots
+//    TEST_RUNNER_NEARO_SNAPSHOT_DIR=/tmp/shots xcodebuild test ... -only-testing:NearoTests/UISnapshots
 //
 
 import Testing
@@ -16,7 +16,7 @@ import ScreenCaptureKit
 
 @MainActor
 @Suite struct UISnapshots {
-    static let outputDirectory = ProcessInfo.processInfo.environment["TETHER_SNAPSHOT_DIR"]
+    static let outputDirectory = testEnvironmentValue("SNAPSHOT_DIR")
 
     @Test(.enabled(if: outputDirectory != nil))
     func renderScreens() async throws {
@@ -35,7 +35,7 @@ import ScreenCaptureKit
             settings.settingsTab = .themes
             try await render(MainWindowView(appModel: settings), size: windowSize, dark: dark,
                              to: dir.appendingPathComponent("settings-themes-\(suffix).png"))
-            if let phone = TetherAppModel.mock().connectedDevices.first(where: { $0.id == "mock_phone" }) {
+            if let phone = NearoAppModel.mock().connectedDevices.first(where: { $0.id == "mock_phone" }) {
                 try await render(MessagesPane(device: phone, startsComposing: true), size: CGSize(width: 820, height: 560),
                                  dark: dark, to: dir.appendingPathComponent("messages-compose-\(suffix).png"))
             }
@@ -46,17 +46,17 @@ import ScreenCaptureKit
         try await render(MainWindowView(appModel: .mockEmpty()), size: windowSize, dark: false,
                          to: dir.appendingPathComponent("main-onboarding-light.png"))
 
-        let nearby = TetherAppModel.mock()
+        let nearby = NearoAppModel.mock()
         nearby.selectedDeviceId = "mock_available"
         try await render(MainWindowView(appModel: nearby), size: windowSize, dark: false,
                          to: dir.appendingPathComponent("main-nearby-light.png"))
 
-        let offline = TetherAppModel.mock()
+        let offline = NearoAppModel.mock()
         offline.selectedDeviceId = "mock_offline"
         try await render(MainWindowView(appModel: offline), size: windowSize, dark: true,
                          to: dir.appendingPathComponent("main-offline-dark.png"))
 
-        let request = TetherAppModel.mockPairRequest().incomingPairRequest!
+        let request = NearoAppModel.mockPairRequest().incomingPairRequest!
         try await render(PairRequestSheet(request: request, onAccept: {}, onDecline: {}), size: CGSize(width: 420, height: 440),
                          dark: false, titled: false, to: dir.appendingPathComponent("pair-request-light.png"))
         try await render(ConnectByIPSheet { _ in true }, size: CGSize(width: 400, height: 200),
@@ -67,10 +67,16 @@ import ScreenCaptureKit
         settings.settingsTab = .general
         try await render(MainWindowView(appModel: settings), size: windowSize, dark: false,
                          to: dir.appendingPathComponent("settings-light.png"))
+        let notesURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("dist/notes-1.5.md")
+        let notes = (try? String(contentsOf: notesURL, encoding: .utf8)) ?? """
+            ### Nearo in the Share menu
+            - Send files to your phone from Finder, Photos, and Safari.
+            """
         let release = AvailableRelease(
             version: AppVersion("1.6")!, tag: "v1.6",
-            notes: ReleaseFeed.changelog(from: try String(contentsOfFile: #filePath.replacingOccurrences(
-                of: "TetherTests/UISnapshots.swift", with: "dist/notes-1.5.md"), encoding: .utf8)),
+            notes: ReleaseFeed.changelog(from: notes),
             pageURL: ReleaseFeed.releasesPage, archiveURL: ReleaseFeed.releasesPage,
             archiveSize: 2_900_000, archiveSHA256: nil)
         let updateStates: [(String, UpdateController.State)] = [
@@ -124,9 +130,9 @@ import ScreenCaptureKit
 
         try await Task.sleep(for: .milliseconds(900))
 
-        // TETHER_SNAPSHOT_SCALE=2 draws at that scale, for crisp marketing
+        // NEARO_SNAPSHOT_SCALE=2 draws at that scale, for crisp marketing
         // images on a 1x display, at the cost of Liquid Glass.
-        if let scale = ProcessInfo.processInfo.environment["TETHER_SNAPSHOT_SCALE"].flatMap(Double.init), scale > 1,
+        if let scale = testEnvironmentValue("SNAPSHOT_SCALE").flatMap(Double.init), scale > 1,
            let frameView = window.contentView?.superview ?? window.contentView {
             frameView.layoutSubtreeIfNeeded()
             let bounds = frameView.bounds

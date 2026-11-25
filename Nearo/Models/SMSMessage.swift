@@ -1,6 +1,6 @@
 //
 //  SMSMessage.swift
-//  Tether
+//  Nearo
 //
 //  Data model for KDE Connect SMS messages and attachments.
 //

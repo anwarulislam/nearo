@@ -1,12 +1,12 @@
 //
 //  ClipboardPlugin.swift
-//  Tether
+//  Nearo
 //
 
 import AppKit
 import Foundation
 
-public final class ClipboardPlugin: TetherPlugin, @unchecked Sendable {
+public final class ClipboardPlugin: NearoPlugin, @unchecked Sendable {
     public let supportedPacketTypes = [
         "kdeconnect.clipboard",
         "kdeconnect.clipboard.connect"
@@ -50,7 +50,7 @@ public final class ClipboardPlugin: TetherPlugin, @unchecked Sendable {
 
         lastSentContent = text
         lastLocalClipboardTimestamp = Int64(Date().timeIntervalSince1970 * 1000)
-        TetherLog("[ClipboardPlugin] Local clipboard changed: \(text.prefix(30))... Broadcasting to paired devices")
+        NearoLog("[ClipboardPlugin] Local clipboard changed: \(text.prefix(30))... Broadcasting to paired devices")
         broadcastClipboard(content: text)
     }
 
@@ -88,7 +88,7 @@ public final class ClipboardPlugin: TetherPlugin, @unchecked Sendable {
         if packet.type == "kdeconnect.clipboard.connect" {
             let packetTime = packet.int64(for: "timestamp", default: 0)
             if packetTime > 0 && packetTime < lastLocalClipboardTimestamp {
-                TetherLog("[ClipboardPlugin] Ignoring connect packet with older timestamp: \(packetTime) vs \(lastLocalClipboardTimestamp)")
+                NearoLog("[ClipboardPlugin] Ignoring connect packet with older timestamp: \(packetTime) vs \(lastLocalClipboardTimestamp)")
                 return
             }
         }
@@ -110,7 +110,7 @@ public final class ClipboardPlugin: TetherPlugin, @unchecked Sendable {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(content, forType: .string)
             self.lastChangeCount = NSPasteboard.general.changeCount
-            TetherLog("[ClipboardPlugin] Synced clipboard from \(connection.peerDeviceInfo?.deviceName ?? "Device"): \(content.prefix(30))...")
+            NearoLog("[ClipboardPlugin] Synced clipboard from \(connection.peerDeviceInfo?.deviceName ?? "Device"): \(content.prefix(30))...")
         }
     }
 

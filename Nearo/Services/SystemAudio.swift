@@ -1,6 +1,6 @@
 //
 //  SystemAudio.swift
-//  Tether
+//  Nearo
 //
 //  The Mac's sound output through Core Audio: which device is the default,
 //  its volume and mute, and whether anything is playing.

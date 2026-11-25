@@ -1,6 +1,6 @@
 //
 //  SFTPClient.swift
-//  Tether
+//  Nearo
 //
 //  SFTP version 3 (draft-ietf-secsh-filexfer-02), the version KDE Connect's
 //  Android server speaks, over an SSHConnection. Reads and writes are

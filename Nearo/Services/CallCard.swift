@@ -1,6 +1,6 @@
 //
 //  CallCard.swift
-//  Tether
+//  Nearo
 //
 //  Incoming calls in a floating card at the top right instead of a banner,
 //  the way an iPhone's calls show up on a Mac. It stays while the phone
@@ -118,7 +118,7 @@ final class CallCard {
 
     private func update() {
         guard let caller, let phase, !isDismissed else {
-            TetherLog("[CallCard] Not shown: \(isDismissed ? "dismissed for this call" : "no call")")
+            NearoLog("[CallCard] Not shown: \(isDismissed ? "dismissed for this call" : "no call")")
             return
         }
         let view = CallCardView(
@@ -135,7 +135,7 @@ final class CallCard {
     }
 
     private func showPanel(_ view: CallCardView) {
-        TetherLog("[CallCard] Showing")
+        NearoLog("[CallCard] Showing")
         let hosting = FirstClickHostingView(rootView: view)
         let panel = CallCardPanel(
             contentRect: NSRect(origin: .zero, size: hosting.fittingSize),
@@ -173,7 +173,7 @@ final class CallCard {
 
     private func hidePanel() {
         guard let panel else { return }
-        TetherLog("[CallCard] Hiding")
+        NearoLog("[CallCard] Hiding")
         self.panel = nil
         hosting = nil
         if Self.reduceMotion {
@@ -326,14 +326,14 @@ private struct CallerAvatar: View {
     let pulses: Bool
     @State private var isPulsing = false
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @AppStorage(MotionPreference.key) private var tetherReduceMotion = false
+    @AppStorage(MotionPreference.key) private var nearoReduceMotion = false
 
     var body: some View {
         face
             .frame(width: size, height: size)
             .clipShape(.circle)
             .background {
-                if pulses && !systemReduceMotion && !tetherReduceMotion {
+                if pulses && !systemReduceMotion && !nearoReduceMotion {
                     Circle()
                         .stroke(.green.opacity(0.5), lineWidth: 2)
                         .scaleEffect(isPulsing ? 1.35 : 1)

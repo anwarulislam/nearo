@@ -1,6 +1,6 @@
 //
 //  OneTimeCode.swift
-//  Tether
+//  Nearo
 //
 //  Finds a one-time verification code in a phone notification, so it can be
 //  copied with one click. Only text that talks about a code is considered,

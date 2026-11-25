@@ -1,6 +1,6 @@
 //
 //  SSHConnection.swift
-//  Tether
+//  Nearo
 //
 //  A minimal SSH-2 client, enough for one SFTP session with KDE Connect's
 //  SFTP server (Apache MINA SSHD on Android):

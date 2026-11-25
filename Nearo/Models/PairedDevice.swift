@@ -1,6 +1,6 @@
 //
 //  PairedDevice.swift
-//  Tether
+//  Nearo
 //
 
 import Foundation

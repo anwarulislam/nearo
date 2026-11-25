@@ -1,6 +1,6 @@
 //
 //  NowPlayingReader.swift
-//  Tether
+//  Nearo
 //
 //  What's playing on the Mac (a song in Music, a video in Safari), for the
 //  phone's Multimedia control. Since macOS 15.4 only Apple-signed programs may
@@ -45,7 +45,7 @@ nonisolated final class NowPlayingReader: @unchecked Sendable {
     /// Called on the reader's queue whenever what's playing changes.
     var onChange: ((MacNowPlaying?) -> Void)?
 
-    private let queue = DispatchQueue(label: "com.subhashh.tether.nowplaying")
+    private let queue = DispatchQueue(label: "com.nearo.nowplaying")
     private var process: Process?
     private var buffer = Data()
     private var wanted = false
@@ -55,7 +55,7 @@ nonisolated final class NowPlayingReader: @unchecked Sendable {
     private var artwork: (url: String, data: Data, mimeType: String)?
 
     private init() {
-        // The reader is a separate process; it would outlive Tether otherwise.
+        // The reader is a separate process; it would outlive Nearo otherwise.
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in
             self?.queue.sync {
                 self?.wanted = false
@@ -131,7 +131,7 @@ nonisolated final class NowPlayingReader: @unchecked Sendable {
                 // A stream that dies right away won't work on this macOS.
                 self.failures = Date().timeIntervalSince(started) < 10 ? self.failures + 1 : 0
                 guard self.failures < 3 else {
-                    TetherLog("[NowPlaying] The Now Playing reader keeps stopping; the phone will show controls only")
+                    NearoLog("[NowPlaying] The Now Playing reader keeps stopping; the phone will show controls only")
                     self.publish(nil)
                     return
                 }
@@ -143,7 +143,7 @@ nonisolated final class NowPlayingReader: @unchecked Sendable {
             try process.run()
             self.process = process
         } catch {
-            TetherLog("[NowPlaying] Couldn't start the Now Playing reader: \(error.localizedDescription)")
+            NearoLog("[NowPlaying] Couldn't start the Now Playing reader: \(error.localizedDescription)")
         }
     }
 

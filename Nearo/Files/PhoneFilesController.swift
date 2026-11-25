@@ -1,6 +1,6 @@
 //
 //  PhoneFilesController.swift
-//  Tether
+//  Nearo
 //
 //  Mounts each connected phone as a drive in Finder (see PhoneMount), serving
 //  it over SFTP, or ADB when the user chose it and it's reachable.
@@ -45,7 +45,7 @@ final class PhoneFilesController {
     private(set) var mountedDevices = Set<String>()
     /// Phones being mounted right now.
     private(set) var mountingDevices = Set<String>()
-    /// Phones whose drive was ejected (in Finder or in Tether). They stay
+    /// Phones whose drive was ejected (in Finder or in Nearo). They stay
     /// unmounted until mounted again by hand or the phone reconnects.
     private(set) var ejectedDevices = Set<String>()
 
@@ -92,7 +92,7 @@ final class PhoneFilesController {
         guard !started else { return }
         started = true
         PhoneMount.cleanUpStaleMounts()
-        // Notice a drive ejected in Finder (or by anything else), so Tether
+        // Notice a drive ejected in Finder (or by anything else), so Nearo
         // stops its server and shows it as ejected instead of mounted.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didUnmountNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { PhoneFilesController.shared.checkForEjectedDrives() }
@@ -133,7 +133,7 @@ final class PhoneFilesController {
     private func checkForEjectedDrives() {
         guard !quitting else { return }
         for (deviceId, mount) in mounts where !PhoneMount.isMounted(mount.mountPoint) {
-            TetherLog("[Files] \(mount.name) was ejected")
+            NearoLog("[Files] \(mount.name) was ejected")
             mounts.removeValue(forKey: deviceId)
             mountedDevices.remove(deviceId)
             ejectedDevices.insert(deviceId)
@@ -260,7 +260,7 @@ final class PhoneFilesController {
         if let router = routers[deviceId] { return router }
         let router = PhoneFilesRouter(
             deviceId: deviceId,
-            sftp: SFTPTransport(deviceId: deviceId, plugin: TetherService.shared.sftpPlugin),
+            sftp: SFTPTransport(deviceId: deviceId, plugin: NearoService.shared.sftpPlugin),
             adb: adbTransport(for: deviceId)
         )
         routers[deviceId] = router
@@ -283,7 +283,7 @@ final class PhoneFilesController {
             mountError[deviceId] = nil
             if quitting { await unmount(deviceId) }
         } catch {
-            TetherLog("[Files] \(error.localizedDescription)")
+            NearoLog("[Files] \(error.localizedDescription)")
             mountError[deviceId] = error.localizedDescription
         }
     }
@@ -305,7 +305,7 @@ final class PhoneFilesController {
     }
 
     /// Opens the phone's drive in Finder. Through `open` on another thread:
-    /// Tether's main thread must never wait on the drive, because answering
+    /// Nearo's main thread must never wait on the drive, because answering
     /// the drive can need the main thread (e.g. to fetch SFTP login details).
     func showInFinder(_ deviceId: String) {
         guard let path = mounts[deviceId]?.mountPoint.path else { return }

@@ -5,7 +5,7 @@
 # runs UpdateInstallerTests, which installs one over the other and checks that
 # unsigned or damaged downloads are refused.
 #
-# Needs the "Tether Self-Signed" identity (docs/signing.md).
+# Needs the "Nearo Self-Signed" identity (docs/signing.md).
 
 set -euo pipefail
 

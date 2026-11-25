@@ -1,6 +1,6 @@
 //
 //  SSHWire.swift
-//  Tether
+//  Nearo
 //
 //  SSH's binary encoding (RFC 4251 §5): bytes, big-endian integers, length-
 //  prefixed strings, name-lists and mpints.

@@ -1,6 +1,6 @@
 //
 //  MacBattery.swift
-//  Tether
+//  Nearo
 //
 //  This Mac's battery, for KDE Connect on the phone, which shows a computer's
 //  charge in its device list. Read from IOKit's power sources, which also say

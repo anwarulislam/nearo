@@ -1,6 +1,6 @@
 //
 //  BatteryPlugin.swift
-//  Tether
+//  Nearo
 //
 
 import Foundation
@@ -19,7 +19,7 @@ public struct DeviceBatteryInfo: Sendable {
 }
 
 /// The phone's battery for the Mac, and this Mac's battery for the phone.
-public final class BatteryPlugin: ObservableObject, TetherPlugin, @unchecked Sendable {
+public final class BatteryPlugin: ObservableObject, NearoPlugin, @unchecked Sendable {
     public let supportedPacketTypes = ["kdeconnect.battery"]
 
     @Published public private(set) var deviceBatteries: [String: DeviceBatteryInfo] = [:]
@@ -46,7 +46,7 @@ public final class BatteryPlugin: ObservableObject, TetherPlugin, @unchecked Sen
         if let id = connection.peerDeviceInfo?.deviceId {
             lock.withLock { if connections[id] === connection { connections[id] = nil } }
             DispatchQueue.main.async {
-                if !TetherService.shared.isDeviceConnected(deviceId: id) {
+                if !NearoService.shared.isDeviceConnected(deviceId: id) {
                     self.deviceBatteries.removeValue(forKey: id)
                 }
             }
@@ -87,7 +87,7 @@ public final class BatteryPlugin: ObservableObject, TetherPlugin, @unchecked Sen
             return Array(connections.values)
         }
         guard let targets, let packet = Self.packet(status) else { return }
-        TetherLog("[Battery] This Mac: \(status.charge)%\(status.isCharging ? ", plugged in" : "")")
+        NearoLog("[Battery] This Mac: \(status.charge)%\(status.isCharging ? ", plugged in" : "")")
         for connection in targets { connection.send(packet: packet) }
     }
 

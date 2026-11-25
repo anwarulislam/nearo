@@ -1,6 +1,6 @@
 //
 //  DeviceDetailView.swift
-//  Tether
+//  Nearo
 //
 //  Right-hand side of the main window for one device, plus the states shown
 //  when that device is nearby-but-unpaired, offline, or when there are none.
