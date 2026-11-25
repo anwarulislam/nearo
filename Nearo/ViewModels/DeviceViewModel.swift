@@ -75,6 +75,7 @@ public final class DeviceViewModel: Identifiable, Hashable {
 
     // Action handlers injected by TetherAppModel or mocked
     public var onPing: (() -> Void)?
+    var onShareClipboardText: ((String) -> Bool)?
     public var onSendClipboard: (() -> Void)?
     public var onSendFiles: (([URL]) -> Void)?
     public var onFindPhone: (() -> Void)?
@@ -181,6 +182,7 @@ public final class DeviceViewModel: Identifiable, Hashable {
 
     // Actions
     public func ping() { onPing?() }
+    func shareClipboardText(_ text: String) -> Bool { onShareClipboardText?(text) ?? false }
     public func sendClipboard() { onSendClipboard?() }
     public func sendFiles(_ urls: [URL]) { onSendFiles?(urls) }
     public func findMyPhone() { onFindPhone?() }
@@ -293,12 +295,31 @@ extension DeviceViewModel {
             ]
         )
         phone.contacts = mockBook
-        phone.photos = [
-            PhonePhoto(id: "p1", name: "PXL_20261115_164312.jpg", relativePath: "DCIM/Camera/PXL_20261115_164312.jpg", fullPath: "/tmp/mock1.jpg", fileSize: 3_420_000, modifiedDate: now.addingTimeInterval(-3600 * 2), folder: "Camera"),
-            PhonePhoto(id: "p2", name: "Screenshot_20261115_142010.png", relativePath: "Pictures/Screenshots/Screenshot_20261115_142010.png", fullPath: "/tmp/mock2.png", fileSize: 1_280_000, modifiedDate: now.addingTimeInterval(-3600 * 5), folder: "Screenshots"),
-            PhonePhoto(id: "p3", name: "IMG_20261114_091244.jpg", relativePath: "DCIM/Camera/IMG_20261114_091244.jpg", fullPath: "/tmp/mock3.jpg", fileSize: 4_850_000, modifiedDate: now.addingTimeInterval(-3600 * 28), folder: "Camera"),
-            PhonePhoto(id: "p4", name: "Wallpapers_Abstract_Blue.jpg", relativePath: "Download/Wallpapers_Abstract_Blue.jpg", fullPath: "/tmp/mock4.jpg", fileSize: 2_150_000, modifiedDate: now.addingTimeInterval(-3600 * 48), folder: "Download")
+        let gallery = [
+            ("Mountain escape", "Camera"),
+            ("Evening coast", "Camera"),
+            ("City at dusk", "Camera"),
+            ("Forest trail", "Camera"),
+            ("Design notes", "Screenshots"),
+            ("Blue hour", "Camera"),
+            ("Sunday coffee", "Downloads"),
+            ("Desert light", "Camera"),
+            ("Travel itinerary", "Downloads"),
+            ("Quiet lake", "Camera"),
+            ("Cloud study", "Camera"),
+            ("Abstract wallpaper", "Screenshots"),
+            ("Weekend hike", "Camera"),
+            ("Architecture", "Downloads"),
+            ("Golden dunes", "Camera")
         ]
+        phone.photos = gallery.enumerated().compactMap { index, item in
+            let (title, folder) = item
+            guard let url = Bundle.main.url(forResource: "PreviewPhoto-" + title, withExtension: "jpg") else { return nil }
+            let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+            return PhonePhoto(id: "demo-" + title, name: title + ".jpg", relativePath: folder + "/" + title + ".jpg",
+                              fullPath: url.path, fileSize: Int64(size ?? 0),
+                              modifiedDate: now.addingTimeInterval(Double(-index * 3600)), folder: folder)
+        }
         phone.canSetVolume = true
         phone.lanAddress = "192.168.0.157"
         phone.bluetoothAddress = "b0-d5-fb-ca-52-59"

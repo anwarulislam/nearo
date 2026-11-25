@@ -14,11 +14,11 @@ struct CommandsPane: View {
     @AppStorage(RunCommandPlugin.shortcutsKey) private var shareShortcuts = false
 
     var body: some View {
-        GlassPage("Commands", subtitle: "\(device.name) can run these on this Mac from Run Command in KDE Connect.") {
-            Button("Add Command…") {
+        GlassPage("Commands", subtitle: "Run commands on your Mac from \(device.name).") {
+            Button {
                 editing = RemoteCommand(name: "", command: "")
-            }
-            .glassButton()
+            } label: { WorkspaceLabel("Add Command…", .plus) }
+            .buttonStyle(.borderedProminent)
         } content: {
             GlassSection("On this Mac", footer: "Commands run as your user account, so only add ones you trust.") {
                 if device.commands.isEmpty {
@@ -36,8 +36,16 @@ struct CommandsPane: View {
 
             GlassSection("Shortcuts") {
                 Toggle(isOn: $shareShortcuts) {
-                    Text("Show my Shortcuts on the phone")
-                    Text("Lists every shortcut from the Shortcuts app in Run Command, so \(device.name) can run them on this Mac.")
+                    HStack(spacing: 10) {
+                        WorkspaceIcon.grid.view().foregroundStyle(.white).frame(width: 30, height: 30)
+                            .background(LinearGradient(colors: [.purple, .pink], startPoint: .topLeading, endPoint: .bottomTrailing), in: .rect(cornerRadius: 7))
+                        VStack(alignment: .leading) {
+                            Text("Show my Mac shortcuts on the phone")
+                            Text("Make shortcuts from the Shortcuts app available in Run Command.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
                 }
                 .toggleStyle(.switch)
                 .onChange(of: shareShortcuts) {
@@ -58,8 +66,18 @@ struct CommandsPane: View {
         }
     }
 
+    private func icon(for command: RemoteCommand) -> WorkspaceIcon {
+        switch command.id {
+        case "cmd_say_hello": .message
+        case "cmd_sleep_display": .moon
+        case "cmd_mute_audio": .volume
+        default: .terminal
+        }
+    }
+
     private func row(for command: RemoteCommand) -> some View {
         HStack(spacing: 12) {
+            icon(for: command).view(17).frame(width: 31, height: 31).workspaceField()
             VStack(alignment: .leading, spacing: 2) {
                 Text(command.name)
                 Text(command.command)
@@ -74,9 +92,10 @@ struct CommandsPane: View {
                 .glassButton()
             Menu {
                 Button("Edit…") { editing = command }
+                Button("Duplicate") { device.saveCommand(RemoteCommand(name: command.name + " copy", command: command.command)) }
                 Button("Delete…", role: .destructive) { commandToDelete = command }
             } label: {
-                Image(systemName: "ellipsis.circle")
+                WorkspaceIcon.more.view()
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)

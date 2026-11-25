@@ -8,47 +8,61 @@ import SwiftUI
 struct NotificationsPane: View {
     let device: DeviceViewModel
 
-    /// Notifications grouped by app, the app with the newest one first.
-    private var groups: [(app: String, items: [PhoneNotification])] {
-        let byApp = Dictionary(grouping: device.notifications, by: \.appName)
-        return byApp
-            .map { (app: $0.key, items: $0.value.sorted { $0.date > $1.date }) }
-            .sorted { ($0.items.first?.date ?? .distantPast) > ($1.items.first?.date ?? .distantPast) }
-    }
-
     var body: some View {
-        if device.notifications.isEmpty {
-            ContentUnavailableView(
-                "No Notifications",
-                systemImage: "bell.slash",
-                description: Text("Notifications on \(device.name) show up here and in Notification Center. Turn on notification sync in KDE Connect on your phone if they don't.")
-            )
-        } else {
-            GlassPage("Notifications", subtitle: "\(device.notifications.count) on \(device.name)") {
-                if device.notifications.contains(where: \.isDismissable) {
-                    Button("Clear All") {
-                        for notification in device.notifications where notification.isDismissable {
-                            device.dismiss(notification)
-                        }
-                    }
-                    .glassButton()
+        GlassPage("Notifications", subtitle: "\(device.notifications.count) notifications on \(device.name)") {
+            Button {
+                for notification in device.notifications where notification.isDismissable {
+                    device.dismiss(notification)
                 }
-            } content: {
-                ForEach(groups, id: \.app) { group in
-                    GlassSection(group.app) {
-                        Text(group.items.count, format: .number)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    } content: {
-                        ForEach(Array(group.items.enumerated()), id: \.element.id) { index, notification in
-                            if index > 0 { Divider().padding(.leading, 16) }
-                            NotificationRow(notification: notification, device: device)
-                        }
+            } label: { WorkspaceLabel("Clear all", .trash) }
+            .glassButton()
+            .disabled(!device.notifications.contains(where: \.isDismissable))
+        } content: {
+            if device.notifications.isEmpty {
+                ContentUnavailableView {
+                    WorkspaceLabel("You’re all caught up", .bell)
+                } description: {
+                    Text("New phone notifications will appear here.")
+                }
+                .frame(maxWidth: .infinity).workspaceCard()
+            } else {
+                LazyVStack(spacing: 10) {
+                    ForEach(device.notifications.sorted { $0.date > $1.date }) { notification in
+                        NotificationRow(notification: notification, device: device).workspaceCard()
                     }
                 }
             }
-            .animation(.default, value: device.notifications)
         }
+    }
+}
+
+struct NotificationBadge: View {
+    let item: PhoneNotification
+    private var fallback: (WorkspaceIcon, Color) {
+        switch item.appName.lowercased() {
+        case "messages", "whatsapp": (.message, .green)
+        case "pixel weather", "weather": (.sun, .blue)
+        case "trip.com": (.plane, .blue)
+        default: (.bell, .blue)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if let data = item.imageData, let image = NSImage(data: data) {
+                if item.imageIsGlyph {
+                    Image(nsImage: image).renderingMode(.template).resizable().scaledToFit()
+                        .padding(6).foregroundStyle(.white).background(Color.blue.gradient)
+                } else {
+                    Image(nsImage: image).resizable().scaledToFit()
+                }
+            } else {
+                fallback.0.view(19).foregroundStyle(.white)
+                    .frame(width: 32, height: 32).background(fallback.1.gradient)
+            }
+        }
+        .frame(width: 32, height: 32).clipShape(.rect(cornerRadius: 8))
+        .accessibilityHidden(true)
     }
 }
 
@@ -62,44 +76,19 @@ private struct NotificationRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .center) {
-                if notification.imageIsGlyph, let data = notification.imageData, let image = NSImage(data: data) {
-                    // Drawn like Android's status bar: the app's symbol in the text colour.
-                    Image(nsImage: image)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .foregroundStyle(.secondary)
-                        .frame(width: 18, height: 18)
-                        .frame(width: 32, height: 32)
-                        .background(.quaternary, in: .rect(cornerRadius: 8, style: .continuous))
-                        .accessibilityLabel("\(notification.appName) icon")
-                } else if let data = notification.imageData, let image = NSImage(data: data) {
-                    Image(nsImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 32, height: 32)
-                        .clipShape(.rect(cornerRadius: 6))
-                        .accessibilityLabel("Image from \(notification.appName)")
-                } else {
-                    Image(systemName: "app.dashed")
-                        .foregroundStyle(.secondary)
-                        .frame(width: 32, height: 32)
-                        .accessibilityHidden(true)
+            HStack(alignment: .top, spacing: 11) {
+                NotificationBadge(item: notification)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(notification.appName).font(.caption).foregroundStyle(.secondary)
+                    Text(notification.title).fontWeight(.semibold)
+                    if !notification.text.isEmpty {
+                        Text(notification.text).font(.callout).foregroundStyle(.secondary)
+                            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
-                Text(notification.title.isEmpty ? notification.appName : notification.title)
-                    .fontWeight(.semibold)
-                    .lineLimit(1)
                 Spacer()
                 Text(notification.date, format: .relative(presentation: .named))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            if !notification.text.isEmpty {
-                // The message is the content, so it isn't greyed out.
-                Text(notification.text)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.caption2).foregroundStyle(.secondary)
             }
 
             if isReplying {

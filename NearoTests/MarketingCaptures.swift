@@ -53,6 +53,10 @@ import AppKit
             : [.borderless]
         let window = NSWindow(contentViewController: hosting)
         window.styleMask = style
+        if V.self == MainWindowView.self {
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+        }
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.backgroundColor = titled ? .windowBackgroundColor : .windowBackgroundColor

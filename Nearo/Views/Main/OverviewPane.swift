@@ -1,221 +1,205 @@
-//
-//  OverviewPane.swift
-//  Tether
-//
-//  A connected device's home: who it is and how it's doing, the things you do
-//  to it, then what it's playing, what it has told you lately, and the files
-//  that went back and forth.
-//
-
 import SwiftUI
 
 struct OverviewPane: View {
     @Bindable var device: DeviceViewModel
+    var openDeviceSettings: () -> Void = {}
+    var onClipboard: () -> Void = {}
     let onSelectSection: (DeviceSection) -> Void
+    @Environment(\.isCompactWorkspace) private var isCompactWorkspace
+    private let files = PhoneFilesController.shared
 
     var body: some View {
-        ScrollView {
-            details
-                .frame(maxWidth: 600, alignment: .leading)
-                .padding(.horizontal, 32)
-                .padding(.vertical, 28)
-                .frame(maxWidth: .infinity)
+        GeometryReader { geometry in
+            let narrow = geometry.size.width < 605 || isCompactWorkspace
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    header
+                    HStack(spacing: 0) {
+                        quickAction("Ring", .ring) { device.findMyPhone() }
+                        quickAction("Clipboard", .clipboard, action: onClipboard)
+                        quickAction("Send Files", .send) { chooseFiles() }
+                        quickAction("Phone Drive", .drive) {
+                            if files.driveState(for: device.id) == .mounted { files.showInFinder(device.id) }
+                            else { onSelectSection(.files) }
+                        }
+                    }
+                    .frame(maxWidth: 500).frame(maxWidth: .infinity)
+                    .padding(.top, 12).padding(.bottom, 30)
+
+                    let layout = narrow ? AnyLayout(VStackLayout(spacing: 23)) : AnyLayout(HStackLayout(alignment: .top, spacing: 18))
+                    layout {
+                        VStack(alignment: .leading, spacing: 23) {
+                            group("Notifications", section: .notifications) {
+                                if device.notifications.isEmpty { empty("All caught up", .bell) }
+                                ForEach(device.notifications.prefix(3)) { item in
+                                    if item.id != device.notifications.first?.id { Divider() }
+                                    NotificationPreviewRow(item: item)
+                                }
+                            }
+                            group("Recent Messages", section: .messages) {
+                                if let thread = device.smsThreads.first {
+                                    Button { onSelectSection(.messages) } label: {
+                                        HStack(spacing: 9) {
+                                            InitialsAvatar(name: device.title(for: thread), size: 36, photo: device.photo(for: thread))
+                                            VStack(alignment: .leading) {
+                                                Text(device.title(for: thread)).fontWeight(.semibold)
+                                                Text(thread.snippet).font(.caption).foregroundStyle(.secondary)
+                                            }.lineLimit(1)
+                                            Spacer(minLength: 2)
+                                            Text(MessageDate.short(thread.lastDate)).font(.caption2).foregroundStyle(.secondary)
+                                            WorkspaceIcon.chevron.view(12)
+                                        }.padding(12).contentShape(.rect)
+                                    }.buttonStyle(.plain)
+                                } else { empty("No recent messages", .message) }
+                            }
+                        }.frame(maxWidth: .infinity)
+
+                        VStack(alignment: .leading, spacing: 23) {
+                            group("File Transfer", section: .files) { SendDropArea(device: device).padding(11) }
+                            group("On Your Phone") {
+                                libraryRow(.contacts, count: device.contacts.count, noun: "contacts", colors: [.brown])
+                                Divider()
+                                libraryRow(.photos, count: device.photos.count, noun: "photos", colors: [.pink, .orange, .green, .blue])
+                                Divider()
+                                libraryRow(.commands, count: device.commands.count, noun: "commands", colors: [.black, .gray])
+                            }
+                        }
+                        .frame(width: narrow ? nil : min(900, geometry.size.width - 48) * 0.44)
+                    }
+
+                    HStack(spacing: 5) {
+                        WorkspaceIcon.shield.view(13)
+                        Text(device.isViaTailscale ? "Connected through Tailscale." : device.isViaBluetooth ? "Connected over Bluetooth." : "Your devices communicate directly over the local network.")
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity).padding(.vertical, 26)
+                    if device.hasNowPlaying { NowPlayingPanel(device: device).padding(.bottom, 18) }
+                    RemoteInputRow()
+                }
+                .frame(maxWidth: 900)
+                .padding(24).frame(maxWidth: .infinity)
+            }
         }
     }
-
-    // MARK: Header and actions
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 16) {
-                Image(systemName: device.deviceType.systemImageName)
-                    .resizable()
-                    .scaledToFit()
-                    .fontWeight(.light)
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(.tint)
-                    .frame(width: 40, height: 56)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(device.name)
-                        .font(.largeTitle.weight(.bold))
-                        .lineLimit(2)
-                    HStack(spacing: 8) {
-                        if device.isViaBluetooth {
-                            StatusPill(
-                                text: "Bluetooth",
-                                systemImage: "dot.radiowaves.left.and.right",
-                                tint: .blue
-                            )
-                        } else {
-                            StatusPill(
-                                text: device.isViaTailscale ? "Tailscale" : "Wi-Fi",
-                                systemImage: device.isViaTailscale ? "point.3.connected.trianglepath.dotted" : "wifi"
-                            )
+        HStack(spacing: 18) {
+            Group {
+                if device.deviceType == .phone {
+                    Image("Handset").resizable().frame(width: 78, height: 154)
+                        .overlay(alignment: .top) {
+                            Text(verbatim: "9:41").font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Color(red: 0.18, green: 0.28, blue: 0.34)).padding(.top, 24)
                         }
-                        if let battery = device.batteryPercent {
-                            StatusPill(text: "\(battery)%", systemImage: DeviceSymbols.battery(battery, charging: device.isCharging),
-                                       tint: battery < 20 && !device.isCharging ? .red : (device.isCharging ? .green : .secondary))
-                        }
-                        if let network = device.networkType, !network.isEmpty {
-                            StatusPill(text: network, systemImage: "cellularbars", tint: .secondary)
-                        }
+                        .shadow(color: .black.opacity(0.22), radius: 4, y: 4)
+                } else { DeviceHero(type: device.deviceType) }
+            }.frame(width: 104).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 5) {
+                    ConnectionDot(connected: true)
+                    Text("Connected").font(.caption.weight(.semibold)).foregroundStyle(WorkspaceColor.green)
+                }
+                Text(device.name).font(.system(size: 29, weight: .semibold)).tracking(-0.8)
+                Text(device.deviceType == .phone ? "Android phone" : device.deviceType.rawValue.capitalized)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    if let percent = device.batteryPercent {
+                        HStack(spacing: 4) {
+                            WorkspaceIcon.battery.view(21).foregroundStyle(WorkspaceColor.green)
+                            Text("\(percent)%").fontWeight(.medium)
+                        }.help(device.isCharging ? "Charging" : "Battery level")
                     }
+                    HStack(spacing: 4) {
+                        if !device.isViaBluetooth { WorkspaceIcon.wifi.view(16) }
+                        Text(device.isViaBluetooth ? "Bluetooth" : device.isViaTailscale ? "Tailscale" : "Wi-Fi")
+                    }
+                    if let network = device.networkType, !network.isEmpty {
+                        HStack(spacing: 4) { WorkspaceIcon.signal.view(16); Text(network) }
+                    }
+                }.font(.callout).padding(.top, 7)
+                Text(device.isViaBluetooth ? "Connected over Bluetooth" : device.isViaTailscale ? "Connected over Tailscale" : "Connected over your local network")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .help([device.lanAddress, device.bluetoothAddress].compactMap { $0 }.joined(separator: " · "))
+            }
+            Spacer(minLength: 0)
+            VStack {
+                Button(action: openDeviceSettings) {
+                    HStack(spacing: 5) { WorkspaceIcon.settings.view(14); Text("Device Settings…") }
+                }.glassButton()
+                Spacer()
+            }.padding(.top, 10)
+        }
+        .frame(minHeight: 163)
+    }
 
-                    if device.lanAddress != nil || device.bluetoothAddress != nil {
-                        HStack(spacing: 12) {
-                            if let lan = device.lanAddress {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "network")
-                                        .foregroundStyle(.secondary)
-                                    Text("LAN: \(lan)")
-                                        .foregroundStyle(.secondary)
-                                }
-                                .font(.caption.monospaced())
-                            }
-                            if let bt = device.bluetoothAddress {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "dot.radiowaves.left.and.right")
-                                        .foregroundStyle(device.isViaBluetooth ? .blue : .secondary)
-                                    Text("BT: \(bt)")
-                                        .foregroundStyle(device.isViaBluetooth ? .primary : .secondary)
-                                }
-                                .font(.caption.monospaced())
-                            }
-                        }
-                        .padding(.top, 2)
+    private func chooseFiles() { device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name)) }
+
+    private func quickAction(_ label: String, _ icon: WorkspaceIcon, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 7) {
+                icon.view(23).foregroundStyle(WorkspaceColor.blue).frame(width: 49, height: 49)
+                    .glassPanel(radius: 25)
+                Text(label).font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+        }.buttonStyle(.plain)
+    }
+
+    private func group<Content: View>(_ title: String, section: DeviceSection? = nil,
+                                      @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text(title).font(.headline)
+                Spacer()
+                if let section {
+                    Button { onSelectSection(section) } label: {
+                        HStack(spacing: 3) { Text("Show All"); WorkspaceIcon.chevron.view(11) }
                     }
+                    .buttonStyle(.link).font(.callout)
+                    .accessibilityLabel("Show all " + section.title.lowercased())
                 }
             }
-
-            HStack(spacing: 22) {
-                GlassCircleButton(title: "Ring", systemImage: "iphone.radiowaves.left.and.right") { device.findMyPhone() }
-                GlassCircleButton(title: "Clipboard", systemImage: "doc.on.clipboard.fill") { device.sendClipboard() }
-                GlassCircleButton(title: "Send Files", systemImage: "paperplane.fill") {
-                    device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name))
-                }
-                if device.canLock {
-                    GlassCircleButton(title: "Lock", systemImage: "lock.fill") { device.lockDevice() }
-                }
-            }
+            VStack(spacing: 0) { content() }.frame(maxWidth: .infinity).workspaceCard()
         }
     }
 
-    // MARK: Details
+    private func empty(_ title: String, _ icon: WorkspaceIcon) -> some View {
+        VStack(spacing: 6) { icon.view(23); Text(title).font(.callout) }
+            .foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(18)
+    }
 
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 28) {
-            header
+    private func libraryRow(_ section: DeviceSection, count: Int, noun: String, colors: [Color]) -> some View {
+        Button { onSelectSection(section) } label: {
+            HStack(spacing: 10) {
+                section.icon.view().foregroundStyle(.white).frame(width: 30, height: 30)
+                    .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                                in: .rect(cornerRadius: 7))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(section.title).fontWeight(.medium)
+                    Text("\(count) \(noun)").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                WorkspaceIcon.chevron.view(13).foregroundStyle(.secondary)
+            }.padding(11).contentShape(.rect)
+        }.buttonStyle(.plain)
+    }
+}
 
-            if device.hasNowPlaying {
-                NowPlayingPanel(device: device)
+struct SendDropArea: View {
+    let device: DeviceViewModel
+    var body: some View {
+        Button { device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name)) } label: {
+            VStack(spacing: 5) {
+                WorkspaceIcon.upload.view(24).foregroundStyle(WorkspaceColor.blue)
+                Text("Drop files here or \(Text("browse").foregroundStyle(WorkspaceColor.blue))")
+                Text("Send directly to \(device.name) · No cloud required")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-
-            if !device.notifications.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    PanelHeader("Notifications") {
-                        if device.notifications.count > 3 {
-                            Button("Show All") { onSelectSection(.notifications) }
-                                .buttonStyle(.link)
-                        }
-                    }
-                    VStack(spacing: 0) {
-                        ForEach(Array(device.notifications.prefix(3).enumerated()), id: \.element.id) { index, item in
-                            if index > 0 { Divider().padding(.leading, 16) }
-                            NotificationPreviewRow(item: item)
-                        }
-                    }
-                    .glassPanel()
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 10) {
-                PanelHeader("Files") {
-                    if device.transfers.count > 3 {
-                        Button("Show All") { onSelectSection(.files) }
-                            .buttonStyle(.link)
-                    }
-                }
-                Group {
-                    if device.transfers.isEmpty {
-                        Label("Drop files anywhere in this window to send them to \(device.name). Files it sends you are saved in Downloads.", systemImage: "arrow.down.doc")
-                            .foregroundStyle(.secondary)
-                            .padding(16)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        VStack(spacing: 0) {
-                            ForEach(Array(device.transfers.prefix(3).enumerated()), id: \.element.id) { index, item in
-                                if index > 0 { Divider().padding(.leading, 16) }
-                                TransferRow(item: item)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 8)
-                            }
-                        }
-                    }
-                }
-                .glassPanel()
-            }
-
-            if !device.contacts.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    PanelHeader("Contacts") {
-                        Button("Show All") { onSelectSection(.contacts) }
-                            .buttonStyle(.link)
-                    }
-                    HStack(spacing: 14) {
-                        Image(systemName: "person.2.fill")
-                            .font(.system(size: 32))
-                            .foregroundStyle(.tint)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(device.contacts.count) Contacts")
-                                .fontWeight(.semibold)
-                            Text("Synced from \(device.name)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button("Browse Contacts") { onSelectSection(.contacts) }
-                            .glassButton()
-                    }
-                    .glassRow()
-                    .glassPanel()
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 10) {
-                PanelHeader("Photos") {
-                    Button("Show All") { onSelectSection(.photos) }
-                        .buttonStyle(.link)
-                }
-                HStack(spacing: 14) {
-                    Image(systemName: "photo.stack.fill")
-                        .font(.system(size: 32))
-                        .foregroundStyle(.tint)
-                    VStack(alignment: .leading, spacing: 2) {
-                        if device.photos.isEmpty {
-                            Text("Photos Gallery")
-                                .fontWeight(.semibold)
-                            Text("Browse and preview photos from \(device.name)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            Text("\(device.photos.count) Photos")
-                                .fontWeight(.semibold)
-                            Text("Camera, Pictures & Downloads from \(device.name)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                    Button("Browse Photos") { onSelectSection(.photos) }
-                        .glassButton()
-                }
-                .glassRow()
-                .glassPanel()
-            }
-
-            RemoteInputRow()
-        }
+            .font(.callout).multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity).padding(.vertical, 17).padding(.horizontal, 8)
+            .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(.secondary.opacity(0.32), style: StrokeStyle(dash: [4, 3])) }
+            .contentShape(.rect)
+        }.buttonStyle(.plain)
     }
 }
 
@@ -312,29 +296,18 @@ private struct NotificationPreviewRow: View {
     let item: PhoneNotification
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(item.appName)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text(item.date.formatted(.relative(presentation: .named)))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        HStack(alignment: .top, spacing: 10) {
+            NotificationBadge(item: item)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.appName).font(.caption2).foregroundStyle(.secondary)
+                Text(item.title).font(.callout.weight(.semibold)).lineLimit(1)
+                if !item.text.isEmpty {
+                    Text(item.text).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                }
+                if let code = item.code { CopyCodeButton(code: code).buttonStyle(.link) }
             }
-            Text(item.title)
-                .fontWeight(.semibold)
-                .lineLimit(1)
-            if !item.text.isEmpty {
-                // The message is the content, so it's not greyed out.
-                Text(item.text)
-                    .lineLimit(2)
-            }
-            if let code = item.code {
-                CopyCodeButton(code: code)
-                    .buttonStyle(.link)
-                    .padding(.top, 2)
-            }
+            Spacer(minLength: 0)
+            Text(MessageDate.short(item.date)).font(.caption2).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
@@ -382,7 +355,7 @@ private struct RemoteInputRow: View {
 
 #if DEBUG
 #Preview {
-    OverviewPane(device: .mockConnectedPhone()) { _ in }
+    OverviewPane(device: .mockConnectedPhone(), onSelectSection: { _ in })
         .frame(width: 900, height: 760)
 }
 #endif

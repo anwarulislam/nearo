@@ -82,14 +82,10 @@ struct NearoApp: App {
         }
         .defaultSize(width: 1040, height: 700)
         .defaultLaunchBehavior(Self.demoSection == nil ? .automatic : .presented)
-        .windowToolbarStyle(.unified)
+        .windowStyle(.hiddenTitleBar)
         .commands {
             NearoCommands(appModel: appModel)
         }
 
-        Settings {
-            SettingsView(viewModel: .shared)
-                .nearoMotionPreference()
-        }
     }
 }

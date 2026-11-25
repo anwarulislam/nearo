@@ -27,28 +27,6 @@ struct ContactsPane: View {
         return filteredContacts.first
     }
 
-    private struct ContactSection: Identifiable {
-        let letter: String
-        let contacts: [Contact]
-        var id: String { letter }
-    }
-
-    private var groupedSections: [ContactSection] {
-        let contacts = filteredContacts
-        let grouped = Dictionary(grouping: contacts) { contact -> String in
-            let trimmed = contact.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let first = trimmed.first, first.isLetter else { return "#" }
-            return String(first).uppercased()
-        }
-        return grouped
-            .map { ContactSection(letter: $0.key, contacts: $0.value) }
-            .sorted { a, b in
-                if a.letter == "#" { return false }
-                if b.letter == "#" { return true }
-                return a.letter < b.letter
-            }
-    }
-
     var body: some View {
         if device.contacts.isEmpty {
             ContentUnavailableView {
@@ -66,19 +44,36 @@ struct ContactsPane: View {
                 }
             }
         } else {
-            HStack(spacing: 0) {
+            WorkspaceSplit {
                 contactList
-                    .frame(width: 300)
-                Divider()
-                contactDetail
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } detail: {
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Contact details").font(.headline)
+                        Spacer()
+                        if let number = selectedContact?.numbers.first {
+                            Menu {
+                                Button("Copy number") { copyToClipboard(number) }
+                                Button("Open conversation") {
+                                    device.startMessage(to: number, name: selectedContact?.name ?? number)
+                                    onSelectSection?(.messages)
+                                }.disabled(!device.isConnected)
+                            } label: { WorkspaceIcon.more.view() }
+                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                            .accessibilityLabel("Contact options")
+                        }
+                    }
+                    .padding(.horizontal, 16).frame(height: 55).background(WorkspaceColor.toolbar)
+                    Divider()
+                    contactDetail
+                }
             }
             .onAppear {
                 if selectedContactId == nil {
                     selectedContactId = filteredContacts.first?.id
                 }
             }
-            .onChange(of: filteredContacts.count) {
+            .onChange(of: searchText) {
                 if let selectedContactId, !filteredContacts.contains(where: { $0.id == selectedContactId }) {
                     self.selectedContactId = filteredContacts.first?.id
                 }
@@ -91,27 +86,9 @@ struct ContactsPane: View {
     private var contactList: some View {
         VStack(spacing: 0) {
             HStack(spacing: 6) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField("Search contacts", text: $searchText)
-                        .textFieldStyle(.plain)
-                    if !searchText.isEmpty {
-                        Button("Clear", systemImage: "xmark.circle.fill") { searchText = "" }
-                            .labelStyle(.iconOnly)
-                            .buttonStyle(.borderless)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .glassCapsule()
-
+                WorkspaceSearch(placeholder: "Search contacts", query: $searchText)
                 if device.isConnected {
-                    Button("Sync", systemImage: "arrow.clockwise") { device.refreshContacts() }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .help("Sync Contacts from \(device.name)")
+                    WorkspaceIconButton(title: "Sync contacts", icon: .refresh) { device.refreshContacts() }
                 }
             }
             .padding(.horizontal, 12)
@@ -135,13 +112,10 @@ struct ContactsPane: View {
                 ContentUnavailableView.search(text: searchText)
             } else {
                 List(selection: $selectedContactId) {
-                    ForEach(groupedSections) { section in
-                        Section(section.letter) {
-                            ForEach(section.contacts) { contact in
-                                ContactRowView(contact: contact)
-                                    .tag(contact.id)
-                            }
-                        }
+                    ForEach(filteredContacts) { contact in
+                        ContactRowView(contact: contact)
+                            .workspaceListRow(selected: selectedContactId == contact.id)
+                            .tag(contact.id)
                     }
                 }
                 .listStyle(.inset)
@@ -159,7 +133,7 @@ struct ContactsPane: View {
                 VStack(spacing: 24) {
                     // Contact Header
                     VStack(spacing: 12) {
-                        InitialsAvatar(name: contact.name, size: 76, photo: contact.photo)
+                        InitialsAvatar(name: contact.name, size: 80, photo: contact.photo)
 
                         VStack(spacing: 4) {
                             Text(contact.name)
@@ -181,15 +155,16 @@ struct ContactsPane: View {
                                     device.startMessage(to: primaryNumber, name: contact.name)
                                     onSelectSection?(.messages)
                                 } label: {
-                                    Label("Message", systemImage: "message.fill")
+                                    WorkspaceLabel("Message", .message)
                                 }
                                 .glassButton()
+                                .disabled(!device.isConnected)
 
                                 Button {
                                     copyToClipboard(primaryNumber)
                                 } label: {
-                                    Label(copiedNumber == primaryNumber ? "Copied" : "Copy Number",
-                                          systemImage: copiedNumber == primaryNumber ? "checkmark" : "doc.on.doc")
+                                    WorkspaceLabel(copiedNumber == primaryNumber ? "Copied" : "Copy number",
+                                                   copiedNumber == primaryNumber ? .check : .clipboard)
                                 }
                                 .glassButton()
                             }
@@ -210,7 +185,7 @@ struct ContactsPane: View {
                                 ForEach(Array(contact.numbers.enumerated()), id: \.offset) { index, number in
                                     if index > 0 { Divider().padding(.leading, 16) }
                                     HStack(spacing: 12) {
-                                        Image(systemName: "phone.fill")
+                                        WorkspaceIcon.call.view()
                                             .foregroundStyle(.tint)
                                             .frame(width: 20)
                                         Text(number)
@@ -220,16 +195,17 @@ struct ContactsPane: View {
                                         Button {
                                             copyToClipboard(number)
                                         } label: {
-                                            Image(systemName: copiedNumber == number ? "checkmark" : "doc.on.doc")
+                                            (copiedNumber == number ? WorkspaceIcon.check : .clipboard).view(14)
                                                 .foregroundStyle(copiedNumber == number ? .green : .secondary)
                                         }
                                         .buttonStyle(.borderless)
                                         .help("Copy to clipboard")
 
-                                        Button("Message", systemImage: "bubble.left.fill") {
+                                        Button {
                                             device.startMessage(to: number, name: contact.name)
                                             onSelectSection?(.messages)
-                                        }
+                                        } label: { WorkspaceLabel("Message", .message) }
+                                        .disabled(!device.isConnected)
                                         .glassButton()
                                         .controlSize(.small)
                                     }
@@ -237,7 +213,7 @@ struct ContactsPane: View {
                                 }
                             }
                         }
-                        .glassPanel()
+                        .workspaceCard()
                     }
 
                     // Email section
@@ -257,7 +233,7 @@ struct ContactsPane: View {
                                         Button {
                                             copyToClipboard(email)
                                         } label: {
-                                            Image(systemName: copiedNumber == email ? "checkmark" : "doc.on.doc")
+                                            (copiedNumber == email ? WorkspaceIcon.check : .clipboard).view(14)
                                                 .foregroundStyle(copiedNumber == email ? .green : .secondary)
                                         }
                                         .buttonStyle(.borderless)
@@ -274,7 +250,7 @@ struct ContactsPane: View {
                                     .glassRow()
                                 }
                             }
-                            .glassPanel()
+                            .workspaceCard()
                         }
                     }
 
