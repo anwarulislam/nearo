@@ -32,6 +32,7 @@ async function refresh() {
         const revision = JSON.stringify(state);
         if (revision === previousState) return;
         previousState = revision;
+        phoneFiles.reconcile(state.devices);
         document.querySelector("#identity").textContent = "Local device " + state.identity;
         const devices = document.querySelector("#devices");
         devices.replaceChildren();
@@ -47,7 +48,10 @@ async function refresh() {
                     const text = prompt("Text to send to " + device.name);
                     if (text) command("clipboard", device.id, undefined, text);
                 };
-                row.append(send);
+                const browse = document.createElement("button");
+                browse.textContent = "Browse files";
+                browse.onclick = () => phoneFiles.open(device);
+                row.append(send, " ", browse);
             }
             if (device.status === "Nearby" && !state.challenges.some(c => c.device === device.id))
                 row.append(button("Pair", "pair", device.id));
@@ -64,7 +68,11 @@ async function refresh() {
             else row.append("Waiting for the peer");
             requests.append(row);
         }
-    } catch (error) { message.textContent = error.message; }
+    } catch (error) {
+        previousState = null;
+        phoneFiles.reconcile([]);
+        message.textContent = error.message;
+    }
 }
 async function poll() {
     await refresh();

@@ -301,8 +301,8 @@ public final class DeviceIdentity: @unchecked Sendable {
             deviceName: deviceName,
             deviceType: .laptop,
             protocolVersion: NetworkPacket.protocolVersion,
-            incomingCapabilities: PeerProfile.current.name == nil ? DeviceInfo.defaultIncomingCapabilities : [],
-            outgoingCapabilities: PeerProfile.current.name == nil ? DeviceInfo.defaultOutgoingCapabilities : ["kdeconnect.findmyphone.request", "kdeconnect.clipboard"],
+            incomingCapabilities: PeerProfile.current.name == nil ? DeviceInfo.defaultIncomingCapabilities : ["kdeconnect.sftp"],
+            outgoingCapabilities: PeerProfile.current.name == nil ? DeviceInfo.defaultOutgoingCapabilities : ["kdeconnect.findmyphone.request", "kdeconnect.clipboard", "kdeconnect.sftp.request"],
             tcpPort: tcpPort ?? advertisedTCPPort
         )
     }

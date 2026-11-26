@@ -336,14 +336,7 @@ final class PhoneFilesController {
         }, download: { target in
             try await router.run { transport in
                 let path = try await photo.remotePath(in: transport.storageVolumes())
-                let file = try FileHandle(forWritingTo: target)
-                defer { try? file.close() }
-                try file.truncate(atOffset: 0)
-                let start = ContinuousClock.now
-                try await transport.download(path, to: file.fileDescriptor)
-                if PhotoSource.timingEnabled {
-                    NearoLog("[Photo timing] \(type(of: transport)) fetched \(photo.fileSize) original bytes in \(start.duration(to: .now))")
-                }
+                try await PhotoSource.download(path, from: transport, to: target, size: photo.fileSize)
             }
         })
     }

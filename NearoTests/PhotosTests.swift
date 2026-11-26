@@ -64,7 +64,7 @@ struct PhotosTests {
         #expect(try photo(owner).remotePath(in: [volumes[0]]) == "/storage/0/DCIM/Camera/camera.jpg")
     }
 
-    private func jpeg(red: CGFloat, embedded: Bool = false) throws -> Data {
+    func jpeg(red: CGFloat, embedded: Bool = false) throws -> Data {
         let ctx = try #require(CGContext(data: nil, width: 3000, height: 2000, bitsPerComponent: 8, bytesPerRow: 0,
                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         ctx.setFillColor(red: red, green: 0, blue: 1 - red, alpha: 1)

@@ -86,6 +86,9 @@ def exercise(a, b):
     link = wait(lambda: cli(a, "web", check=False).stdout.strip())
     assert http(link, "/")[0] == 200 and http(link, "/console.js")[0] == 200
     assert http(link, "/api/v1/status", Authorization="")[0] == 401
+    for route in ["/api/v1/files", "/api/v1/photos/preview"]:
+        assert http(link, route, Authorization="")[0] == 401
+        assert http(link, route + "?device=unknown")[0] == 409
     assert http(link, "/api/v1/status", Host="other.invalid")[0] == 403
     assert http(link, "/api/v1/command", {"action": "ring", "device": bid}, Origin="http://other.invalid")[0] == 403
 
@@ -103,6 +106,7 @@ def exercise(a, b):
 
     connect()
     assert cli(a, "ring", "--device", bid, check=False).returncode != 0
+    assert cli(a, "files", "list", "--device", bid, check=False).returncode != 0
     old = challenge()
     cli(a, "decline", "--device", bid, "--challenge", old)
     wait(lambda: not status(b)["devices"])

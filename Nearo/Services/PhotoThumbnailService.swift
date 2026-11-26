@@ -1,15 +1,16 @@
-import AppKit
+import CoreGraphics
+import UniformTypeIdentifiers
 import Foundation
 import ImageIO
 
 /// Pixels and the encoded bytes for the same rendition, shared by the native and HTTP clients.
 nonisolated final class RenderedPhoto: @unchecked Sendable {
-    let image: NSImage
+    let pixels: CGImage
     let jpeg: Data
     let cost: Int
 
     init(_ pixels: CGImage, jpeg: Data) {
-        image = NSImage(cgImage: pixels, size: NSSize(width: pixels.width, height: pixels.height))
+        self.pixels = pixels
         self.jpeg = jpeg
         cost = pixels.bytesPerRow * pixels.height + jpeg.count
     }
@@ -17,7 +18,6 @@ nonisolated final class RenderedPhoto: @unchecked Sendable {
 
 @MainActor
 final class PhotoThumbnailService {
-    static let shared = PhotoThumbnailService()
     nonisolated enum Size: Int, Sendable { case grid = 320, preview = 2048 }
 
     private struct Job {
@@ -36,7 +36,7 @@ final class PhotoThumbnailService {
     private let source: @MainActor (PhonePhoto) -> PhotoSource?
     private let isCurrent: @MainActor (PhotoLibraryID) -> Bool
 
-    init(source: @escaping @MainActor (PhonePhoto) -> PhotoSource? = { PhoneFilesController.shared.photoSource(for: $0) },
+    init(source: @escaping @MainActor (PhonePhoto) -> PhotoSource?,
          isCurrent: @escaping @MainActor (PhotoLibraryID) -> Bool = { $0.isCurrent }) {
         self.source = source
         self.isCurrent = isCurrent
@@ -80,7 +80,9 @@ final class PhotoThumbnailService {
                 return await limiter.withPermit {
                     guard !Task.isCancelled else { return nil }
                     let result = await self.generate(photo, size: size, source: input)
-                    if let result, !Task.isCancelled { await self.disk.store(result.jpeg, at: file) }
+                    if let result, !Task.isCancelled, await self.isCurrent(photo.library) {
+                        await self.disk.store(result.jpeg, at: file)
+                    }
                     return result
                 }
             }
@@ -157,8 +159,11 @@ final class PhotoThumbnailService {
         let options: [CFString: Any] = [mode: !embeddedOnly, kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: size.rawValue, kCGImageSourceShouldCacheImmediately: true]
         guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary), !Task.isCancelled,
-              let jpeg = NSBitmapImageRep(cgImage: cg).representation(using: .jpeg, properties: [.compressionFactor: 0.86]) else { return nil }
-        return RenderedPhoto(cg, jpeg: jpeg)
+              let bytes = CFDataCreateMutable(nil, 0),
+              let destination = CGImageDestinationCreateWithData(bytes, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, cg, [kCGImageDestinationLossyCompressionQuality: 0.86] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return RenderedPhoto(cg, jpeg: bytes as Data)
     }
 }
 

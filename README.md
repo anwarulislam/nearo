@@ -151,7 +151,7 @@ scripts/dev.sh
 
 ---
 
-A foreground service and CLI are available from source for device listing, pairing, ringing, and sending clipboard text with the GUI closed. The service uses its own development profile. [Run the foreground service](docs/headless-architecture.md#run-the-foreground-service)
+A foreground service and CLI are available from source for device listing, pairing, ringing, sending clipboard text, browsing shared folders, and opening photo previews with the GUI closed. The service uses its own development profile. [Run the foreground service](docs/headless-architecture.md#run-the-foreground-service)
 
 ## 🔒 Privacy & Security
 
