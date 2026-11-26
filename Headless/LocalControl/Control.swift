@@ -8,12 +8,14 @@ public struct ControlError: LocalizedError {
 
 public struct ControlRequest: Codable, Sendable {
     public enum Action: String, Codable, Sendable {
-        case status, devices, connect, pair, accept, decline, ring, clipboard, web
+        case status, devices, connect, pair, accept, decline, ring, clipboard, web, listFiles, photoPreview
     }
 
     public let action: Action
     public var device: String?
     public var challenge: UUID?
+    public var path: String?
+    public var thumbnail: Bool?
     public var text: String?
     public var host: String?
     public var port: Int?
@@ -42,6 +44,8 @@ public struct ControlReply: Codable, Sendable {
     public var identity: String?
     public var port: UInt16?
     public var webURL: URL?
+    public var files: [StorageEntry]?
+    public var jpeg: Data?
 
     public init(error: String? = nil) { self.error = error }
 }

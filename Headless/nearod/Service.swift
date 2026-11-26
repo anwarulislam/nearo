@@ -8,6 +8,7 @@ import os
 @MainActor
 final class Service: PeerDeviceDirectory, DeviceConnectionDelegate, TCPListenerDelegate, UDPDiscoveryDelegate, MDNSDiscoveryDelegate {
     private lazy var network = PeerNetworkRuntime()
+    private var fileSessions: [String: (connection: DeviceConnection, files: PeerFileSession)] = [:]
     private let localOnly: Bool
     private var running = false
     private var nearby: [String: (info: DeviceInfo, host: String, port: Int)] = [:]
@@ -31,6 +32,8 @@ final class Service: PeerDeviceDirectory, DeviceConnectionDelegate, TCPListenerD
 
     func stop() {
         running = false
+        for item in fileSessions.values { item.files.close(connection: item.connection, revoked: false) }
+        fileSessions.removeAll()
         browser?.stop()
         network.stop()
         for connection in Array(pending.values) + Array(connectedDevices.values) { connection.disconnect() }
@@ -64,6 +67,21 @@ final class Service: PeerDeviceDirectory, DeviceConnectionDelegate, TCPListenerD
             case .web:
                 guard let link = browser?.link else { throw ControlError("Browser unavailable. Start nearod with --web and wait until it is listening.") }
                 reply.webURL = link
+            case .listFiles, .photoPreview:
+                let id = try target()
+                guard let connection = connectedDevices[id], let paired = currentPairing(for: connection) else {
+                    throw DeviceActionError.unavailable
+                }
+                guard connection.peerDeviceInfo?.outgoingCapabilities.contains("kdeconnect.sftp") == true else {
+                    throw ControlError("Enable KDE Connect’s Filesystem expose plugin and select a folder on the phone.")
+                }
+                let files = storage(for: connection, paired: paired)
+                if request.action == .listFiles {
+                    reply.files = try await files.list(request.path ?? "")
+                } else {
+                    reply.jpeg = try await files.preview(request.path ?? "", thumbnail: request.thumbnail == true)
+                }
+                guard currentPairing(for: connection)?.pairedDate == paired.pairedDate else { throw DeviceActionError.unavailable }
             case .ring:
                 try deviceController().perform(.ring, on: DeviceID(rawValue: target()))
             case .clipboard:
@@ -86,6 +104,28 @@ final class Service: PeerDeviceDirectory, DeviceConnectionDelegate, TCPListenerD
             }
             return reply
         } catch { return ControlReply(error: error.localizedDescription) }
+    }
+
+    private func storage(for connection: DeviceConnection, paired: PairedDevice) -> PeerFileSession {
+        let id = paired.deviceId
+        if let item = fileSessions[id] {
+            if item.connection === connection && item.files.pairedSince == paired.pairedDate { return item.files }
+            item.files.close(connection: item.connection, revoked: item.files.pairedSince != paired.pairedDate)
+        }
+        let files = PeerFileSession(connection: connection, paired: paired) { [weak self, weak connection] in
+            guard let self, let connection else { return false }
+            return self.currentPairing(for: connection)?.pairedDate == paired.pairedDate
+        }
+        fileSessions[id] = (connection, files)
+        return files
+    }
+
+    private func retireFiles(for connection: DeviceConnection) {
+        guard let id = connection.peerDeviceInfo?.deviceId, let item = fileSessions[id], item.connection === connection,
+              currentPairing(for: connection)?.pairedDate != item.files.pairedSince else { return }
+        fileSessions.removeValue(forKey: id)
+        let revoked = TrustStore.shared.pairedDevice(for: id)?.pairedDate != item.files.pairedSince
+        item.files.close(connection: connection, revoked: revoked)
     }
 
     private func connect(id: String, host: String, port: Int) throws -> DeviceConnection {
@@ -168,16 +208,24 @@ final class Service: PeerDeviceDirectory, DeviceConnectionDelegate, TCPListenerD
             if let target = connection.targetDeviceId, pairAfterConnect[target] === connection { pairAfterConnect[target] = nil }
             guard let id = connection.peerDeviceInfo?.deviceId, connectedDevices[id] === connection else { return }
             connectedDevices[id] = nil
+            retireFiles(for: connection)
             activeHosts.withLock { $0[id] = nil }
         }
     }
 
-    nonisolated func deviceConnection(_ connection: DeviceConnection, didUpdatePairState state: PairState) {}
+    nonisolated func deviceConnection(_ connection: DeviceConnection, didUpdatePairState state: PairState) {
+        Task { @MainActor in retireFiles(for: connection) }
+    }
 
     nonisolated func deviceConnection(_ connection: DeviceConnection, didReceivePacket packet: NetworkPacket, pairedSince: Date) {
         Task { @MainActor in
             guard currentPairing(for: connection)?.pairedDate == pairedSince else { return }
             switch packet.type {
+            case "kdeconnect.sftp":
+                if let id = connection.peerDeviceInfo?.deviceId, let item = fileSessions[id],
+                   item.connection === connection, item.files.pairedSince == pairedSince {
+                    item.files.receive(packet, from: connection)
+                }
             case "kdeconnect.findmyphone.request", "kdeconnect.clipboard":
                 NearoLog("[nearod] Received \(packet.type) from paired peer")
             default: break

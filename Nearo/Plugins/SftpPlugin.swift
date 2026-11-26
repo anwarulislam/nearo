@@ -45,7 +45,12 @@ nonisolated public final class SftpPlugin: NearoPlugin, @unchecked Sendable {
 
     public func onConnected(connection: DeviceConnection) {
         guard let id = connection.peerDeviceInfo?.deviceId else { return }
-        lock.withLock { connections[id] = connection }
+        let pending = lock.withLock { () -> [CheckedContinuation<Credentials, Error>] in
+            guard connections[id] !== connection else { return [] }
+            connections[id] = connection
+            return Array((waiters.removeValue(forKey: id) ?? [:]).values)
+        }
+        pending.forEach { $0.resume(throwing: RequestError.notConnected) }
     }
 
     public func onDisconnected(connection: DeviceConnection) {
@@ -80,21 +85,32 @@ nonisolated public final class SftpPlugin: NearoPlugin, @unchecked Sendable {
             return // `serverRunning` status
         }
 
-        let pending = lock.withLock { Array((waiters.removeValue(forKey: id) ?? [:]).values) }
+        let pending = lock.withLock { () -> [CheckedContinuation<Credentials, Error>] in
+            guard connections[id] === connection else { return [] }
+            return Array((waiters.removeValue(forKey: id) ?? [:]).values)
+        }
         pending.forEach { $0.resume(with: result) }
     }
 
     /// Starts the phone's SFTP server and returns fresh login details.
     public func requestCredentials(deviceId: String) async throws -> Credentials {
-        guard let connection = lock.withLock({ connections[deviceId] }) else { throw RequestError.notConnected }
+        guard let connection = lock.withLock({ connections[deviceId] }), let pairing = connection.pairedSince else {
+            throw RequestError.notConnected
+        }
         let token = UUID()
         return try await withCheckedThrowingContinuation { continuation in
-            let first = lock.withLock { () -> Bool in
+            let first = lock.withLock { () -> Bool? in
+                guard connections[deviceId] === connection, connection.pairedSince == pairing else { return nil }
                 defer { waiters[deviceId, default: [:]][token] = continuation }
                 return waiters[deviceId]?.isEmpty ?? true
             }
+            guard let first else {
+                continuation.resume(throwing: RequestError.notConnected)
+                return
+            }
             if first {
-                connection.send(packet: NetworkPacket(type: "kdeconnect.sftp.request", body: ["startBrowsing": true]))
+                connection.send(packet: NetworkPacket(type: "kdeconnect.sftp.request", body: ["startBrowsing": true]),
+                                requiringPairingSince: pairing)
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + 15) { [weak self] in
                 guard let self else { return }

@@ -10,7 +10,7 @@ SMS history, pagination, and reply validation now run in NearoKit. The Mac and b
 
 The photo library indexes the selected mount’s backing transport. It scopes metadata, thumbnails, display previews, and pending work to the device and pairing. The native gallery and browser share previews. A freshly paired device rebuilds its index on its next mount. [Photo library](../Nearo/Services/PhotoLibraryService.swift) · [Image loading](../Nearo/Services/PhotoThumbnailService.swift)
 
-The foreground host now runs discovery, TLS pairing, device listing, ring, and targeted clipboard sends with the GUI closed. The native app uses the same network lifecycle and device command adapter in process. The foreground host keeps a separate identity, certificate pins, and preferences for each named profile. The full native workspace, SMS, photos, and drives still run in the app. [Shared transport](../Nearo/Network/PeerNetworkRuntime.swift) · [Foreground service](../Headless/nearod/Service.swift)
+The foreground host now runs discovery, TLS pairing, device listing, ring, and targeted clipboard sends with the GUI closed. The native app uses the same network lifecycle and device command adapter in process. The foreground host keeps a separate identity, certificate pins, and preferences for each named profile. The foreground host can list shared phone folders and return thumbnails or display previews over SFTP. The CLI and browser share one preview service. Finder mounts, the native workspace, and SMS transport still run in the app. [Shared transport](../Nearo/Network/PeerNetworkRuntime.swift) · [Foreground service](../Headless/nearod/Service.swift)
 
 ## Run the foreground service
 
@@ -32,6 +32,16 @@ In a second terminal, discover devices, request a pairing, and compare the verif
 printf 'Hello from Nearo' | .build/headless/debug/nearo clipboard --device DEVICE_ID
 .build/headless/debug/nearo web
 ```
+
+Enable **Filesystem expose** for Nearo in KDE Connect and grant access to the storage you want to browse. In the private browser console, choose **Browse files** on the connected phone, then a folder or photo. In Terminal, use the paths printed by the listing. An empty path lists the storage root. Phones sharing several volumes show a folder for each volume.
+
+```sh
+.build/headless/debug/nearo files list --device DEVICE_ID
+.build/headless/debug/nearo files list --device DEVICE_ID DCIM/Camera --json
+.build/headless/debug/nearo photos preview --device DEVICE_ID 'DCIM/Camera/example.jpg' --output preview.jpg
+```
+
+`photos preview` writes a JPEG up to 2048 pixels on its longest edge. Add `--thumbnail` for a grid image or redirect stdout to a file. The host checks the current pairing and file metadata before returning bytes. Its memory and disk caches are scoped by profile, device, pairing, path, file revision, and rendition size. Set `NEARO_PHOTO_TIMING=1` when starting the host to log the size and duration of each original transfer.
 
 The CLI defaults to the `development` profile. Pass `--profile NAME` on both executables to select another. The `web` command prints a private loopback URL when the service was started with `--web`. Closing the browser or ending a CLI invocation leaves discovery and pairing active. Ctrl-C in the service terminal stops the host. To test two service instances on one Mac, use `--local-only` to restrict peer traffic to loopback and use `connect --device ID --host 127.0.0.1 --port PORT` with the other profile’s ID and port from `status`.
 

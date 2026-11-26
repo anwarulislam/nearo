@@ -12,6 +12,9 @@ Usage: nearo [--profile NAME] COMMAND [--json]
   accept|decline --device ID --challenge UUID
   ring --device ID
   clipboard --device ID               Read the text to send from standard input
+  files list --device ID [FOLDER]     List shared storage (e.g. DCIM/Camera)
+  photos preview --device ID PATH [--thumbnail] [--output FILE]
+                                     Write JPEG bytes to FILE or standard output
   web                                Print the private browser URL
 """
 
@@ -27,8 +30,14 @@ func run(_ arguments: [String]) throws {
     }
     let endpoint = try Endpoint(profile: option("--profile") ?? "development")
     let json = args.firstIndex(of: "--json").map { args.remove(at: $0); return true } ?? false
-    guard let verb = args.first, let action = ControlRequest.Action(rawValue: verb) else { throw ControlError(usage) }
-    args.removeFirst()
+    let action: ControlRequest.Action
+    if args.starts(with: ["files", "list"]) { action = .listFiles; args.removeFirst(2) }
+    else if args.starts(with: ["photos", "preview"]) { action = .photoPreview; args.removeFirst(2) }
+    else if let verb = args.first, let parsed = ControlRequest.Action(rawValue: verb), ![.listFiles, .photoPreview].contains(parsed) {
+        action = parsed
+        args.removeFirst()
+    } else { throw ControlError(usage) }
+    var output: String?
     var request = ControlRequest(action)
     switch action {
     case .status, .devices, .web: break
@@ -37,6 +46,14 @@ func run(_ arguments: [String]) throws {
         request.device = id
     }
     switch action {
+    case .listFiles:
+        if !args.isEmpty { request.path = args.removeFirst() }
+    case .photoPreview:
+        output = try option("--output")
+        if let i = args.firstIndex(of: "--thumbnail") { args.remove(at: i); request.thumbnail = true }
+        guard let path = args.first, !path.isEmpty, !json else { throw ControlError(usage) }
+        guard output != nil || isatty(STDOUT_FILENO) == 0 else { throw ControlError("Use --output FILE or redirect the JPEG to a file.") }
+        request.path = args.removeFirst()
     case .accept, .decline:
         guard let value = try option("--challenge"), let id = UUID(uuidString: value) else { throw ControlError("Supply the UUID from status with --challenge.") }
         request.challenge = id
@@ -64,8 +81,22 @@ func run(_ arguments: [String]) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let data = try action == .devices ? encoder.encode(reply.devices ?? []) : encoder.encode(reply)
+        let data: Data
+        switch action {
+        case .devices: data = try encoder.encode(reply.devices ?? [])
+        case .listFiles: data = try encoder.encode(reply.files ?? [])
+        default: data = try encoder.encode(reply)
+        }
         FileHandle.standardOutput.write(data + Data([10]))
+        return
+    }
+    if let files = reply.files {
+        for file in files { print(file.directory ? "\(file.path)/" : file.path) }
+        return
+    }
+    if let jpeg = reply.jpeg {
+        if let output { try jpeg.write(to: URL(fileURLWithPath: output), options: .atomic) }
+        else { try FileHandle.standardOutput.write(contentsOf: jpeg) }
         return
     }
     if let url = reply.webURL { print(url.absoluteString); return }

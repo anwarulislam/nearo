@@ -23,25 +23,26 @@ private func withAddress<T>(_ endpoint: Endpoint, _ body: (UnsafePointer<sockadd
     return withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { body($0, length) } }
 }
 
-private func configurePeer(_ fd: Int32) throws {
+private func configurePeer(_ fd: Int32, timeoutSeconds: Int = 5) throws {
     guard fcntl(fd, F_SETFL, 0) == 0 else { throw socketError("Configuring control socket") }
     var uid: uid_t = 0
     var gid: gid_t = 0
     guard getpeereid(fd, &uid, &gid) == 0, uid == geteuid() else { throw ControlError("Control peer has a different owner.") }
-    var timeout = timeval(tv_sec: 5, tv_usec: 0)
+    var timeout = timeval(tv_sec: timeoutSeconds, tv_usec: 0)
     var enabled: Int32 = 1
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &enabled, socklen_t(MemoryLayout.size(ofValue: enabled)))
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout.size(ofValue: timeout)))
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout.size(ofValue: timeout)))
 }
 
-private let frameLimit = 1024 * 1024
+private let requestLimit = 1024 * 1024
+private let replyLimit = 32 * 1024 * 1024
 
-private func readFrame(_ fd: Int32) throws -> Data {
+private func readFrame(_ fd: Int32, limit: Int = requestLimit) throws -> Data {
     var data = Data()
     var buffer = [UInt8](repeating: 0, count: 8192)
-    while data.count < frameLimit {
-        let n = read(fd, &buffer, min(buffer.count, frameLimit - data.count))
+    while data.count < limit {
+        let n = read(fd, &buffer, min(buffer.count, limit - data.count))
         if n < 0 && errno == EINTR { continue }
         guard n > 0 else { throw ControlError("Incomplete control message.") }
         let bytes = buffer[..<n]
@@ -54,10 +55,10 @@ private func readFrame(_ fd: Int32) throws -> Data {
     throw ControlError("Control message is too large.")
 }
 
-private func writeFrame<T: Encodable>(_ value: T, _ fd: Int32) throws {
+private func writeFrame<T: Encodable>(_ value: T, _ fd: Int32, limit: Int = requestLimit) throws {
     var data = try JSONEncoder().encode(value)
     data.append(10)
-    guard data.count <= frameLimit else { throw ControlError("Control message is too large.") }
+    guard data.count <= limit else { throw ControlError("Control message is too large.") }
     try data.withUnsafeBytes { bytes in
         var offset = 0
         while offset < bytes.count {
@@ -77,9 +78,9 @@ public func submit(_ request: ControlRequest, to endpoint: Endpoint) throws -> C
     guard withAddress(endpoint, { connect(fd, $0, $1) }) == 0 else {
         throw ControlError("Cannot reach nearod for profile '\(endpoint.name)'.")
     }
-    try configurePeer(fd)
+    try configurePeer(fd, timeoutSeconds: [.listFiles, .photoPreview].contains(request.action) ? 120 : 5)
     try writeFrame(request, fd)
-    return try JSONDecoder().decode(ControlReply.self, from: readFrame(fd))
+    return try JSONDecoder().decode(ControlReply.self, from: readFrame(fd, limit: replyLimit))
 }
 
 public final class ControlListener: Sendable {
@@ -125,7 +126,8 @@ public final class ControlListener: Sendable {
                     Task {
                         let result = await handler(request)
                         DispatchQueue.global(qos: .userInitiated).async {
-                            try? writeFrame(result, client)
+                            do { try writeFrame(result, client, limit: replyLimit) }
+                            catch { try? writeFrame(ControlReply(error: error.localizedDescription), client) }
                             close(client)
                             permits.signal()
                         }

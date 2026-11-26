@@ -1,0 +1,16 @@
+:root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+body { margin: 0; }
+main { max-width: 62rem; margin: 3rem auto; padding: 0 1.25rem; }
+h1 { font-size: 2rem; } h2 { font-size: 1.2rem; overflow-wrap: anywhere; }
+p { line-height: 1.5; } li { padding: .35rem 0; }
+button { font: inherit; cursor: pointer; padding: .35rem .65rem; }
+button:focus-visible { outline: 3px solid Highlight; }
+#storage { border-top: 1px solid GrayText; margin-top: 2rem; padding-top: 1rem; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+#storage-device { color: GrayText; } #entries { display: grid; grid-template-columns: repeat(auto-fill,minmax(9rem,1fr)); gap: .7rem; }
+.entry { text-align: left; overflow-wrap: anywhere; border: 1px solid color-mix(in srgb, CanvasText 20%, transparent); border-radius: .5rem; padding: .65rem; }
+.entry img { width: 100%; height: 7rem; object-fit: cover; border-radius: .25rem; }
+.entry small { display: block; color: GrayText; margin-bottom: .25rem; }
+#more { margin-top: 1rem; } dialog { width: min(58rem,85vw); border-radius: .65rem; padding: 1rem; }
+dialog::backdrop { background: rgb(0 0 0 / 70%); }
+#large-photo { display: block; max-width: 100%; max-height: 70vh; margin: auto; }

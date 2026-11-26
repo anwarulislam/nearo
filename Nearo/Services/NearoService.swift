@@ -398,7 +398,7 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
     /// An SMS attachment can finish downloading after a new pairing, even on the same socket.
     private func accepts(_ packet: NetworkPacket, from connection: DeviceConnection, pairedSince: Date) -> Bool {
         switch packet.type {
-        case SMSPlugin.messagesType, SMSPlugin.attachmentFileType, ConnectivityReportPlugin.reportType:
+        case SMSPlugin.messagesType, SMSPlugin.attachmentFileType, ConnectivityReportPlugin.reportType, "kdeconnect.sftp":
             return currentPairing(for: connection)?.pairedDate == pairedSince
         default:
             return true

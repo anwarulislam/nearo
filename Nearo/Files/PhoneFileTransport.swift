@@ -12,7 +12,7 @@
 
 import Foundation
 
-protocol PhoneFileTransport: Actor {
+protocol PhoneFileReading: Actor {
     func storageVolumes() async throws -> [RemoteFile]
     func list(_ path: String) async throws -> [RemoteFile]
     func info(_ path: String) async throws -> RemoteFile
@@ -20,11 +20,14 @@ protocol PhoneFileTransport: Actor {
     func download(_ path: String, to fileDescriptor: Int32) async throws
     /// Up to `length` bytes at `offset`; fewer only at the end of the file.
     func read(_ path: String, offset: Int64, length: Int) async throws -> Data
+    func close() async
+}
+
+protocol PhoneFileTransport: PhoneFileReading {
     func upload(from fileDescriptor: Int32, size: Int64, folder: String, name: String, modified: Date?) async throws -> RemoteFile
     func makeDirectory(folder: String, name: String) async throws -> RemoteFile
     func delete(_ path: String, isDirectory: Bool) async throws
     func move(_ path: String, toFolder folder: String, name: String) async throws -> RemoteFile
-    func close() async
 }
 
 nonisolated enum PhoneFileError: LocalizedError {
@@ -50,12 +53,14 @@ nonisolated func joinPath(_ folder: String, _ name: String) -> String {
 /// the session drops. The server's host key is pinned on first use.
 actor SFTPTransport: PhoneFileTransport {
     private let deviceId: String
+    private let pinKey: String
     private let plugin: SftpPlugin
     private var client: SFTPClient?
     private var connecting: Task<SFTPClient, Error>?
     private var volumes: [(path: String, name: String)] = []
 
-    init(deviceId: String, plugin: SftpPlugin) {
+    init(deviceId: String, plugin: SftpPlugin, pairing: Date? = nil) {
+        pinKey = Self.hostKeyDefaultsKey(deviceId) + (pairing.map { "_\($0.timeIntervalSinceReferenceDate.bitPattern)" } ?? "")
         self.deviceId = deviceId
         self.plugin = plugin
     }
@@ -66,15 +71,15 @@ actor SFTPTransport: PhoneFileTransport {
         if let client, !(await client.isClosed) { return client }
         if let connecting { return try await connecting.value }
 
-        let plugin = plugin, deviceId = deviceId
+        openFiles.removeAll()
+        let plugin = plugin, deviceId = deviceId, pinKey = pinKey
         let task = Task { () throws -> SFTPClient in
             let credentials = try await plugin.requestCredentials(deviceId: deviceId)
-            let pinKey = Self.hostKeyDefaultsKey(deviceId)
             let client = try await SFTPClient.connect(
                 host: credentials.address, port: credentials.port,
                 user: credentials.user, password: credentials.password,
                 checkHostKey: { key in
-                    let defaults = UserDefaults.standard
+                    let defaults = PeerProfile.current.defaults
                     if let pinned = defaults.string(forKey: pinKey) {
                         if pinned != key.fingerprint {
                             NearoLog("[Files] SFTP host key changed: expected \(pinned), got \(key.fingerprint)")
@@ -101,8 +106,11 @@ actor SFTPTransport: PhoneFileTransport {
 
     /// Runs an operation, reconnecting once if the session had dropped.
     private func perform<T: Sendable>(_ operation: (SFTPClient) async throws -> T) async throws -> T {
+        var attempted: SFTPClient?
         do {
-            return try await operation(try await session())
+            let session = try await session()
+            attempted = session
+            return try await operation(session)
         } catch let error as SFTPError {
             throw error
         } catch SSHError.hostKeyMismatch {
@@ -110,9 +118,11 @@ actor SFTPTransport: PhoneFileTransport {
         } catch {
             try Task.checkCancellation()
             if error is CancellationError { throw error }
-            await client?.close()
-            client = nil
-            openFiles.removeAll()
+            if let attempted, client === attempted {
+                client = nil
+                openFiles.removeAll()
+                await attempted.close()
+            }
             return try await operation(try await session())
         }
     }
