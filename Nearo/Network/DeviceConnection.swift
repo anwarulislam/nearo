@@ -121,13 +121,26 @@ public final class DeviceConnection: @unchecked Sendable {
     public private(set) var peerDeviceInfo: DeviceInfo?
     public private(set) var peerCertificateFingerprint: String?
     // Pairing can change on the UI thread while this connection has queued reads or writes.
-    private nonisolated let pairing = OSAllocatedUnfairLock(initialState: (state: PairState.notPaired, since: Optional<Date>.none))
+    public struct Challenge: Sendable {
+        public let id: UUID
+        public let code: String
+        public let incoming: Bool
+    }
+
+    private struct Pairing {
+        var state = PairState.notPaired
+        var since: Date?
+        var challenge: Challenge?
+    }
+
+    private nonisolated let pairing = OSAllocatedUnfairLock(initialState: Pairing())
     nonisolated public private(set) var pairState: PairState {
         get { pairing.withLock { $0.state } }
-        set { pairing.withLock { $0 = (newValue, nil) } }
+        set { pairing.withLock { $0 = Pairing(state: newValue) } }
     }
     nonisolated var pairedSince: Date? { pairing.withLock { $0.since } }
-    public private(set) var pairingVerificationCode: String?
+    nonisolated public var challenge: Challenge? { pairing.withLock { $0.challenge } }
+    nonisolated public var pairingVerificationCode: String? { challenge?.code }
     /// Set when the peer claims a paired device ID but presents a different
     /// certificate than the one pinned at pairing time.
     public private(set) var hasCertificateMismatch = false
@@ -143,7 +156,11 @@ public final class DeviceConnection: @unchecked Sendable {
     private var readBuffer = Data()
     private var isEncrypted = false
     private let lock = NSLock()
-    private var isClosed = false
+    private let closed = OSAllocatedUnfairLock(initialState: false)
+    private var isClosed: Bool {
+        get { closed.withLock { $0 } }
+        set { closed.withLock { $0 = newValue } }
+    }
 
     public init(host: String, port: Int, targetDeviceId: String? = nil, isOutgoing: Bool) {
         self.host = host
@@ -464,7 +481,7 @@ public final class DeviceConnection: @unchecked Sendable {
         }
 
         if SocketTLS.fingerprintsMatch(peerCertificateFingerprint, paired.certificateFingerprint) {
-            pairing.withLock { $0 = (.paired, paired.pairedDate) }
+            pairing.withLock { $0 = Pairing(state: .paired, since: paired.pairedDate) }
             TrustStore.shared.updateLastSeen(deviceId: info.deviceId)
             NearoLog("[DeviceConnection] Device \(info.deviceName) is paired (certificate verified)")
             delegate?.deviceConnection(self, didUpdatePairState: .paired)
@@ -634,11 +651,44 @@ public final class DeviceConnection: @unchecked Sendable {
             NearoLog("[DeviceConnection] Ignoring a pairing request from \(info.deviceName): the clocks differ by \(abs(timestamp - now)) seconds")
             return
         }
-        self.pairingVerificationCode = computeVerificationKey(timestamp: timestamp)
-        NearoLog("[DeviceConnection] Computed SAS pairing verification code for \(info.deviceName): \(self.pairingVerificationCode ?? "nil")")
-        pairState = .requestedByPeer
+        beginChallenge(state: .requestedByPeer, timestamp: timestamp)
         startPairingTimeout()
         delegate?.deviceConnection(self, didUpdatePairState: .requestedByPeer)
+    }
+
+    private func beginChallenge(state: PairState, timestamp: Int64) {
+        let challenge = computeVerificationKey(timestamp: timestamp).map {
+            Challenge(id: UUID(), code: $0, incoming: state == .requestedByPeer)
+        }
+        pairing.withLock { $0 = Pairing(state: state, challenge: challenge) }
+    }
+
+    /// Remote clients must address the exact incoming request they inspected.
+    /// Serialize validation and mutation with peer packets, disconnects, and timeouts.
+    public func respond(to request: UUID, accept: Bool) async -> Bool {
+        await withCheckedContinuation { continuation in
+            connectionQueue.async { [self] in
+                guard !isClosed, !hasCertificateMismatch, let challenge, challenge.incoming, challenge.id == request else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                if accept { acceptPairing() } else { rejectPairing() }
+                continuation.resume(returning: true)
+            }
+        }
+    }
+
+    public func initiatePairing() async -> Bool {
+        await withCheckedContinuation { continuation in
+            connectionQueue.async { [self] in
+                guard !isClosed, !hasCertificateMismatch, peerDeviceInfo != nil, pairState == .notPaired else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                requestPairing()
+                continuation.resume(returning: true)
+            }
+        }
     }
 
     private func startPairingTimeout() {
@@ -647,7 +697,6 @@ public final class DeviceConnection: @unchecked Sendable {
             guard let self, self.pairState == .requested || self.pairState == .requestedByPeer else { return }
             NearoLog("[DeviceConnection] Pairing with \(self.peerDeviceInfo?.deviceName ?? "peer") timed out")
             self.pairState = .notPaired
-            self.pairingVerificationCode = nil
             self.delegate?.deviceConnection(self, didUpdatePairState: .notPaired)
         }
         pairingTimeoutWork = work
@@ -672,11 +721,9 @@ public final class DeviceConnection: @unchecked Sendable {
             return
         }
         guard pairState == .notPaired else { return }
-        self.pairState = .requested
-        startPairingTimeout()
         let timestamp = Int64(Date().timeIntervalSince1970)
-        self.pairingVerificationCode = computeVerificationKey(timestamp: timestamp)
-        NearoLog("[DeviceConnection] Outgoing pairing request to \(peerDeviceInfo?.deviceName ?? "peer") with SAS code: \(self.pairingVerificationCode ?? "nil")")
+        beginChallenge(state: .requested, timestamp: timestamp)
+        startPairingTimeout()
         let packet = NetworkPacket(
             type: "kdeconnect.pair",
             body: [
@@ -703,7 +750,6 @@ public final class DeviceConnection: @unchecked Sendable {
     public func rejectPairing() {
         NearoLog("[DeviceConnection] Rejecting pairing request from \(peerDeviceInfo?.deviceName ?? "peer")")
         cancelPairingTimeout()
-        self.pairingVerificationCode = nil
         let packet = NetworkPacket(type: "kdeconnect.pair", body: ["pair": false])
         send(packet: packet)
         self.pairState = .notPaired
@@ -719,7 +765,6 @@ public final class DeviceConnection: @unchecked Sendable {
         let packet = NetworkPacket(type: "kdeconnect.pair", body: ["pair": false])
         send(packet: packet)
         self.pairState = .notPaired
-        self.pairingVerificationCode = nil
         TrustStore.shared.remove(deviceId: info.deviceId, reason: "unpaired on this Mac while connected")
         delegate?.deviceConnection(self, didUpdatePairState: .notPaired)
         connectionQueue.asyncAfter(deadline: .now() + 0.2) { [weak self] in
@@ -738,7 +783,6 @@ public final class DeviceConnection: @unchecked Sendable {
             rejectPairing()
             return
         }
-        self.pairingVerificationCode = nil
         self.hasCertificateMismatch = false
         let pairedDevice = PairedDevice(
             deviceId: info.deviceId,
@@ -747,7 +791,7 @@ public final class DeviceConnection: @unchecked Sendable {
             certificateFingerprint: fingerprint,
             certificatePEM: nil
         )
-        pairing.withLock { $0 = (.paired, pairedDevice.pairedDate) }
+        pairing.withLock { $0 = Pairing(state: .paired, since: pairedDevice.pairedDate) }
         TrustStore.shared.add(device: pairedDevice)
         delegate?.deviceConnection(self, didUpdatePairState: .paired)
         NearoLog("[DeviceConnection] Pairing completed successfully with \(info.deviceName) (\(info.deviceId))")

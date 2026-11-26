@@ -7,6 +7,7 @@ import SwiftUI
 
 @MainActor
 final class NearoAppDelegate: NSObject, NSApplicationDelegate {
+    var service: NearoService?
     var menuModel: NearoAppModel?
     var mainWindowAction: OpenWindowAction?
     private var widgetPublisher: DeviceWidgetPublisher?
@@ -22,7 +23,10 @@ final class NearoAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func applicationWillTerminate(_ notification: Notification) { widgetPublisher?.stopped() }
+    func applicationWillTerminate(_ notification: Notification) {
+        service?.stop()
+        widgetPublisher?.stopped()
+    }
 
     /// Finish drive work before a menu action enters AppKit’s modal termination loop.
     static func quit() {
@@ -87,6 +91,7 @@ struct NearoApp: App {
         // Eagerly initialize identity on main thread
         _ = DeviceIdentity.shared
         // Start background discovery and network services
+        delegate.service = NearoService.shared
         NearoService.shared.start()
         // Receive what's shared from the Share menu
         ShareInbox.shared.start()

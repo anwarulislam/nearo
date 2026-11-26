@@ -38,11 +38,11 @@ public final class UDPDiscoveryService: @unchecked Sendable {
     private var sweepGeneration = 0
 
     public init() {
-        hostOwners = UserDefaults.standard.dictionary(forKey: Self.hostOwnersKey) as? [String: String] ?? [:]
-        if let lastIP = UserDefaults.standard.string(forKey: "nearo_last_peer_ip") {
+        hostOwners = PeerProfile.current.defaults.dictionary(forKey: Self.hostOwnersKey) as? [String: String] ?? [:]
+        if let lastIP = PeerProfile.current.defaults.string(forKey: "nearo_last_peer_ip") {
             knownTargetIPs.insert(lastIP)
         }
-        if let manualIPs = UserDefaults.standard.stringArray(forKey: "nearo_manual_peer_ips") {
+        if let manualIPs = PeerProfile.current.defaults.stringArray(forKey: "nearo_manual_peer_ips") {
             for ip in manualIPs {
                 knownTargetIPs.insert(ip)
             }
@@ -54,10 +54,10 @@ public final class UDPDiscoveryService: @unchecked Sendable {
         guard !trimmed.isEmpty else { return }
         queue.async {
             self.knownTargetIPs.insert(trimmed)
-            var current = UserDefaults.standard.stringArray(forKey: "nearo_manual_peer_ips") ?? []
+            var current = PeerProfile.current.defaults.stringArray(forKey: "nearo_manual_peer_ips") ?? []
             if !current.contains(trimmed) {
                 current.append(trimmed)
-                UserDefaults.standard.set(current, forKey: "nearo_manual_peer_ips")
+                PeerProfile.current.defaults.set(current, forKey: "nearo_manual_peer_ips")
             }
         }
     }
@@ -71,7 +71,7 @@ public final class UDPDiscoveryService: @unchecked Sendable {
             if self.hostOwners.count > 64 {
                 self.hostOwners = Dictionary(uniqueKeysWithValues: self.hostOwners.suffix(48))
             }
-            UserDefaults.standard.set(self.hostOwners, forKey: Self.hostOwnersKey)
+            PeerProfile.current.defaults.set(self.hostOwners, forKey: Self.hostOwnersKey)
         }
     }
 
@@ -201,7 +201,7 @@ public final class UDPDiscoveryService: @unchecked Sendable {
 
         knownTargetIPs.insert(senderIP)
         noteHost(senderIP, belongsTo: deviceInfo.deviceId)
-        UserDefaults.standard.set(senderIP, forKey: "nearo_last_peer_ip")
+        PeerProfile.current.defaults.set(senderIP, forKey: "nearo_last_peer_ip")
 
         let isConnected = delegate?.isDeviceConnected(deviceId: deviceInfo.deviceId) ?? false
 

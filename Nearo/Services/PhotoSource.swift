@@ -2,6 +2,8 @@ import Foundation
 
 /// A file on the selected mount, with a pipelined transport for reading an entire original.
 nonisolated struct PhotoSource: Sendable {
+    static let timingEnabled = ProcessInfo.processInfo.environment["NEARO_PHOTO_TIMING"] == "1"
+
     let url: URL
     var prefix: (@Sendable (Int) async throws -> Data)?
     var download: (@Sendable (URL) async throws -> Void)?

@@ -96,8 +96,4 @@ public final class ClipboardPlugin: NearoPlugin, @unchecked Sendable {
             NearoLog("[ClipboardPlugin] Synced clipboard from \(connection.peerDeviceInfo?.deviceName ?? "Device")")
         }
     }
-
-    func send(_ content: String, to connection: DeviceConnection) {
-        connection.send(packet: NetworkPacket(type: "kdeconnect.clipboard", body: ["content": content]))
-    }
 }

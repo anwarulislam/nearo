@@ -407,6 +407,13 @@ private struct PhotoPreviewModal: View {
             }
         }
         .task(id: photo) { await loadPhotoData() }
+        .task(id: fullImage == nil) {
+            guard fullImage == nil, openingThumbnail == nil else { return }
+            let service = PhotoThumbnailService.shared
+            guard service.cached(photo, size: .preview) == nil else { return }
+            let grid = await service.rendition(photo, size: .grid)
+            if !Task.isCancelled { previewThumbnail = grid?.image }
+        }
         .alert("Photo unavailable", isPresented: Binding(get: { downloadError != nil }, set: { if !$0 { downloadError = nil } })) {
             Button("OK") { downloadError = nil }
         } message: { Text(downloadError ?? "") }
@@ -599,17 +606,19 @@ private struct PhotoPreviewModal: View {
     }
 
     private func loadPhotoData() async {
+        let start = ContinuousClock.now
         let service = PhotoThumbnailService.shared
         if let cached = service.cached(photo, size: .preview) {
             fullImage = cached.image
         } else {
-            if openingThumbnail == nil { previewThumbnail = await service.cachedGrid(photo)?.image }
-            guard !Task.isCancelled else { return }
             let rendered = await service.rendition(photo, size: .preview)
             guard !Task.isCancelled else { return }
             fullImage = rendered?.image
         }
         isLoadingFull = false
+        if fullImage != nil, PhotoSource.timingEnabled {
+            NearoLog("[Photo timing] Display preview ready in \(start.duration(to: .now)) (\(photo.fileSize) original bytes)")
+        }
     }
 
     private func saveToDownloads() {

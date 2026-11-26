@@ -4,13 +4,38 @@ Engineering review of commit `b4ed95c`. The goal is to let a logged-in Mac user 
 
 ### Implementation status
 
-The first in-process milestone covers device listing, connection status, ringing a device, and sending clipboard text. The Mac UI, native controls, and browser route these commands to the current verified connection. Manual sends require a device ID. Automatic clipboard sync checks each connected device's sharing preference. The browser also exposes the directory at `GET /api/v1/devices` using the existing private session. [Device API](../Packages/NearoKit/Sources/NearoAPI/DeviceAccess.swift) · [Live adapter](../Nearo/Services/NearoService+DeviceAccess.swift)
+The first in-process milestone covers device listing, connection status, ringing a device, and sending clipboard text. The Mac UI, native controls, and browser route these commands to the current verified connection. Manual sends require a device ID. Automatic clipboard sync checks each connected device's sharing preference. The browser also exposes the directory at `GET /api/v1/devices` using the existing private session. [Device API](../Packages/NearoKit/Sources/NearoAPI/DeviceAccess.swift) · [Live adapter](../Nearo/Network/PeerNetworkRuntime.swift)
 
 SMS history, pagination, and reply validation now run in NearoKit. The Mac and browser use the same per-device conversations. The transport checks the active connection and pairing before it accepts an SMS or completed attachment. Unpairing clears that phone’s history and attachment directory. Earlier builds stored attachments together without ownership metadata. Those files stay in the legacy cache and are never attached to a conversation by this version. [SMS history](../Packages/NearoKit/Sources/NearoCore/SMSHistory.swift) · [Two-phone integration tests](../NearoTests/SMSPluginTests.swift)
 
 The photo library indexes the selected mount’s backing transport. It scopes metadata, thumbnails, display previews, and pending work to the device and pairing. The native gallery and browser share previews. A freshly paired device rebuilds its index on its next mount. [Photo library](../Nearo/Services/PhotoLibraryService.swift) · [Image loading](../Nearo/Services/PhotoThumbnailService.swift)
 
-Run `swift test --package-path Packages/NearoKit` from the repository root to exercise the core without launching the app. The native app still owns the live runtime. A standalone service, physical-device upgrade and transfer checks, and the remaining features are later milestones.
+The foreground host now runs discovery, TLS pairing, device listing, ring, and targeted clipboard sends with the GUI closed. The native app uses the same network lifecycle and device command adapter in process. The foreground host keeps a separate identity, certificate pins, and preferences for each named profile. The full native workspace, SMS, photos, and drives still run in the app. [Shared transport](../Nearo/Network/PeerNetworkRuntime.swift) · [Foreground service](../Headless/nearod/Service.swift)
+
+## Run the foreground service
+
+From the repository root, build once and start the service in a terminal.
+
+```sh
+swift build --scratch-path .build/headless
+.build/headless/debug/nearod --profile development --web
+```
+
+In a second terminal, discover devices, request a pairing, and compare the verification code with the phone. For an incoming request, use the challenge UUID from `status` to accept or decline. A timeout, disconnect, or completed decision invalidates that request.
+
+```sh
+.build/headless/debug/nearo devices --json
+.build/headless/debug/nearo pair --device DEVICE_ID
+.build/headless/debug/nearo status
+.build/headless/debug/nearo accept --device DEVICE_ID --challenge CHALLENGE_UUID
+.build/headless/debug/nearo ring --device DEVICE_ID
+printf 'Hello from Nearo' | .build/headless/debug/nearo clipboard --device DEVICE_ID
+.build/headless/debug/nearo web
+```
+
+The CLI defaults to the `development` profile. Pass `--profile NAME` on both executables to select another. The `web` command prints a private loopback URL when the service was started with `--web`. Closing the browser or ending a CLI invocation leaves discovery and pairing active. Ctrl-C in the service terminal stops the host. To test two service instances on one Mac, use `--local-only` to restrict peer traffic to loopback and use `connect --device ID --host 127.0.0.1 --port PORT` with the other profile’s ID and port from `status`.
+
+Run `python3 scripts/test-headless.py` for a two-process TLS test with temporary profiles and `swift test --package-path Packages/NearoKit` for the core tests. For a physical-device photo timing, launch the native development app with `NEARO_PHOTO_TIMING=1 scripts/dev.sh` and open a camera photo. The terminal reports successful direct reads by transport, original size, and time to the display preview. Open the same photo again to measure a cached reopen. [Photo preview](../Nearo/Views/Main/PhotosPane.swift)
 
 ## Where the dependency runs today
 

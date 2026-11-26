@@ -23,8 +23,7 @@ public final class FindMyPhonePlugin: NearoPlugin, @unchecked Sendable {
 
     /// Asks the peer to ring at full volume until dismissed.
     public func ring(deviceId: String, connection: DeviceConnection) {
-        let packet = NetworkPacket(type: "kdeconnect.findmyphone.request", body: [:])
-        connection.send(packet: packet)
+        connection.send(packet: .ringRequest())
         NearoLog("[FindMyPhonePlugin] Sent ring request to \(deviceId)")
     }
 }
