@@ -25,7 +25,7 @@ public final class TrustStore: ObservableObject, @unchecked Sendable {
 
     private func loadDevices() {
         var stored = Self.decode(key: userDefaultsKey) ?? Self.decode(key: "kdeconnect_paired_devices") ?? []
-        if stored.isEmpty {
+        if stored.isEmpty && PeerProfile.current.importsLegacySettings {
             stored = Self.loadFromKdeConnectPreferences()
         }
         let kept = stored.filter { !Self.removedPreloadedDeviceIds.contains($0.deviceId) }
@@ -33,7 +33,7 @@ public final class TrustStore: ObservableObject, @unchecked Sendable {
         self.pairedDevices = Dictionary(kept.map { ($0.deviceId, $0) }, uniquingKeysWith: { _, latest in latest })
 
         // Persist when migrating from the legacy key or when a preloaded entry was dropped.
-        if kept.count != stored.count || UserDefaults.standard.data(forKey: userDefaultsKey) == nil {
+        if kept.count != stored.count || PeerProfile.current.defaults.data(forKey: userDefaultsKey) == nil {
             saveDevices()
         }
     }
@@ -95,7 +95,7 @@ public final class TrustStore: ObservableObject, @unchecked Sendable {
     }
 
     private static func decode(key: String) -> [PairedDevice]? {
-        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        guard let data = PeerProfile.current.defaults.data(forKey: key) else { return nil }
         do {
             let list = try JSONDecoder().decode([PairedDevice].self, from: data)
             return list.isEmpty ? nil : list
@@ -103,7 +103,7 @@ public final class TrustStore: ObservableObject, @unchecked Sendable {
             // Never silently treat unreadable pairings as "none": that would let
             // the next save overwrite them. Keep the raw bytes for recovery.
             NearoLog("[TrustStore] Could not read \(key): \(error)")
-            UserDefaults.standard.set(data, forKey: "\(key)_unreadable_backup")
+            PeerProfile.current.defaults.set(data, forKey: "\(key)_unreadable_backup")
             return nil
         }
     }
@@ -111,9 +111,11 @@ public final class TrustStore: ObservableObject, @unchecked Sendable {
     private func saveDevices() {
         let list = Array(pairedDevices.values)
         if let data = try? JSONEncoder().encode(list) {
-            UserDefaults.standard.set(data, forKey: userDefaultsKey)
+            PeerProfile.current.defaults.set(data, forKey: userDefaultsKey)
         }
     }
+
+    public var snapshot: [PairedDevice] { lock.withLock { Array(pairedDevices.values) } }
 
     public func isTrusted(deviceId: String) -> Bool {
         lock.withLock {

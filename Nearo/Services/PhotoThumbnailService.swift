@@ -59,15 +59,6 @@ final class PhotoThumbnailService {
         return caches[photo.library]?.object(forKey: key(photo, size) as NSString)
     }
 
-    /// Used on open when the grid thumbnail was evicted from RAM. Never starts a phone read.
-    func cachedGrid(_ photo: PhonePhoto) async -> RenderedPhoto? {
-        if let hit = cached(photo, size: .grid) { return hit }
-        guard isCurrent(photo.library) else { return nil }
-        let url = photo.library.directory.appending(component: key(photo, .grid) + ".jpg", directoryHint: .notDirectory)
-        let hit = await Task.detached(priority: .userInitiated) { Self.read(url) }.value
-        return isCurrent(photo.library) ? hit : nil
-    }
-
     func rendition(_ photo: PhonePhoto, size: Size) async -> RenderedPhoto? {
         guard !Task.isCancelled, isCurrent(photo.library) else { return nil }
         let key = key(photo, size)

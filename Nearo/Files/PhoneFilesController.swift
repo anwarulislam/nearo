@@ -339,7 +339,11 @@ final class PhoneFilesController {
                 let file = try FileHandle(forWritingTo: target)
                 defer { try? file.close() }
                 try file.truncate(atOffset: 0)
+                let start = ContinuousClock.now
                 try await transport.download(path, to: file.fileDescriptor)
+                if PhotoSource.timingEnabled {
+                    NearoLog("[Photo timing] \(type(of: transport)) fetched \(photo.fileSize) original bytes in \(start.duration(to: .now))")
+                }
             }
         })
     }

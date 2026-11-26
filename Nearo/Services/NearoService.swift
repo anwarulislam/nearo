@@ -41,13 +41,13 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
     public let runCommandPlugin = RunCommandPlugin()
     public let sftpPlugin = SftpPlugin()
 
-    private let udpDiscovery = UDPDiscoveryService()
-    private let mdnsDiscovery = MDNSDiscovery()
-    private var pairedDevicesObserver: AnyCancellable?
+    private let network = PeerNetworkRuntime()
+    private var udpDiscovery: UDPDiscoveryService { network.udp }
+    private var mdnsDiscovery: MDNSDiscovery { network.mdns }
     private var heardAt: [String: Date] = [:]
     private var reachOutTasks: [String: Task<Void, Never>] = [:]
     private var tailscaleTimer: DispatchSourceTimer?
-    private let tcpListener = TCPListenerService()
+    private var tcpListener: TCPListenerService { network.tcp }
     private var discoveredDeviceEndpoints: [String: (host: String, port: Int)] = [:]
     private var connectingDeviceIds = Set<String>()
     private var pendingConnections: [String: DeviceConnection] = [:]
@@ -87,9 +87,6 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
             runCommandPlugin,
             sftpPlugin
         ]
-        udpDiscovery.delegate = self
-        mdnsDiscovery.delegate = self
-        tcpListener.delegate = self
         clipboardPlugin.onLocalChange = { [weak self] text in
             guard let self else { return }
             deviceController().synchronizeClipboard(text, to: connectedDevices.keys.map(DeviceID.init(rawValue:)))
@@ -100,12 +97,7 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
         guard !isRunning else { return }
         isRunning = true
 
-        tcpListener.start()
-        udpDiscovery.start()
-        mdnsDiscovery.start(advertising: DeviceIdentity.shared.toDeviceInfo(tcpPort: Int(tcpListener.activePort)))
-        pairedDevicesObserver = trustStore.$pairedDevices.sink { [weak self] devices in
-            self?.mdnsDiscovery.setPairedDeviceIds(Set(devices.keys))
-        }
+        network.start(delegate: self)
         startTailscaleDiscovery()
         BluetoothService.shared.start()
         NearoLog("[NearoService] Service started successfully.")
@@ -115,14 +107,11 @@ public final class NearoService: ObservableObject, UDPDiscoveryDelegate, MDNSDis
         guard isRunning else { return }
         isRunning = false
 
-        udpDiscovery.stop()
-        mdnsDiscovery.stop()
-        pairedDevicesObserver = nil
+        network.stop()
         for task in reachOutTasks.values {
             task.cancel()
         }
         reachOutTasks.removeAll()
-        tcpListener.stop()
         tailscaleTimer?.cancel()
         tailscaleTimer = nil
         BluetoothService.shared.stop()

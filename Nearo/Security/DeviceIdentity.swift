@@ -53,7 +53,7 @@ public final class DeviceIdentity: @unchecked Sendable {
     private init() {
         let fm = FileManager.default
         let appSupportRoot = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let paths = Paths(directory: appSupportRoot.appendingPathComponent("Nearo", isDirectory: true))
+        let paths = Paths(directory: PeerProfile.current.directory)
 
         try? fm.createDirectory(at: paths.directory, withIntermediateDirectories: true)
         try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: paths.directory.path)
@@ -69,7 +69,7 @@ public final class DeviceIdentity: @unchecked Sendable {
         let kdeKeyURL = kdePrefDir.appendingPathComponent("privateKey.pem")
         let kdeConfigURL = kdePrefDir.appendingPathComponent("config")
 
-        if !fm.fileExists(atPath: paths.key.path) {
+        if PeerProfile.current.importsLegacySettings, !fm.fileExists(atPath: paths.key.path) {
             if fm.fileExists(atPath: kdeKeyURL.path), fm.fileExists(atPath: kdeCertURL.path) {
                 try? fm.copyItem(at: kdeCertURL, to: paths.cert)
                 try? fm.copyItem(at: kdeKeyURL, to: paths.key)
@@ -87,7 +87,7 @@ public final class DeviceIdentity: @unchecked Sendable {
                         var commonName: CFString?
                         SecCertificateCopyCommonName(cert, &commonName)
                         if let cn = commonName as String?, !cn.isEmpty {
-                            UserDefaults.standard.set(cn, forKey: "nearo_device_id")
+                            PeerProfile.current.defaults.set(cn, forKey: "nearo_device_id")
                         }
                     }
                 }
@@ -98,7 +98,7 @@ public final class DeviceIdentity: @unchecked Sendable {
                         if line.hasPrefix("name=") {
                             let nameVal = String(line.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
                             if !nameVal.isEmpty {
-                                UserDefaults.standard.set(nameVal, forKey: "nearo_device_name")
+                                PeerProfile.current.defaults.set(nameVal, forKey: "nearo_device_name")
                             }
                         }
                     }
@@ -107,17 +107,17 @@ public final class DeviceIdentity: @unchecked Sendable {
                 try? fm.copyItem(at: oldCertURL, to: paths.cert)
                 try? fm.copyItem(at: oldKeyURL, to: paths.key)
                 Self.exportPKCS12(paths: paths, passphrase: Self.storedOrNewPassphrase(paths: paths))
-                if let oldId = UserDefaults.standard.string(forKey: "kdeconnect_device_id") {
-                    UserDefaults.standard.set(oldId, forKey: "nearo_device_id")
+                if let oldId = PeerProfile.current.defaults.string(forKey: "kdeconnect_device_id") {
+                    PeerProfile.current.defaults.set(oldId, forKey: "nearo_device_id")
                 }
             }
         }
 
-        var id = UserDefaults.standard.string(forKey: "nearo_device_id")
-            ?? UserDefaults.standard.string(forKey: "kdeconnect_device_id")
-        let name = UserDefaults.standard.string(forKey: "nearo_device_name")
-            ?? UserDefaults.standard.string(forKey: "kdeconnect_device_name")
-            ?? Host.current().localizedName ?? "Mac"
+        var id = PeerProfile.current.defaults.string(forKey: "nearo_device_id")
+            ?? PeerProfile.current.defaults.string(forKey: "kdeconnect_device_id")
+        let name = PeerProfile.current.defaults.string(forKey: "nearo_device_name")
+            ?? PeerProfile.current.defaults.string(forKey: "kdeconnect_device_name")
+            ?? PeerProfile.current.name.map { "Nearo (\($0))" } ?? Host.current().localizedName ?? "Mac"
 
         if id == nil || !fm.fileExists(atPath: paths.p12.path) {
             id = Self.generateIdentity(paths: paths, deviceName: name)
@@ -222,8 +222,8 @@ public final class DeviceIdentity: @unchecked Sendable {
 
         writePassphrase(passphrase, paths: paths)
         restrictPermissions(paths: paths)
-        UserDefaults.standard.set(newId, forKey: "nearo_device_id")
-        UserDefaults.standard.set(deviceName, forKey: "nearo_device_name")
+        PeerProfile.current.defaults.set(newId, forKey: "nearo_device_id")
+        PeerProfile.current.defaults.set(deviceName, forKey: "nearo_device_name")
         return newId
     }
 
@@ -301,8 +301,8 @@ public final class DeviceIdentity: @unchecked Sendable {
             deviceName: deviceName,
             deviceType: .laptop,
             protocolVersion: NetworkPacket.protocolVersion,
-            incomingCapabilities: DeviceInfo.defaultIncomingCapabilities,
-            outgoingCapabilities: DeviceInfo.defaultOutgoingCapabilities,
+            incomingCapabilities: PeerProfile.current.name == nil ? DeviceInfo.defaultIncomingCapabilities : [],
+            outgoingCapabilities: PeerProfile.current.name == nil ? DeviceInfo.defaultOutgoingCapabilities : ["kdeconnect.findmyphone.request", "kdeconnect.clipboard"],
             tcpPort: tcpPort ?? advertisedTCPPort
         )
     }

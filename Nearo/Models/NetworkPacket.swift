@@ -81,6 +81,8 @@ public struct AnyCodable: Codable, Sendable, Equatable {
 public struct NetworkPacket: Codable, Sendable {
     public static let protocolVersion: Int = 8
 
+    static func ringRequest() -> Self { Self(type: "kdeconnect.findmyphone.request") }
+
     public var id: Int64
     public var type: String
     public var body: [String: AnyCodable]

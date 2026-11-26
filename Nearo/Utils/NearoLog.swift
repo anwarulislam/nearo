@@ -17,8 +17,10 @@ private let dateFormatter: ISO8601DateFormatter = {
 nonisolated public func NearoLog(_ message: String) {
     let timestamp = dateFormatter.string(from: Date())
     let formatted = "[\(timestamp)] \(message)\n"
+    #if NEARO_FOREGROUND
+    FileHandle.standardError.write(Data(formatted.utf8))
+    #else
     print(formatted, terminator: "")
-
     logQueue.async {
         guard let data = formatted.data(using: .utf8) else { return }
         if FileManager.default.fileExists(atPath: logFileURL.path) {
@@ -31,4 +33,5 @@ nonisolated public func NearoLog(_ message: String) {
             try? data.write(to: logFileURL)
         }
     }
+    #endif
 }

@@ -133,6 +133,28 @@ struct PhotosTests {
         #expect(await reads.count == 0)
     }
 
+    @Test func anUncachedPhotoCanDisplayItsEmbeddedImageWhileTheOriginalIsInFlight() async throws {
+        let owner = library(), original = try jpeg(red: 1, embedded: true), gate = Gate()
+        let service = PhotoThumbnailService(source: { _ in
+            PhotoSource(url: URL(filePath: "/unused"), prefix: { Data(original.prefix($0)) },
+                        download: { url in await gate.pause(); try original.write(to: url) })
+        }, isCurrent: { _ in true })
+        defer { service.forget(deviceID: owner.deviceID) }
+        let item = photo(owner, size: 4_000_000)
+        let full = Task { await service.rendition(item, size: .preview) }
+        await gate.waitForStart()
+        // A regression that waits for the original should produce a failed assertion.
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(5))
+            await gate.resume()
+        }
+        defer { timeout.cancel() }
+        let thumbnail = await service.rendition(item, size: .grid)
+        #expect(thumbnail != nil && service.cached(item, size: .preview) == nil)
+        await gate.resume()
+        #expect(await full.value?.image.size.width == 2048)
+    }
+
     private actor Gate {
         var waiting: CheckedContinuation<Void, Never>?
         func pause() async { await withCheckedContinuation { waiting = $0 } }
