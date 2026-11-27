@@ -24,7 +24,7 @@ public final class MacMediaPlugin: NearoPlugin, @unchecked Sendable {
 
     public let supportedPacketTypes = [requestType]
 
-    private let queue = DispatchQueue(label: "com.anwarulislam.nearo.macmedia")
+    private let queue = DispatchQueue(label: "com.anwar.nearo.macmedia")
     private var connections: [String: DeviceConnection] = [:]
     private let reader = NowPlayingReader.shared
 

@@ -2,8 +2,8 @@
 //  ReleaseFeed.swift
 //  Nearo
 //
-//  Finds the newest release. It reads updates/latest.json from the repository
-//  through raw.githubusercontent.com first: GitHub's API allows only 60
+//  Finds the newest release. It reads latest.json from the latest stable release
+//  first: GitHub's API allows only 60
 //  requests an hour per public IP address without an account, which a shared
 //  network (a university, an office) uses up for everyone. The API is the
 //  fallback. The release workflow (.github/workflows/release.yml) writes the
@@ -27,7 +27,7 @@ nonisolated struct AvailableRelease: Sendable, Equatable {
 }
 
 nonisolated enum ReleaseFeed {
-    static let repository = "anwarulislam/NearoDev"
+    static let repository = "anwarulislam/nearo"
     static let releasesPage = URL(string: "https://github.com/\(repository)/releases/latest")!
 
     /// Release notes end the in-app changelog at this marker; what follows is for
@@ -67,10 +67,10 @@ nonisolated enum ReleaseFeed {
         }
     }
 
-    static let manifestURL = URL(string: "https://raw.githubusercontent.com/\(repository)/main/updates/latest.json")!
+    static let manifestURL = URL(string: "https://github.com/\(repository)/releases/latest/download/latest.json")!
 
     /// The latest release, or nil when it has no zip for this Mac (such a
-    /// release can only be installed by hand), or when no releases exist.
+    /// release can only be installed by hand).
     static func latest() async throws -> AvailableRelease? {
         if ProcessInfo.processInfo.environment["NEARO_UPDATE_FEED"] == nil {
             do {
@@ -82,15 +82,7 @@ nonisolated enum ReleaseFeed {
             }
         }
 
-        let apiData: Data
-        do {
-            apiData = try await fetch(latestURL, api: true)
-        } catch FeedError.badResponse(404) {
-            NearoLog("[Updater] No GitHub releases found (HTTP 404).")
-            return nil
-        } catch {
-            throw error
-        }
+        let apiData = try await fetch(latestURL, api: true)
 
         guard let release = try? JSONDecoder().decode(GitHubRelease.self, from: apiData) else {
             throw FeedError.unreadable
@@ -131,6 +123,7 @@ nonisolated enum ReleaseFeed {
 
     static func available(from manifest: UpdateManifest) -> AvailableRelease? {
         guard let version = AppVersion(manifest.version),
+              manifest.tag == "v\(version.description)",
               let archive = manifest.archives[architectureLabel],
               archive.name == "Nearo-\(version.description)-\(architectureLabel).zip",
               let url = URL(string: "https://github.com/\(repository)/releases/download/\(manifest.tag)/\(archive.name)"),
@@ -209,7 +202,7 @@ nonisolated struct GitHubRelease: Decodable, Sendable {
     let assets: [Asset]
 }
 
-/// updates/latest.json in the repository, written by the release workflow
+/// latest.json attached to a stable release by the release workflow
 /// (.github/workflows/release.yml).
 nonisolated struct UpdateManifest: Decodable, Sendable {
     struct Archive: Decodable, Sendable {

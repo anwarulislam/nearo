@@ -10,6 +10,7 @@ struct OverviewPane: View {
     @Environment(\.isCompactWorkspace) private var isCompactWorkspace
     @Environment(\.workspaceTheme) private var theme
     @State private var targetingFileArea = false
+    @Environment(\.openWindow) private var openWindow
     private let files = PhoneFilesController.shared
 
     var body: some View {
@@ -22,6 +23,9 @@ struct OverviewPane: View {
                         quickAction("Ring", .ring) { device.findMyPhone() }
                         quickAction("Clipboard", .clipboard, action: onClipboard)
                         quickAction("Send Files", .send) { chooseFiles() }
+                        quickAction("Remote Input", .monitor) {
+                            openWindow(id: "remote-input", value: device.id)
+                        }
                         quickAction("Phone Drive", .drive) {
                             if files.driveState(for: device.id) == .mounted { files.showInFinder(device.id) }
                             else { onSelectSection(.files) }

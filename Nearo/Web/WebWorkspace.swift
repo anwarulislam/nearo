@@ -212,12 +212,13 @@ struct WebWorkspace {
             if a.name == "acceptPair" { model.acceptIncomingPairRequest(r) } else { model.rejectIncomingPairRequest() }
             return
         case "setting": try setPreference(a); return
-        case "downloads":
-            let url = try FileManager.default.url(for: .downloadsDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
-            NSWorkspace.shared.open(url); return
         default: break
         }
         guard let d = model.allDevices.first(where: { $0.id == a.device }) else { throw missing }
+        if a.name == "downloads" {
+            NSWorkspace.shared.open(ReceiveFolder.url(for: d.id))
+            return
+        }
         if a.name == "pair", d.status == .available { d.pair(); return }
         if a.name == "unpair", d.status != .available { d.unpair(); return }
         if ["syncCalls", "loadCalls"].contains(a.name), d.status != .available, let sync = d.onSyncCalls {

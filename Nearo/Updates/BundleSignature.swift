@@ -4,47 +4,34 @@
 //
 //  Proves a downloaded Nearo is ours before it replaces the running one.
 //
-//  Releases are signed with the "Nearo Self-Signed" certificate, whose private
-//  key only the maintainer holds. A download is trusted when its signature is
-//  intact, the Share extension included, and it was signed with exactly the
-//  certificate the running app was signed with. A tampered or re-signed copy
-//  fails one of the two.
+//  A stable update must have an intact signature from the same certificate
+//  as the installed app, including the seals on the embedded extensions.
 //
 
 import Foundation
 import Security
 
 nonisolated enum BundleSignature {
-    static func isTrusted(_ bundleURL: URL) -> Bool {
-        var staticCode: SecStaticCode?
-        guard SecStaticCodeCreateWithPath(bundleURL as CFURL, [], &staticCode) == errSecSuccess,
-              let staticCode else { return false }
-
-        // An unsealed bundle can claim anything, and a nested extension is where a
-        // swapped binary would hide.
+    static func isTrusted(_ bundleURL: URL, installedAt installedURL: URL) -> Bool {
+        guard let expected = certificate(at: installedURL),
+              let candidate = staticCode(at: bundleURL) else { return false }
         let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode)
-        guard SecStaticCodeCheckValidity(staticCode, flags, nil) == errSecSuccess else { return false }
-
-        if let running = runningCertificate() {
-            guard let candidate = certificate(of: staticCode) else { return false }
-            return running == candidate
-        }
-
-        // Ad-hoc build: signature seal validity verified above by SecStaticCodeCheckValidity
-        return true
+        return SecStaticCodeCheckValidity(candidate, flags, nil) == errSecSuccess
+            && certificate(of: candidate) == expected
     }
 
-    /// Whether the running app can verify updates.
     static var canVerifyUpdates: Bool {
-        true
+        certificate(at: Bundle.main.bundleURL) != nil
     }
 
-    private static func runningCertificate() -> Data? {
-        var code: SecCode?
-        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return nil }
-        var staticCode: SecStaticCode?
-        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else { return nil }
-        return certificate(of: staticCode)
+    private static func staticCode(at url: URL) -> SecStaticCode? {
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess else { return nil }
+        return code
+    }
+
+    private static func certificate(at url: URL) -> Data? {
+        staticCode(at: url).flatMap(certificate(of:))
     }
 
     /// The leaf certificate's bytes.

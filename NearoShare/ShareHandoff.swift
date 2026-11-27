@@ -9,22 +9,22 @@
 import AppKit
 
 enum ShareHandoff {
-    static let pasteboardName = NSPasteboard.Name("com.anwarulislam.Nearo.share")
-    static let devicesPasteboardName = NSPasteboard.Name("com.anwarulislam.Nearo.devices")
-    static let notificationName = Notification.Name("com.anwarulislam.Nearo.shareRequest")
-    static let appBundleIdentifier = "com.anwarulislam.Nearo"
+    static let pasteboardName = NSPasteboard.Name("com.anwar.Nearo.share")
+    static let devicesPasteboardName = NSPasteboard.Name("com.anwar.Nearo.devices")
+    static let notificationName = Notification.Name("com.anwar.Nearo.shareRequest")
+    static let appBundleIdentifier = "com.anwar.Nearo"
 
     enum Kind: String { case file, data, url, text }
 
     enum Key {
-        static let kind = NSPasteboard.PasteboardType("com.anwarulislam.nearo.kind")
-        static let created = NSPasteboard.PasteboardType("com.anwarulislam.nearo.created")
-        static let path = NSPasteboard.PasteboardType("com.anwarulislam.nearo.path")
-        static let data = NSPasteboard.PasteboardType("com.anwarulislam.nearo.data")
-        static let name = NSPasteboard.PasteboardType("com.anwarulislam.nearo.name")
-        static let value = NSPasteboard.PasteboardType("com.anwarulislam.nearo.value")
-        static let device = NSPasteboard.PasteboardType("com.anwarulislam.nearo.device")
-        static let devices = NSPasteboard.PasteboardType("com.anwarulislam.nearo.devices")
+        static let kind = NSPasteboard.PasteboardType("com.anwar.nearo.kind")
+        static let created = NSPasteboard.PasteboardType("com.anwar.nearo.created")
+        static let path = NSPasteboard.PasteboardType("com.anwar.nearo.path")
+        static let data = NSPasteboard.PasteboardType("com.anwar.nearo.data")
+        static let name = NSPasteboard.PasteboardType("com.anwar.nearo.name")
+        static let value = NSPasteboard.PasteboardType("com.anwar.nearo.value")
+        static let device = NSPasteboard.PasteboardType("com.anwar.nearo.device")
+        static let devices = NSPasteboard.PasteboardType("com.anwar.nearo.devices")
     }
 
     struct Device: Identifiable, Hashable {

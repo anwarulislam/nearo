@@ -62,7 +62,7 @@ build() {
     -string "$(plutil -extract CFBundleDisplayName raw "$APP/Contents/Info.plist")" \
     "$APP/Contents/Info.plist" || return 1
 
-  # Ad-hoc code sign, like the release build.
+  # Ad-hoc sign the local Debug build.
   codesign --force --deep --sign - "$APP" 2>/dev/null || return 1
   codesign --verify --deep --strict "$APP" || return 1
 }
@@ -74,7 +74,7 @@ build() {
 quit_running() {
   pgrep -x Nearo >/dev/null 2>&1 || return 0
   echo "==> Quitting running Nearo"
-  osascript -e 'tell application id "com.anwarulislam.Nearo" to quit' >/dev/null 2>&1 || true
+  osascript -e 'tell application id "com.anwar.Nearo" to quit' >/dev/null 2>&1 || true
   for i in {1..50}; do
     pgrep -x Nearo >/dev/null 2>&1 || return 0
     sleep 0.1

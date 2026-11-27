@@ -168,8 +168,8 @@ private struct DeviceChooser: View {
 #if DEBUG
 #Preview {
     DeviceChooser(devices: [
-        .init(id: "1", name: "Pixel 9 Pro", symbol: "iphone"),
-        .init(id: "2", name: "Galaxy Tab S9", symbol: "ipad"),
+        .init(id: "1", name: "Pixel 10", symbol: "iphone"),
+        .init(id: "2", name: "Samsung Galaxy Tab S10+", symbol: "ipad"),
     ], choose: { _ in }, cancel: {})
 }
 #endif

@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -78,6 +79,7 @@ def exercise(a, b):
     start(b)
     first, second = status(a), status(b)
     aid, bid = first["identity"], second["identity"]
+    assert all(re.fullmatch(r"[0-9a-f]{32}", identity) for identity in (aid, bid))
     assert aid != bid and first["port"] != second["port"]
     assert json.loads(cli(a, "devices", "--json").stdout) == []
     assert cli(b, "web", check=False).returncode != 0

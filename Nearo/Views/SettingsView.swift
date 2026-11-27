@@ -560,6 +560,7 @@ private struct DevicesSettings: View {
                         get: { device.isNotificationSyncEnabled },
                         set: { viewModel.setSync(deviceId: device.deviceId, clipboard: device.isClipboardSyncEnabled, notifications: $0) }
                     ))
+                    ReceiveFolderSetting(device: device)
                     LabeledContent("Paired", value: device.pairedDate.formatted(date: .abbreviated, time: .omitted))
                     if let lastSeen = device.lastSeenDate {
                         LabeledContent("Last connected", value: lastSeen.formatted(.relative(presentation: .named)))
@@ -591,6 +592,41 @@ private struct DevicesSettings: View {
             Button("Unpair", role: .destructive) { viewModel.unpair(deviceId: device.deviceId) }
         } message: { device in
             Text("You'll need to pair again from \(device.deviceName) to reconnect.")
+        }
+    }
+}
+
+private struct ReceiveFolderSetting: View {
+    let device: PairedDevice
+    @AppStorage private var path: String?
+
+    init(device: PairedDevice) {
+        self.device = device
+        _path = AppStorage(ReceiveFolder.preferenceKey(for: device.deviceId))
+    }
+
+    var body: some View {
+        LabeledContent("Download folder") {
+            let folder = path ?? ReceiveFolder.defaultURL.path
+            Text((folder as NSString).abbreviatingWithTildeInPath)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(folder)
+            Button("Choose…") {
+                let panel = NSOpenPanel()
+                panel.title = "Download folder for \(device.deviceName)"
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = false
+                panel.canCreateDirectories = true
+                panel.directoryURL = URL(fileURLWithPath: folder, isDirectory: true)
+                if panel.runModal() == .OK, let selected = panel.url {
+                    path = selected.path
+                }
+            }
+            if path != nil {
+                Button("Reset") { path = nil }
+                    .help("Use the default Downloads folder")
+            }
         }
     }
 }

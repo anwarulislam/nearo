@@ -26,7 +26,7 @@ public final class ContactsPlugin: ObservableObject, NearoPlugin, @unchecked Sen
     /// Contacts per device, published on the main thread.
     @Published public private(set) var books: [String: ContactBook] = [:]
 
-    private let queue = DispatchQueue(label: "com.anwarulislam.nearo.contacts")
+    private let queue = DispatchQueue(label: "com.anwar.nearo.contacts")
     /// Last-changed time per contact ID, per device, as the phone reported it.
     private var timestamps: [String: [String: Int64]] = [:]
     private var working: [String: ContactBook] = [:]

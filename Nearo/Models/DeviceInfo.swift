@@ -131,7 +131,8 @@ public struct DeviceInfo: Codable, Sendable, Identifiable {
         "kdeconnect.lock.request",
         // File, text, and URL sharing
         "kdeconnect.share.request",
-        // Remote input keyboard state and echo
+        // Remote control of the paired device, and replies to incoming input
+        "kdeconnect.mousepad.request",
         "kdeconnect.mousepad.keyboardstate",
         "kdeconnect.mousepad.echo",
         // SMS requests

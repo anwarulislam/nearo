@@ -216,7 +216,7 @@ nonisolated struct UpdateInstaller: Sendable {
         guard AppVersion(found) == release.version else {
             throw UpdateFailure.versionMismatch(expected: release.version.description, found: found)
         }
-        guard BundleSignature.isTrusted(staged) else { throw UpdateFailure.untrustedSignature }
+        guard BundleSignature.isTrusted(staged, installedAt: bundleURL) else { throw UpdateFailure.untrustedSignature }
     }
 }
 

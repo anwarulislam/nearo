@@ -12,6 +12,13 @@ public final class MousepadPlugin: NearoPlugin, @unchecked Sendable {
     public static let keyboardStateType = "kdeconnect.mousepad.keyboardstate"
     public static let echoType = "kdeconnect.mousepad.echo"
 
+    static func request(body: [String: Any]) -> NetworkPacket {
+        var fields = body
+        // Android reads an absent specialKey as -1 and skips ordinary text input.
+        if fields["key"] != nil && fields["specialKey"] == nil { fields["specialKey"] = 0 }
+        return NetworkPacket(type: requestType, body: fields)
+    }
+
     public var supportedPacketTypes: [String] {
         [Self.requestType]
     }

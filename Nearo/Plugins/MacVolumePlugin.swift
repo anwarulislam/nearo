@@ -21,7 +21,7 @@ public final class MacVolumePlugin: NearoPlugin, @unchecked Sendable {
 
     public let supportedPacketTypes = [requestType]
 
-    private let queue = DispatchQueue(label: "com.nearo.macvolume")
+    private let queue = DispatchQueue(label: "com.anwar.nearo.macvolume")
     private var connections: [String: DeviceConnection] = [:]
     private var listening = false
     private var watchedDevice: AudioObjectID?

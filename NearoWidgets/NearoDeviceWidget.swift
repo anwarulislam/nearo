@@ -41,8 +41,8 @@ private struct DeviceEntry: TimelineEntry {
     let date: Date
     let device: WidgetDeviceStatus?
     let pinnedName: String?
-    static let preview = Self(date: .now, device: WidgetDeviceStatus(id: "preview", name: "Pixel 9 Pro",
-        symbol: "iphone", connected: true, battery: 82, charging: false, title: "Midnight City", artist: "M83"), pinnedName: nil)
+    static let preview = Self(date: .now, device: WidgetDeviceStatus(id: "preview", name: "Pixel 10",
+        symbol: "iphone", connected: true, battery: 68, charging: false, title: "Window Seat", artist: "June Atlas"), pinnedName: nil)
 }
 
 private struct DeviceProvider: AppIntentTimelineProvider {
@@ -118,3 +118,17 @@ struct NearoDeviceWidget: Widget {
         .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
+
+#if DEBUG
+#Preview("Device Status", as: .systemSmall) {
+    NearoDeviceWidget()
+} timeline: {
+    DeviceEntry.preview
+}
+
+#Preview("Device Status and playback", as: .systemMedium) {
+    NearoDeviceWidget()
+} timeline: {
+    DeviceEntry.preview
+}
+#endif

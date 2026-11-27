@@ -252,7 +252,7 @@ public final class PayloadUploader: @unchecked Sendable {
     /// reference right after `start` would silently stall the transfer.
     private var selfReference: PayloadUploader?
 
-    private let queue = DispatchQueue(label: "com.anwarulislam.nearo.payload.upload", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.anwar.nearo.payload.upload", qos: .userInitiated)
 
     public init() {}
 

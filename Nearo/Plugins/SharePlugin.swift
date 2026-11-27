@@ -20,9 +20,18 @@ public final class SharePlugin: ObservableObject, NearoPlugin, @unchecked Sendab
     @Published public private(set) var transfers: [TransferItem] = []
 
     private let lock = NSLock()
-    private var pendingIncomingItems: [Int64: TransferItem] = [:]
+    private struct IncomingKey: Hashable {
+        let connection: ObjectIdentifier
+        let packetID: Int64
+
+        init(_ connection: DeviceConnection, _ packet: NetworkPacket) {
+            self.connection = ObjectIdentifier(connection)
+            self.packetID = packet.id
+        }
+    }
+    private var pendingIncomingItems: [IncomingKey: TransferItem] = [:]
     private var activeUploaders: [UUID: PayloadUploader] = [:]
-    private let sendQueue = DispatchQueue(label: "com.anwarulislam.nearo.share.send", qos: .userInitiated)
+    private let sendQueue = DispatchQueue(label: "com.anwar.nearo.share.send", qos: .userInitiated)
 
     public init() {}
 
@@ -63,7 +72,7 @@ public final class SharePlugin: ObservableObject, NearoPlugin, @unchecked Sendab
             )
 
             lock.withLock {
-                self.pendingIncomingItems[packet.id] = item
+                self.pendingIncomingItems[IncomingKey(connection, packet)] = item
             }
 
             DispatchQueue.main.async {
@@ -74,7 +83,7 @@ public final class SharePlugin: ObservableObject, NearoPlugin, @unchecked Sendab
     }
 
     public func handlePayloadProgress(connection: DeviceConnection, packet: NetworkPacket, fraction: Double) {
-        guard let itemId = lock.withLock({ pendingIncomingItems[packet.id]?.id }) else { return }
+        guard let itemId = lock.withLock({ pendingIncomingItems[IncomingKey(connection, packet)]?.id }) else { return }
         DispatchQueue.main.async {
             guard let index = self.transfers.firstIndex(where: { $0.id == itemId }) else { return }
             self.transfers[index].progress = fraction
@@ -83,7 +92,7 @@ public final class SharePlugin: ObservableObject, NearoPlugin, @unchecked Sendab
     }
 
     public func handlePayloadFailure(connection: DeviceConnection, packet: NetworkPacket, error: Error) {
-        guard let item = lock.withLock({ pendingIncomingItems.removeValue(forKey: packet.id) }) else { return }
+        guard let item = lock.withLock({ pendingIncomingItems.removeValue(forKey: IncomingKey(connection, packet)) }) else { return }
         DispatchQueue.main.async {
             guard let index = self.transfers.firstIndex(where: { $0.id == item.id }) else { return }
             self.transfers[index].status = .failed(error.localizedDescription)
@@ -92,10 +101,11 @@ public final class SharePlugin: ObservableObject, NearoPlugin, @unchecked Sendab
 
     public func handlePayload(connection: DeviceConnection, packet: NetworkPacket, fileURL payloadURL: URL) {
         let deviceName = connection.peerDeviceInfo?.deviceName ?? "Device"
-        let matchingItem = lock.withLock { pendingIncomingItems.removeValue(forKey: packet.id) }
+        let matchingItem = lock.withLock { pendingIncomingItems.removeValue(forKey: IncomingKey(connection, packet)) }
 
         let filename = matchingItem?.filename ?? SafeFilename.sanitize(packet.string(for: "filename"))
-        let downloadsDir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first!
+        guard let deviceID = matchingItem?.deviceId ?? connection.peerDeviceInfo?.deviceId else { return }
+        let downloadsDir = ReceiveFolder.url(for: deviceID)
         let destinationURL = SafeFilename.uniqueURL(in: downloadsDir, for: filename)
         let itemId = matchingItem?.id
 

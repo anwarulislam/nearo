@@ -101,7 +101,7 @@ nonisolated final class RPCServer: @unchecked Sendable {
     typealias Handler = @Sendable (RPCCall) async -> RPCResult
 
     private let handler: Handler
-    private let queue = DispatchQueue(label: "com.anwarulislam.nearo.nfs.rpc")
+    private let queue = DispatchQueue(label: "com.anwar.nearo.nfs.rpc")
     private var listener: NWListener?
     private var connections: [ObjectIdentifier: NWConnection] = [:]
 

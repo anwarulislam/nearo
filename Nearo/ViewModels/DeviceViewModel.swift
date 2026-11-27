@@ -67,6 +67,7 @@ public final class DeviceViewModel: Identifiable, Hashable {
     /// Whether the device accepts lock requests. KDE Connect for Android has no
     /// lock feature, so this is only true for desktops running KDE Connect.
     public var canLock = false
+    var onRemoteInput: (([String: Any]) -> Bool)?
     /// Whether there's anything to set the volume of: on Android, a media app
     /// with an active session.
     public var canSetVolume = false
@@ -250,79 +251,88 @@ public final class DeviceViewModel: Identifiable, Hashable {
 }
 
 #if DEBUG
-// MARK: - Mocks for Previews
+// MARK: - Sample devices for previews and marketing captures
+
+enum DemoDevices {
+    static let phone = "Pixel 10"
+    static let tablet = "Samsung Galaxy Tab S10+"
+    static let nearby = "Samsung Galaxy S25"
+    static let offline = "Fairphone 5"
+}
 
 extension DeviceViewModel {
     public static func mockConnectedPhone() -> DeviceViewModel {
         let now = Date()
-        let alex = SMSConversation(threadId: 101, addresses: ["Alex Rivera"], messages: [
-            SMSMessage(body: "Did the slides come through?", addresses: ["Alex Rivera"], date: now.addingTimeInterval(-3600 * 26), type: 1, threadId: 101, read: true),
-            SMSMessage(body: "Yep, opening them now", addresses: ["Alex Rivera"], date: now.addingTimeInterval(-3600 * 25), type: 2, threadId: 101, read: true),
-            SMSMessage(body: "Are we still on for 4?", addresses: ["Alex Rivera"], date: now.addingTimeInterval(-240), type: 1, threadId: 101, read: false),
-            SMSMessage(body: "Running ten minutes late, save me a seat", addresses: ["Alex Rivera"], date: now.addingTimeInterval(-60), type: 2, threadId: 101, read: true)
+        let anwar = "+1 202 555 0146"
+        let theo = "+1 202 555 0162"
+        let leila = "+1 202 555 0118"
+        let arcadeWalk = SMSConversation(threadId: 101, addresses: [anwar], messages: [
+            SMSMessage(body: "The copper arcade catches the light around five. Want to start there?", addresses: [anwar], date: now.addingTimeInterval(-3360), type: 1, threadId: 101, read: true),
+            SMSMessage(body: "Yes! I’ll bring the wide lens. Which entrance?", addresses: [anwar], date: now.addingTimeInterval(-2800), type: 2, threadId: 101, read: true),
+            SMSMessage(body: "The one across from the tile workshop.", addresses: [anwar], date: now.addingTimeInterval(-420), type: 1, threadId: 101, read: true),
+            SMSMessage(body: "Found it. See you under the arch!", addresses: [anwar], date: now.addingTimeInterval(-95), type: 2, threadId: 101, read: true)
         ])
-        let mom = SMSConversation(threadId: 102, addresses: ["Mom"], messages: [
-            SMSMessage(body: "Call me when you land ✈️", addresses: ["Mom"], date: now.addingTimeInterval(-7200), type: 1, threadId: 102, read: true)
+        let route = SMSConversation(threadId: 102, addresses: [theo], messages: [
+            SMSMessage(body: "I marked the footbridge on the route map. It’s a good spot for a panorama.", addresses: [theo], date: now.addingTimeInterval(-5100), type: 1, threadId: 102, read: true)
         ])
-        let sam = SMSConversation(threadId: 103, addresses: ["Sam Chen"], messages: [
-            SMSMessage(body: "Sending you the photos from Saturday", addresses: ["Sam Chen"], date: now.addingTimeInterval(-3600 * 30), type: 1, threadId: 103, read: true)
+        let prints = SMSConversation(threadId: 103, addresses: [leila], messages: [
+            SMSMessage(body: "The courtyard prints are dry. Pick them up at the studio tomorrow?", addresses: [leila], date: now.addingTimeInterval(-9000), type: 1, threadId: 103, read: true)
         ])
 
         var mockBook = ContactBook()
-        mockBook.set(Contact(id: "c1", name: "Alex Rivera", numbers: ["+1 555 0101", "+1 555 0199"], emails: ["alex@example.com"]), for: "c1")
-        mockBook.set(Contact(id: "c2", name: "Mom", numbers: ["+1 555 0102"]), for: "c2")
-        mockBook.set(Contact(id: "c3", name: "Sam Chen", numbers: ["+1 555 0103"], emails: ["sam.chen@example.com"]), for: "c3")
-        mockBook.set(Contact(id: "c4", name: "David Kim", numbers: ["+1 555 0104"]), for: "c4")
-        mockBook.set(Contact(id: "c5", name: "Elena Rostova", numbers: ["+1 555 0105"], emails: ["elena@rostova.org"]), for: "c5")
+        let contacts = [
+            Contact(id: "c1", name: "Anwarul Islam", numbers: [anwar, "+1 202 555 0147"], emails: ["hi@anwar.bd"]),
+            Contact(id: "c2", name: "Theo Park", numbers: [theo], emails: ["theo@example.org"]),
+            Contact(id: "c3", name: "Leila Noor", numbers: [leila], emails: ["leila@example.org"]),
+            Contact(id: "c4", name: "Robin Ellis", numbers: ["+1 202 555 0175"]),
+            Contact(id: "c5", name: "Inez Costa", numbers: ["+1 202 555 0139"], emails: ["inez@example.org"])
+        ]
+        for contact in contacts { mockBook.set(contact, for: contact.id) }
 
         let phone = DeviceViewModel(
             id: "mock_phone",
-            name: "Pixel 9 Pro",
+            name: DemoDevices.phone,
             deviceType: .phone,
             status: .connected,
-            batteryPercent: 82,
-            isCharging: true,
+            batteryPercent: 68,
+            isCharging: false,
             networkType: "5G",
-            cellularSignalStrength: 3,
-            volume: 0.6,
-            nowPlayingTitle: "Midnight City",
-            nowPlayingArtist: "M83",
-            nowPlayingAlbum: "Hurry Up, We're Dreaming",
+            cellularSignalStrength: 4,
+            volume: 0.42,
+            nowPlayingTitle: "Window Seat",
+            nowPlayingArtist: "June Atlas",
+            nowPlayingAlbum: "The Long Way Home",
             nowPlayingIsPlaying: true,
             transfers: [
-                TransferItem(deviceId: "mock_phone", deviceName: "Pixel 9 Pro", filename: "IMG_2041.HEIC", totalBytes: 3_420_000, transferredBytes: 2_100_000, direction: .incoming, status: .transferring, progress: 0.61),
-                TransferItem(deviceId: "mock_phone", deviceName: "Pixel 9 Pro", filename: "Quarterly Report.pdf", totalBytes: 15_420_000, transferredBytes: 15_420_000, direction: .outgoing, status: .completed, progress: 1, timestamp: now.addingTimeInterval(-900)),
-                TransferItem(deviceId: "mock_phone", deviceName: "Pixel 9 Pro", filename: "Boarding Pass.pdf", totalBytes: 820_000, transferredBytes: 820_000, direction: .incoming, status: .completed, progress: 1, timestamp: now.addingTimeInterval(-4000))
+                TransferItem(deviceId: "mock_phone", deviceName: DemoDevices.phone, filename: "Copper arcade.jpg", totalBytes: 4_000_000, transferredBytes: 1_480_000, direction: .incoming, status: .transferring, progress: 0.37),
+                TransferItem(deviceId: "mock_phone", deviceName: DemoDevices.phone, filename: "Walking route.pdf", totalBytes: 384_000, transferredBytes: 384_000, direction: .outgoing, status: .completed, progress: 1, timestamp: now.addingTimeInterval(-1260)),
+                TransferItem(deviceId: "mock_phone", deviceName: DemoDevices.phone, filename: "Courtyard contact sheet.pdf", totalBytes: 1_680_000, transferredBytes: 1_680_000, direction: .incoming, status: .completed, progress: 1, timestamp: now.addingTimeInterval(-2520))
             ],
-            smsThreads: [alex, mom, sam],
-            commands: RemoteCommand.defaultCommands,
+            smsThreads: [arcadeWalk, route, prints],
+            commands: [
+                RemoteCommand(id: "demo_open_photos", name: "Open Photos", command: "open -a Photos"),
+                RemoteCommand(id: "demo_open_map", name: "Open the route map", command: "open ~/Documents/Walking\\ route.pdf"),
+                RemoteCommand(id: "demo_show_prints", name: "Show contact sheets", command: "open ~/Pictures/Prints")
+            ],
             notifications: [
-                PhoneNotification(id: "n0", deviceId: "mock_phone", appName: "Messages", title: "Northwind", text: "739104 is your Northwind sign-in code. It expires in 10 minutes.", date: now.addingTimeInterval(-30), replyId: nil, isDismissable: true, code: "739104"),
-                PhoneNotification(id: "n1", deviceId: "mock_phone", appName: "WhatsApp", title: "Alex Smith", text: "Are we meeting at 4 PM today?", date: now.addingTimeInterval(-120), replyId: "r1", isDismissable: true),
-                PhoneNotification(id: "n2", deviceId: "mock_phone", appName: "Gmail", title: "Your order has shipped", text: "Arriving Thursday. Track your package for live updates.", date: now.addingTimeInterval(-1800), replyId: nil, isDismissable: true)
+                PhoneNotification(id: "n0", deviceId: "mock_phone", appName: "Messages", title: "Lantern Print Lab", text: "Use 482615 to sign in to Lantern Print Lab.", date: now.addingTimeInterval(-48), replyId: nil, isDismissable: true, code: "482615"),
+                PhoneNotification(id: "n1", deviceId: "mock_phone", appName: "Signal", title: "Anwarul Islam", text: "The library steps are empty. One more stop?", date: now.addingTimeInterval(-190), replyId: "r1", isDismissable: true),
+                PhoneNotification(id: "n2", deviceId: "mock_phone", appName: "Calendar", title: "Contact sheet review", text: "Tomorrow at 10 at the Lantern studio.", date: now.addingTimeInterval(-1260), replyId: nil, isDismissable: true)
             ]
         )
+        phone.onRemoteInput = { _ in true }
         phone.contacts = mockBook
         phone.calls = [
-            CallEntry(date: now.addingTimeInterval(-300), kind: .missed, number: "+1 555 0101"),
-            CallEntry(date: now.addingTimeInterval(-7200), kind: .answered, number: "+1 555 0102")
+            CallEntry(date: now.addingTimeInterval(-540), kind: .missed, number: anwar),
+            CallEntry(date: now.addingTimeInterval(-2400), kind: .outgoing, number: leila),
+            CallEntry(date: now.addingTimeInterval(-6300), kind: .answered, number: theo)
         ]
         let gallery = [
-            ("Mountain escape", "Camera"),
-            ("Evening coast", "Camera"),
-            ("City at dusk", "Camera"),
-            ("Forest trail", "Camera"),
-            ("Design notes", "Screenshots"),
-            ("Blue hour", "Camera"),
-            ("Sunday coffee", "Downloads"),
-            ("Desert light", "Camera"),
-            ("Travel itinerary", "Downloads"),
-            ("Quiet lake", "Camera"),
-            ("Cloud study", "Camera"),
-            ("Abstract wallpaper", "Screenshots"),
-            ("Weekend hike", "Camera"),
-            ("Architecture", "Downloads"),
-            ("Golden dunes", "Camera")
+            ("Copper arcade", "Arcade Details"), ("Library steps", "Field Notes"),
+            ("Glass atrium", "Field Notes"), ("Courtyard arch", "Courtyard Studies"),
+            ("North stair", "Courtyard Studies"), ("Depot clock", "Field Notes"),
+            ("Tile workshop", "Arcade Details"), ("River bridge", "Field Notes"),
+            ("Lantern passage", "Arcade Details")
         ]
         phone.photos = gallery.enumerated().compactMap { index, item in
             let (title, folder) = item
@@ -332,29 +342,29 @@ extension DeviceViewModel {
                               fileSize: Int64(size ?? 0),
                               modifiedDate: now.addingTimeInterval(Double(-index * 3600)), folder: folder)
         }
-        phone.timeline = PlaybackTimeline(length: 244_000, position: 62_000, reportedAt: .now, canSeek: true)
+        phone.timeline = PlaybackTimeline(length: 217_000, position: 89_000, reportedAt: .now, canSeek: true)
         phone.onSeek = { [weak phone] position in
             phone?.timeline.position = position
             phone?.timeline.reportedAt = .now
         }
         phone.onSetVolume = { [weak phone] in phone?.volume = $0 }
         phone.canSetVolume = true
-        phone.lanAddress = "192.168.0.157"
-        phone.bluetoothAddress = "b0-d5-fb-ca-52-59"
+        phone.lanAddress = "192.0.2.46"
+        phone.bluetoothAddress = "02-00-00-00-00-46"
         phone.sims = [PhoneSIM(id: 1, number: 1, networkType: "5G"), PhoneSIM(id: 2, number: 2, networkType: "4G")]
         return phone
     }
 
     public static func mockConnectedTablet() -> DeviceViewModel {
-        DeviceViewModel(id: "mock_tablet", name: "Galaxy Tab S9", deviceType: .tablet, status: .connected, batteryPercent: 47, networkType: "Wi-Fi")
+        DeviceViewModel(id: "mock_tablet", name: DemoDevices.tablet, deviceType: .tablet, status: .connected, batteryPercent: 91, networkType: "Wi-Fi")
     }
 
     public static func mockAvailablePhone() -> DeviceViewModel {
-        DeviceViewModel(id: "mock_available", name: "Nothing Phone (2)", deviceType: .phone, status: .available)
+        DeviceViewModel(id: "mock_available", name: DemoDevices.nearby, deviceType: .phone, status: .available)
     }
 
     public static func mockOfflinePhone() -> DeviceViewModel {
-        DeviceViewModel(id: "mock_offline", name: "OnePlus 12", deviceType: .phone, status: .offline, lastSeen: Date().addingTimeInterval(-3600 * 5))
+        DeviceViewModel(id: "mock_offline", name: DemoDevices.offline, deviceType: .phone, status: .offline, lastSeen: Date().addingTimeInterval(-3600 * 5))
     }
 }
 #endif

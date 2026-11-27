@@ -7,7 +7,7 @@ import Foundation
 import os.log
 
 private let logFileURL = URL(fileURLWithPath: "/tmp/nearo.log")
-private let logQueue = DispatchQueue(label: "com.anwarulislam.nearo.log", qos: .utility)
+private let logQueue = DispatchQueue(label: "com.anwar.nearo.log", qos: .utility)
 private let dateFormatter: ISO8601DateFormatter = {
     let formatter = ISO8601DateFormatter()
     formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

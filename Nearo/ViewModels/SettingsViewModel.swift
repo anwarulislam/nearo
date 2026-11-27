@@ -181,21 +181,21 @@ public final class SettingsViewModel {
     #if DEBUG
     public static func mock() -> SettingsViewModel {
         let vm = SettingsViewModel(isMock: true)
-        vm.deviceName = "MacBook Air"
-        vm.deviceId = "b0ffaae46842413d997e1da63fcd6f93"
-        vm.certificateFingerprint = "7F:1E:AA:32:89:01:BC:DE:45:67:89:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:01:23:45:67:89:AB:CD:EF"
+        vm.deviceName = "Studio Mac"
+        vm.deviceId = "a4bcabf07456409a872949f339aeff16"
+        vm.certificateFingerprint = "91:CC:44:54:B6:F9:AF:A6:BE:92:C8:B3:9E:5A:26:55:A7:0D:7E:A9:E3:66:8D:2D:4B:D9:8E:50:0D:40:EF:1E"
         vm.pairedDevices = [
             PairedDevice(
                 deviceId: "mock_phone",
-                deviceName: "Pixel 9 Pro",
+                deviceName: DemoDevices.phone,
                 deviceType: .phone,
-                certificateFingerprint: "94:0A:06:43:72:98:77:70:3B:FC:E5:EC:B4:27:96:C9:F7:C3:6B:1C:50:E5:22:AB:88:00:B3:28:81:F6:D8:76",
+                certificateFingerprint: "F7:99:9F:49:20:D9:5F:0C:77:30:22:09:3C:FD:90:A6:4E:96:0E:12:A0:E2:00:4F:73:16:70:31:66:D2:48:6E",
                 pairedDate: Date().addingTimeInterval(-86400 * 5)
             )
         ]
         vm.launchAtLogin = true
-        vm.tailscaleStatus = .running(selfIP: "100.101.42.7", phones: [
-            TailscalePeer(name: "Pixel 9 Pro", ip: "100.88.17.53", os: "android")
+        vm.tailscaleStatus = .running(selfIP: "100.96.0.10", phones: [
+            TailscalePeer(name: DemoDevices.phone, ip: "100.96.0.46", os: "android")
         ])
         vm.notificationAuthStatus = .authorized
         vm.isAccessibilityTrusted = true

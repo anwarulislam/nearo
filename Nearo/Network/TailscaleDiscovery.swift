@@ -114,7 +114,7 @@ public nonisolated enum TailscaleDiscovery {
 
         // Read concurrently so a large status can't fill the pipe and stall the CLI.
         var data = Data()
-        let reader = DispatchQueue(label: "com.anwarulislam.nearo.tailscale.read")
+        let reader = DispatchQueue(label: "com.anwar.nearo.tailscale.read")
         reader.async { data = output.fileHandleForReading.readDataToEndOfFile() }
 
         if finished.wait(timeout: .now() + timeout) == .timedOut {
