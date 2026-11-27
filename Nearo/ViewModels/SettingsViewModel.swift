@@ -18,9 +18,9 @@ import ApplicationServices
 public final class SettingsViewModel {
     public static let shared = SettingsViewModel()
 
-    public var deviceName: String = DeviceIdentity.shared.deviceName
-    public var deviceId: String = DeviceIdentity.shared.deviceId
-    public var certificateFingerprint: String = DeviceIdentity.shared.certificateFingerprint
+    public var deviceName = ""
+    public var deviceId = ""
+    public var certificateFingerprint = ""
     public var pairedDevices: [PairedDevice] = []
     public var launchAtLogin: Bool = false
     public var notificationAuthStatus: UNAuthorizationStatus = .notDetermined
@@ -28,14 +28,18 @@ public final class SettingsViewModel {
     public var tailscaleStatus: TailscaleStatus = .notInstalled
     public var isTailscaleDiscoveryEnabled: Bool = TailscaleDiscovery.isEnabled {
         didSet {
+            guard !applyingRemote else { return }
+            if let client = DesktopClient.active { if oldValue != isTailscaleDiscoveryEnabled { client.setting("tailscale", value: String(isTailscaleDiscoveryEnabled)) }; return }
             guard !isMockMode, oldValue != isTailscaleDiscoveryEnabled else { return }
             UserDefaults.standard.set(isTailscaleDiscoveryEnabled, forKey: TailscaleDiscovery.enabledKey)
             NearoService.shared.refreshTailscale()
         }
     }
 
-    public var isBluetoothEnabled: Bool = BluetoothService.shared.isEnabled {
+    public var isBluetoothEnabled = false {
         didSet {
+            guard !applyingRemote else { return }
+            if let client = DesktopClient.active { if oldValue != isBluetoothEnabled { client.setting("bluetooth", value: String(isBluetoothEnabled)) }; return }
             guard !isMockMode, oldValue != isBluetoothEnabled else { return }
             BluetoothService.shared.setEnabled(isBluetoothEnabled)
             localBluetoothAddress = BluetoothService.shared.localAddress
@@ -43,18 +47,26 @@ public final class SettingsViewModel {
             bluetoothStatusText = BluetoothService.shared.statusText
         }
     }
-    public var localBluetoothAddress: String? = BluetoothService.shared.localAddress
-    public var pairedBluetoothDevices: [String: String] = BluetoothService.shared.pairedBluetoothDevices
-    public var bluetoothStatusText: String = BluetoothService.shared.statusText
+    public var localBluetoothAddress: String?
+    public var pairedBluetoothDevices: [String: String] = [:]
+    public var bluetoothStatusText: String = ""
 
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
 
+    var applyingRemote = false
+    var remotePort = 0
     private var isMockMode: Bool = false
 
     public init(isMock: Bool = false) {
         self.isMockMode = isMock
+        if DesktopClient.active != nil { return }
+        if !isMock { isBluetoothEnabled = BluetoothService.shared.isEnabled }
         if !isMock {
             refresh()
+            TrustStore.shared.$pairedDevices
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.reloadPairedDevices() }
+                .store(in: &cancellables)
             NearoService.shared.$tailscaleStatus
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] in self?.tailscaleStatus = $0 }
@@ -75,6 +87,7 @@ public final class SettingsViewModel {
     }
 
     public func refresh() {
+        if let client = DesktopClient.active { client.action("refreshSettings"); return }
         guard !isMockMode else { return }
         self.deviceName = DeviceIdentity.shared.deviceName
         self.deviceId = DeviceIdentity.shared.deviceId
@@ -91,6 +104,7 @@ public final class SettingsViewModel {
     public func saveDeviceName(_ newName: String) {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        if let client = DesktopClient.active { client.action("setting", id: "mac", text: trimmed); return }
         self.deviceName = trimmed
         DeviceIdentity.shared.deviceName = trimmed
         UserDefaults.standard.set(trimmed, forKey: "nearo_device_name")
@@ -98,21 +112,26 @@ public final class SettingsViewModel {
     }
 
     public func unpair(deviceId: String) {
+        if let client = DesktopClient.active { client.action("unpair", device: deviceId); return }
         NearoService.shared.unpair(deviceId: deviceId)
         reloadPairedDevices()
     }
 
     public func setSync(deviceId: String, clipboard: Bool, notifications: Bool) {
+        if let client = DesktopClient.active {
+            client.action("setSync", device: deviceId, text: String(clipboard), value: String(notifications))
+            return
+        }
         guard !isMockMode else { return }
         TrustStore.shared.updateSettings(deviceId: deviceId, clipboard: clipboard, notifications: notifications)
         reloadPairedDevices()
     }
 
     /// Port the TCP listener actually bound, which peers dial back on.
-    public var listeningPort: Int { DeviceIdentity.shared.advertisedTCPPort }
+    public var listeningPort: Int { isMockMode || DesktopClient.active != nil ? remotePort : DeviceIdentity.shared.advertisedTCPPort }
 
     private func reloadPairedDevices() {
-        self.pairedDevices = TrustStore.shared.pairedDevices.values
+        self.pairedDevices = TrustStore.shared.snapshot
             .sorted { $0.deviceName.localizedStandardCompare($1.deviceName) == .orderedAscending }
     }
 
@@ -122,6 +141,7 @@ public final class SettingsViewModel {
     }
 
     public func setLaunchAtLogin(_ enabled: Bool) {
+        if let client = DesktopClient.active { client.setting("login", value: String(enabled)); return }
         let service = SMAppService.mainApp
         do {
             if enabled {
@@ -141,6 +161,7 @@ public final class SettingsViewModel {
     }
 
     public func refreshNotificationStatus() {
+        if let client = DesktopClient.active { client.action("refreshSettings"); return }
         UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
             DispatchQueue.main.async {
                 self?.notificationAuthStatus = settings.authorizationStatus
@@ -149,6 +170,7 @@ public final class SettingsViewModel {
     }
 
     public func requestNotificationPermission() {
+        if let client = DesktopClient.active { client.setting("notificationsPermission", value: "true"); return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { [weak self] granted, _ in
             DispatchQueue.main.async {
                 self?.refreshNotificationStatus()
@@ -163,6 +185,7 @@ public final class SettingsViewModel {
     }
 
     public func promptAccessibility() {
+        if let client = DesktopClient.active { client.setting("accessibilityPermission", value: "true"); return }
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
@@ -181,6 +204,7 @@ public final class SettingsViewModel {
     #if DEBUG
     public static func mock() -> SettingsViewModel {
         let vm = SettingsViewModel(isMock: true)
+        vm.remotePort = 1716
         vm.deviceName = "Studio Mac"
         vm.deviceId = "a4bcabf07456409a872949f339aeff16"
         vm.certificateFingerprint = "91:CC:44:54:B6:F9:AF:A6:BE:92:C8:B3:9E:5A:26:55:A7:0D:7E:A9:E3:66:8D:2D:4B:D9:8E:50:0D:40:EF:1E"

@@ -8,7 +8,7 @@
 
 import Foundation
 
-nonisolated public struct Contact: Sendable, Equatable, Identifiable {
+nonisolated public struct Contact: Codable, Sendable, Equatable, Identifiable {
     public var id: String
     public let name: String
     public let numbers: [String]
@@ -25,7 +25,7 @@ nonisolated public struct Contact: Sendable, Equatable, Identifiable {
     }
 }
 
-nonisolated public struct ContactBook: Sendable, Equatable {
+nonisolated public struct ContactBook: Codable, Sendable, Equatable {
     public private(set) var contacts: [String: Contact] = [:]
     /// Number keys (see `key(for:)`) to contact IDs.
     private var byNumber: [String: String] = [:]

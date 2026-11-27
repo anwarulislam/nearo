@@ -14,14 +14,14 @@
 
 import Foundation
 
-public enum TailscaleStatus: Sendable, Equatable {
+public enum TailscaleStatus: Codable, Sendable, Equatable {
     case notInstalled
     /// Installed, but logged out, stopped or not responding.
     case notRunning
     case running(selfIP: String, phones: [TailscalePeer])
 }
 
-public struct TailscalePeer: Sendable, Equatable, Identifiable {
+public struct TailscalePeer: Codable, Sendable, Equatable, Identifiable {
     public let name: String
     public let ip: String
     public let os: String

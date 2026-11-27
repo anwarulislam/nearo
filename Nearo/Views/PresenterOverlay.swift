@@ -20,6 +20,11 @@ public final class PresenterOverlayWindowController: @unchecked Sendable {
 
     @MainActor
     public func update(xPos: CGFloat, yPos: CGFloat) {
+        if DesktopHost.serving {
+            PresentationState.shared.pointer = CGPoint(x: xPos, y: yPos)
+            PresentationState.shared.pointerDate = .now
+            return
+        }
         dotPosition = CGPoint(x: xPos, y: yPos)
         ensureWindow()
 
@@ -35,6 +40,7 @@ public final class PresenterOverlayWindowController: @unchecked Sendable {
 
     @MainActor
     public func hide() {
+        if DesktopHost.serving { PresentationState.shared.pointer = nil; return }
         dismissTimer?.invalidate()
         dismissTimer = nil
         window?.orderOut(nil)

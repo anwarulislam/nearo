@@ -3,7 +3,7 @@ import ImageIO
 import Observation
 import UniformTypeIdentifiers
 
-nonisolated struct HandsetClock {
+nonisolated struct HandsetClock: Codable {
     let adjustment: TimeInterval
     let zone: TimeZone
     let uses24Hours: Bool?
@@ -60,7 +60,16 @@ final class HandsetPreview {
         return clockDescription + ". To share a wallpaper, save a copy as Pictures/Nearo/wallpaper.jpg or wallpaper.png on the phone’s mounted drive."
     }
 
+    func applyRemote(clock: HandsetClock?, wallpaper: Data?) {
+        self.clock = clock
+        if jpeg != wallpaper {
+            if let wallpaper { apply(wallpaper) }
+            else { jpeg = nil; self.wallpaper = nil; version = "" }
+        }
+    }
+
     func refreshIfNeeded() {
+        if let client = DesktopClient.active { client.action("refreshHandset", device: deviceID); return }
         let drives = PhoneFilesController.shared
         let mount = drives.mountedURL(for: deviceID)
         let address = drives.method(for: deviceID) == .adb ? drives.adbAddress(for: deviceID) : nil

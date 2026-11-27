@@ -1,6 +1,6 @@
 import Foundation
 
-public struct SMSAttachment: Identifiable, Sendable, Equatable {
+public struct SMSAttachment: Codable, Identifiable, Sendable, Equatable {
     public let id: String
     public let partId: Int64
     public let mimeType: String
@@ -24,7 +24,7 @@ public struct SMSAttachment: Identifiable, Sendable, Equatable {
     }
 }
 
-public struct SMSMessage: Identifiable, Sendable, Equatable {
+public struct SMSMessage: Codable, Identifiable, Sendable, Equatable {
     public let id: UUID
     public let event: Int
     public let body: String
@@ -67,7 +67,7 @@ public struct SMSMessage: Identifiable, Sendable, Equatable {
     }
 }
 
-public struct SMSConversation: Identifiable, Sendable, Equatable {
+public struct SMSConversation: Codable, Identifiable, Sendable, Equatable {
     public var id: Int64 { threadId }
     public let threadId: Int64
     public var addresses: [String]

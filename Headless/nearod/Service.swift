@@ -64,6 +64,8 @@ final class Service: PeerDeviceDirectory, DeviceConnectionDelegate, TCPListenerD
                         return PairingChallenge(device: id, id: value.id, code: value.code, incoming: value.incoming)
                     }
                 }
+            case .workspace, .command, .snapshot, .stop:
+                throw ControlError("This operation requires the desktop service.")
             case .web:
                 guard let link = browser?.link else { throw ControlError("Browser unavailable. Start nearod with --web and wait until it is listening.") }
                 reply.webURL = link

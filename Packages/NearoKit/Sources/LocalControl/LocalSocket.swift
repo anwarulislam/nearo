@@ -70,6 +70,25 @@ private func writeFrame<T: Encodable>(_ value: T, _ fd: Int32, limit: Int = requ
     }
 }
 
+/// Stream large workspace records on one connection. Every chunk comes from the
+/// same immutable reply, even if another client changes the device mid-read.
+private func writeReply(_ reply: ControlReply, to fd: Int32) throws {
+    let chunkSize = 4 * 1024 * 1024
+    guard let content = reply.content, content.count > chunkSize else {
+        try writeFrame(reply, fd, limit: replyLimit)
+        return
+    }
+    var start = 0
+    while start < content.count {
+        let end = min(start + chunkSize, content.count)
+        var part = start == 0 ? reply : ControlReply()
+        part.content = content.subdata(in: start..<end)
+        part.nextOffset = end < content.count ? end : nil
+        try writeFrame(part, fd, limit: replyLimit)
+        start = end
+    }
+}
+
 public func submit(_ request: ControlRequest, to endpoint: Endpoint) throws -> ControlReply {
     try checkedDirectory(endpoint, create: false)
     let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -78,9 +97,19 @@ public func submit(_ request: ControlRequest, to endpoint: Endpoint) throws -> C
     guard withAddress(endpoint, { connect(fd, $0, $1) }) == 0 else {
         throw ControlError("Cannot reach nearod for profile '\(endpoint.name)'.")
     }
-    try configurePeer(fd, timeoutSeconds: [.listFiles, .photoPreview].contains(request.action) ? 120 : 5)
+    let longRunning = [.listFiles, .photoPreview].contains(request.action) || request.operation?.name == "savePhoto"
+    try configurePeer(fd, timeoutSeconds: longRunning ? 120 : 5)
     try writeFrame(request, fd)
-    return try JSONDecoder().decode(ControlReply.self, from: readFrame(fd, limit: replyLimit))
+    let decoder = JSONDecoder()
+    var reply = try decoder.decode(ControlReply.self, from: readFrame(fd, limit: replyLimit))
+    while let offset = reply.nextOffset {
+        guard offset == reply.content?.count else { throw ControlError("Incomplete workspace reply.") }
+        let part = try decoder.decode(ControlReply.self, from: readFrame(fd, limit: replyLimit))
+        guard let bytes = part.content, !bytes.isEmpty else { throw ControlError(part.error ?? "Empty workspace chunk.") }
+        reply.content?.append(bytes)
+        reply.nextOffset = part.nextOffset
+    }
+    return reply
 }
 
 public final class ControlListener: Sendable {
@@ -126,7 +155,7 @@ public final class ControlListener: Sendable {
                     Task {
                         let result = await handler(request)
                         DispatchQueue.global(qos: .userInitiated).async {
-                            do { try writeFrame(result, client, limit: replyLimit) }
+                            do { try writeReply(result, to: client) }
                             catch { try? writeFrame(ControlReply(error: error.localizedDescription), client) }
                             close(client)
                             permits.signal()
@@ -142,9 +171,50 @@ public final class ControlListener: Sendable {
         source.resume()
     }
 
+    /// Shutdown is complete once the owner releases the lock after removing its socket.
+    public static func hasOwner(_ endpoint: Endpoint) throws -> Bool {
+        try checkedDirectory(endpoint, create: false)
+        let fd = open(endpoint.directory + "/" + endpoint.name + ".lock", O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else {
+            if errno == ENOENT { return false }
+            throw socketError("Checking profile lock")
+        }
+        defer { close(fd) }
+        if flock(fd, LOCK_SH | LOCK_NB) == 0 { return false }
+        guard errno == EWOULDBLOCK else { throw socketError("Checking profile owner") }
+        return true
+    }
+
     public func stop() {
         source.cancel()
         closed.wait()
     }
     deinit { source.cancel() }
+}
+
+/// A live registration distinguishes a thin native client from an older Nearo that owns its own transports.
+public final class DesktopClientRegistration {
+    private let fd: Int32
+    private let path: String
+
+    public init(endpoint: Endpoint) throws {
+        try checkedDirectory(endpoint, create: true)
+        path = endpoint.directory + "/client-" + String(getpid())
+        fd = open(path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw socketError("Registering the desktop client") }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+            close(fd)
+            throw socketError("Locking the desktop client registration")
+        }
+    }
+
+    public static func isRegistered(pid: pid_t, endpoint: Endpoint) -> Bool {
+        guard (try? checkedDirectory(endpoint, create: false)) != nil else { return false }
+        let fd = open(endpoint.directory + "/client-" + String(pid), O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        return flock(fd, LOCK_SH | LOCK_NB) != 0 && errno == EWOULDBLOCK
+    }
+
+    deinit { unlink(path); close(fd) }
 }

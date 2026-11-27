@@ -8,7 +8,7 @@ import Combine
 import UserNotifications
 
 /// A notification currently showing on the phone, mirrored for the in-app list.
-public struct PhoneNotification: Identifiable, Hashable, Sendable {
+public struct PhoneNotification: Codable, Identifiable, Hashable, Sendable {
     public let id: String
     public let deviceId: String
     public let appName: String

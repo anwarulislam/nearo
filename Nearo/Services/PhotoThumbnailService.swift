@@ -33,11 +33,15 @@ final class PhotoThumbnailService {
     // Grid fallbacks can occupy two slots; keep one available for an opened photo.
     private let previews = ConcurrencyLimiter(limit: 3)
     private let disk = PhotoDiskCache()
+    typealias RemoteRendition = @Sendable (PhonePhoto, Size) async -> RenderedPhoto?
+    private let remote: RemoteRendition?
     private let source: @MainActor (PhonePhoto) -> PhotoSource?
     private let isCurrent: @MainActor (PhotoLibraryID) -> Bool
 
     init(source: @escaping @MainActor (PhonePhoto) -> PhotoSource?,
+         remote: RemoteRendition? = nil,
          isCurrent: @escaping @MainActor (PhotoLibraryID) -> Bool = { $0.isCurrent }) {
+        self.remote = remote
         self.source = source
         self.isCurrent = isCurrent
     }
@@ -71,9 +75,11 @@ final class PhotoThumbnailService {
             job = pending
         } else {
             let file = photo.library.directory.appending(component: key + ".jpg", directoryHint: .notDirectory)
-            let input = source(photo)
+            let remote = self.remote
+            let input = remote == nil ? source(photo) : nil
             let limiter = size == .preview ? previews : grids
             let task = Task.detached(priority: size == .preview ? .userInitiated : .utility) { () -> RenderedPhoto? in
+                if let remote { return await limiter.withPermit { await remote(photo, size) } }
                 if let hit = Self.read(file) { return hit }
                 guard !Task.isCancelled else { return nil }
                 try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

@@ -115,6 +115,15 @@ public struct MainWindowView: View {
         .background { if !reduceTransparency { WorkspaceBackdrop().ignoresSafeArea() } }
         .containerBackground(.clear, for: .window)
         .frame(minWidth: 760, minHeight: 520)
+        .safeAreaInset(edge: .top) {
+            if let problem = appModel.serviceProblem {
+                HStack {
+                    Text(problem)
+                    Spacer()
+                    Button("Start service") { DesktopClient.active?.requestStart() }
+                }.padding(8)
+            }
+        }
         .sheet(item: $clipboardDevice) { ClipboardSheet(device: $0) }
         .sheet(isPresented: $appModel.isShowingConnectByIP) {
             ConnectByIPSheet { await appModel.addManualPeer(address: $0) }

@@ -350,6 +350,13 @@ private struct GeneralSettings: View {
     @AppStorage(CallCard.settingKey) private var showCallCard = true
     @AppStorage(AwayLock.settingKey) private var lockWhenPhoneLeaves = false
 
+    private func servicePreference(_ key: String, stored: Binding<Bool>) -> Binding<Bool> {
+        Binding(get: { stored.wrappedValue }, set: { enabled in
+            if let client = DesktopClient.active { client.setting(key, value: String(enabled)) }
+            else { stored.wrappedValue = enabled }
+        })
+    }
+
     var body: some View {
         Form {
             Section {
@@ -372,19 +379,19 @@ private struct GeneralSettings: View {
                     Text("Reduce motion")
                     Text("Turns off Nearo's animations, such as the drop highlight and list changes.")
                 }
-                Toggle(isOn: $copyCodes) {
+                Toggle(isOn: servicePreference("copyCodes", stored: $copyCodes)) {
                     Text("Copy verification codes automatically")
                     Text("When a notification from your phone contains a sign-in code, Nearo puts it on the clipboard.")
                 }
-                Toggle(isOn: $showCallCard) {
+                Toggle(isOn: servicePreference("callCard", stored: $showCallCard)) {
                     Text("Show calls in a floating card")
                     Text("Incoming calls appear in a card at the top right that stays until the phone stops ringing, then becomes a small pill while you're on the call.")
                 }
-                Toggle(isOn: $pauseMediaDuringCalls) {
+                Toggle(isOn: servicePreference("pauseCalls", stored: $pauseMediaDuringCalls)) {
                     Text("Pause media during calls")
                     Text("Pauses what's playing on this Mac while your phone rings or you're on a call, and resumes it afterwards.")
                 }
-                Toggle(isOn: $lockWhenPhoneLeaves) {
+                Toggle(isOn: servicePreference("awayLock", stored: $lockWhenPhoneLeaves)) {
                     Text("Lock this Mac when your phone leaves")
                     Text("Locks the screen when your phone has been disconnected for half a minute, such as when you walk away with it.")
                 }
@@ -565,7 +572,7 @@ private struct DevicesSettings: View {
                     if let lastSeen = device.lastSeenDate {
                         LabeledContent("Last connected", value: lastSeen.formatted(.relative(presentation: .named)))
                     }
-                    if let bt = BluetoothService.shared.bluetoothAddress(forDeviceName: device.deviceName) {
+                    if let bt = BluetoothService.address(for: device.deviceName, in: viewModel.pairedBluetoothDevices) {
                         LabeledContent("Bluetooth Address") {
                             Text(bt)
                                 .font(.system(.caption, design: .monospaced))
@@ -605,6 +612,12 @@ private struct ReceiveFolderSetting: View {
         _path = AppStorage(ReceiveFolder.preferenceKey(for: device.deviceId))
     }
 
+    private func save(_ path: String?) {
+        if let client = DesktopClient.active {
+            client.action("setting", device: device.id, id: "receiveFolder", value: path ?? "")
+        } else { self.path = path }
+    }
+
     var body: some View {
         LabeledContent("Download folder") {
             let folder = path ?? ReceiveFolder.defaultURL.path
@@ -620,11 +633,11 @@ private struct ReceiveFolderSetting: View {
                 panel.canCreateDirectories = true
                 panel.directoryURL = URL(fileURLWithPath: folder, isDirectory: true)
                 if panel.runModal() == .OK, let selected = panel.url {
-                    path = selected.path
+                    save(selected.path)
                 }
             }
             if path != nil {
-                Button("Reset") { path = nil }
+                Button("Reset") { save(nil) }
                     .help("Use the default Downloads folder")
             }
         }

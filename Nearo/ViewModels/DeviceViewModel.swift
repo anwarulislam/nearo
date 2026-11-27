@@ -42,7 +42,7 @@ public final class DeviceViewModel: Identifiable, Hashable {
     public var nowPlayingIsPlaying: Bool
     /// Decoded once when the bytes change, never in a view body.
     public private(set) var albumArt: NSImage?
-    @ObservationIgnored private var albumArtData: Data?
+    private(set) var albumArtData: Data?
 
     public var transfers: [TransferItem]
     public var smsThreads: [SMSConversation]
@@ -143,6 +143,36 @@ public final class DeviceViewModel: Identifiable, Hashable {
         self.smsThreads = smsThreads
         self.commands = commands
         self.notifications = notifications
+    }
+
+    /// A window can retain a device after the service stops or replaces its pairing.
+    func detachFromService() {
+        WorkspaceDevice(DeviceViewModel(id: id, name: name, deviceType: deviceType, status: .offline)).apply(to: self)
+        draftRecipient = nil
+        deviceAccess = nil
+        onSeek = nil
+        onRefreshMedia = nil
+        onSyncCalls = nil
+        onRemoteInput = nil
+        onPing = nil
+        onSendFiles = nil
+        onLockDevice = nil
+        onPair = nil
+        onUnpair = nil
+        onExecuteCommand = nil
+        onSaveCommand = nil
+        onDeleteCommand = nil
+        onSendSMS = nil
+        onRefreshMessages = nil
+        onRefreshContacts = nil
+        onRefreshPhotos = nil
+        onStartMessageToContact = nil
+        onOpenThread = nil
+        onLoadEarlierMessages = nil
+        onSetVolume = nil
+        onMediaAction = nil
+        onReplyToNotification = nil
+        onDismissNotification = nil
     }
 
     public nonisolated static func == (lhs: DeviceViewModel, rhs: DeviceViewModel) -> Bool {

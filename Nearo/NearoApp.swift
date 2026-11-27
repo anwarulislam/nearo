@@ -4,10 +4,10 @@
 //
 
 import SwiftUI
+import LocalControl
 
 @MainActor
 final class NearoAppDelegate: NSObject, NSApplicationDelegate {
-    var service: NearoService?
     var menuModel: NearoAppModel?
     var mainWindowAction: OpenWindowAction?
     private var widgetPublisher: DeviceWidgetPublisher?
@@ -17,25 +17,48 @@ final class NearoAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let menuModel {
-            widgetPublisher = DeviceWidgetPublisher(model: menuModel)
+            if DesktopClient.active == nil { widgetPublisher = DeviceWidgetPublisher(model: menuModel) }
             statusMenu = StatusMenuController(model: menuModel) { [weak self] in self?.mainWindowAction?(id: "main") }
+            if DesktopClient.active != nil {
+                DistributedNotificationCenter.default().addObserver(self, selector: #selector(showClient(_:)),
+                    name: DesktopHost.showClient, object: String(getpid()))
+                if let index = CommandLine.arguments.firstIndex(of: "--show"),
+                   let value = CommandLine.arguments.dropFirst(index + 1).first { show(value) }
+            }
             NearoControlSession.showPanel = { [weak self] page in self?.statusMenu?.show(page) ?? false }
         }
     }
 
+    @objc private func showClient(_ notification: Notification) {
+        if let value = notification.userInfo?["destination"] as? String { show(value) }
+    }
+
+    private func show(_ value: String) {
+        switch DesktopHost.Destination(rawValue: value) {
+        case .workspace: mainWindowAction?(id: "main")
+        case .update: UpdateController.shared.showWindow()
+        case .devices: _ = statusMenu?.show(.devices)
+        case .media: _ = statusMenu?.show(.media)
+        case nil: break
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
-        service?.stop()
+        DesktopClient.active?.stop()
         widgetPublisher?.stopped()
     }
 
     /// Finish drive work before a menu action enters AppKit’s modal termination loop.
     static func quit() {
+        if let host = DesktopHost.current { host.stop(); return }
+        if DesktopClient.active != nil { NSApp.terminate(nil); return }
         if PhoneFilesController.shared.prepareToQuit(completion: { NSApp.terminate(nil) }) {
             NSApp.terminate(nil)
         }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if DesktopClient.active != nil { return .terminateNow }
         let ready = PhoneFilesController.shared.prepareToQuit { sender.reply(toApplicationShouldTerminate: true) }
         return ready ? .terminateNow : .terminateLater
     }
@@ -50,6 +73,21 @@ enum NearoUpdaterTestHost {
 }
 #else
 @main
+enum NearoEntryPoint {
+    @MainActor static func main() {
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--choose-files" {
+            do { try PickerClient.run(deviceName: CommandLine.arguments[2]) }
+            catch { exit(1) }
+        } else if DesktopHost.serving {
+            do { try DesktopHost().run() }
+            catch {
+                FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+                exit(1)
+            }
+        } else { NearoApp.main() }
+    }
+}
+
 struct NearoApp: App {
     @NSApplicationDelegateAdaptor(NearoAppDelegate.self) private var delegate
     @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.system
@@ -87,27 +125,24 @@ struct NearoApp: App {
         // Unit tests run inside a copy of the app. Starting the services there
         // would connect to the phone next to the real Nearo and unmount its
         // phone drive as a "leftover".
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil &&
+            ProcessInfo.processInfo.environment["NEARO_TEST_CLIENT_PROFILE"] == nil {
             _appModel = State(initialValue: NearoAppModel(isMock: true))
             return
         }
 
-        _appModel = State(initialValue: .shared)
-        delegate.menuModel = .shared
-        NearoControlSession.model = .shared
-
-        // Eagerly initialize identity on main thread
-        _ = DeviceIdentity.shared
-        // Start background discovery and network services
-        delegate.service = NearoService.shared
-        NearoService.shared.start()
-        // Receive what's shared from the Share menu
-        ShareInbox.shared.start()
-        // Look for a newer release once a day
-        UpdateController.shared.start()
-        // Serve the phone's storage to Finder
-        PhoneFilesController.shared.start()
-        NearoAppModel.shared.webAccess.restore()
+        var endpoint = DesktopService.endpoint
+        #if DEBUG
+        if let name = ProcessInfo.processInfo.environment["NEARO_TEST_CLIENT_PROFILE"], name.hasPrefix("test-"),
+           let isolated = try? Endpoint(profile: name) { endpoint = isolated }
+        #endif
+        let client = DesktopClient(endpoint: endpoint)
+        DesktopClient.active = client
+        let model = NearoAppModel.shared
+        _appModel = State(initialValue: model)
+        delegate.menuModel = model
+        NearoControlSession.model = model
+        client.start(model: model)
     }
 
     /// Demo data opens the main window at `-NearoDemoSection <section>`

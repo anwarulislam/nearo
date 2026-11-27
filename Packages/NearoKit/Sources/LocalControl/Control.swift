@@ -9,6 +9,7 @@ public struct ControlError: LocalizedError {
 public struct ControlRequest: Codable, Sendable {
     public enum Action: String, Codable, Sendable {
         case status, devices, connect, pair, accept, decline, ring, clipboard, web, listFiles, photoPreview
+        case workspace, command, snapshot, stop
     }
 
     public let action: Action
@@ -17,10 +18,35 @@ public struct ControlRequest: Codable, Sendable {
     public var path: String?
     public var thumbnail: Bool?
     public var text: String?
+    public var operation: WorkspaceCommand?
+    public var expectedPairing: Date?
+    public var section: String?
+    public var revision: UUID?
     public var host: String?
     public var port: Int?
 
     public init(_ action: Action) { self.action = action }
+}
+
+public struct WorkspaceCommand: Codable, Sendable {
+    public let name: String
+    public var device: String?
+    public var id: String?
+    public var text: String?
+    public var value: String?
+    public var sim: String?
+    public var addresses: [String]?
+
+    public init(name: String, device: String? = nil, id: String? = nil, text: String? = nil,
+                value: String? = nil, sim: String? = nil, addresses: [String]? = nil) {
+        self.name = name
+        self.device = device
+        self.id = id
+        self.text = text
+        self.value = value
+        self.sim = sim
+        self.addresses = addresses
+    }
 }
 
 public struct PairingChallenge: Codable, Sendable {
@@ -44,6 +70,10 @@ public struct ControlReply: Codable, Sendable {
     public var identity: String?
     public var port: UInt16?
     public var webURL: URL?
+    public var pointer: [Double]?
+    public var nextOffset: Int?
+    public var content: Data?
+    public var revision: UUID?
     public var files: [StorageEntry]?
     public var jpeg: Data?
 

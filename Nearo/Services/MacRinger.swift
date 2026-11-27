@@ -47,7 +47,8 @@ final class MacRinger {
         sound?.play()
         self.sound = sound ?? NSSound()
 
-        showPanel(deviceName: deviceName)
+        PresentationState.shared.ringingDevice = deviceName
+        if !DesktopHost.serving { showPanel(deviceName: deviceName) }
         timeout = Task { [weak self] in
             try? await Task.sleep(for: .seconds(60))
             if !Task.isCancelled { self?.stop() }
@@ -56,6 +57,7 @@ final class MacRinger {
 
     func stop() {
         guard isRinging else { return }
+        PresentationState.shared.ringingDevice = nil
         timeout?.cancel()
         timeout = nil
         sound?.stop()
@@ -79,8 +81,17 @@ final class MacRinger {
 
     // MARK: - Panel
 
+    func displayRemote(_ name: String?) {
+        panel?.close()
+        panel = nil
+        if let name { showPanel(deviceName: name) }
+    }
+
     private func showPanel(deviceName: String) {
-        let view = RingingView(deviceName: deviceName) { [weak self] in self?.stop() }
+        let view = RingingView(deviceName: deviceName) { [weak self] in
+            if let client = DesktopClient.active { client.action("stopRinging") }
+            else { self?.stop() }
+        }
         let hosting = NSHostingView(rootView: view)
         let panel = NSPanel(
             contentRect: NSRect(origin: .zero, size: hosting.fittingSize),

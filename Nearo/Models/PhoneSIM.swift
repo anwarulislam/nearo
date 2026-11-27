@@ -8,7 +8,7 @@ import Foundation
 /// A SIM in the phone, as its connectivity report lists them. The phone gives
 /// only Android's subscription id and the network type, not the carrier or
 /// the number, so SIMs are numbered in id order and can be named in Nearo.
-public struct PhoneSIM: Identifiable, Hashable, Sendable {
+public struct PhoneSIM: Codable, Identifiable, Hashable, Sendable {
     /// Android's subscription id, which SMS packets call `subID`/`sub_id`.
     public let id: Int64
     /// 1-based, in subscription id order.

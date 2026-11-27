@@ -60,7 +60,21 @@ scripts/dev.sh
 
 The first command builds and verifies the Debug bundle. The second launches the app. Use `scripts/dev.sh -NearoDemoData` for a sample-data session.
 
-A foreground service and CLI are available from source for device listing, pairing, ringing, sending clipboard text, browsing shared folders, and opening photo previews with the GUI closed. The service uses its own development profile. [Run the foreground service](docs/headless-architecture.md#run-the-foreground-service)
+## Run without the native UI
+
+The signed app contains a CLI. The first command below starts the background service in your macOS login session. The native window and the CLI connect to the same service and see the same phones, pairing requests, and conversations. Quitting the native app leaves the service running.
+
+```sh
+nearo=.build/Build/Products/Debug/Nearo.app/Contents/Helpers/nearo
+"$nearo" service start
+"$nearo" devices --json
+"$nearo" state messages --device PHONE_ID
+"$nearo" action sms --device PHONE_ID --to '+15550101234' --text 'On my way'
+"$nearo" send-files --device PHONE_ID "$PWD/photo.jpg"
+"$nearo" service stop
+```
+
+Replace `PHONE_ID` with an ID from `devices`. For a build installed in Applications, use `/Applications/Nearo.app/Contents/Helpers/nearo`. Run `nearo --help` for commands and arguments. [Service ownership, pairing, CLI examples, and testing](docs/headless-architecture.md)
 
 ## Credits
 
