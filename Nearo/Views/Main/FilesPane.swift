@@ -20,11 +20,9 @@ struct FilesPane: View {
 
             GlassSection("Send to phone") { SendDropArea(device: device).padding(13) }
 
-            GlassSection("Transfer activity", footer: "Files from \(device.name) are saved to your Downloads folder.") {
+            GlassSection("Transfer activity", footer: "Change the download folder for \(device.name) in Settings › Devices.") {
                 Button {
-                    if let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first {
-                        NSWorkspace.shared.open(downloads)
-                    }
+                    NSWorkspace.shared.open(ReceiveFolder.url(for: device.id))
                 } label: { WorkspaceLabel("Open downloads", .folder) }
                 .glassButton()
             } content: {

@@ -23,7 +23,7 @@ let package = Package(
     dependencies: [.package(path: "Packages/NearoKit")],
     targets: [
         .target(name: "NearoPeer", dependencies: [kit], path: "Nearo",
-                exclude: ["AppPresence.swift", "Assets.xcassets", "Controls", "Files/ADBTransport.swift", "Files/NFS", "Files/PhoneFilesController.swift", "Info.plist", "Input",
+                exclude: ["AppPresence.swift", "Assets.xcassets", "Controls", "Files/ADBTransport.swift", "Files/NFS", "Files/PhoneFilesController.swift", "Files/ReceiveFolder.swift", "Info.plist", "Input",
                           "NearoApp.swift", "Preview Content", "Resources", "Updates", "Views",
                           "ViewModels", "Web", "Network/BluetoothService.swift", "Network/PayloadTransfer.swift",
                           "Network/TailscaleDiscovery.swift", "Models/CallHistory.swift", "Models/ContactBook.swift",

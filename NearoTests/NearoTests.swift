@@ -4,6 +4,7 @@
 //
 
 import NearoAPI
+import Security
 import Testing
 import Foundation
 @testable import Nearo
@@ -77,7 +78,10 @@ struct NearoTests {
     @Test func testDeviceIdentity() throws {
         let identity = DeviceIdentity.shared
         #expect(!identity.deviceId.isEmpty)
-        #expect(identity.deviceId.count == 32)
+        // Imported KDE Connect identities retain their certificate's original device ID.
+        var commonName: CFString?
+        #expect(SecCertificateCopyCommonName(identity.secCertificate, &commonName) == errSecSuccess)
+        #expect(commonName as String? == identity.deviceId)
         #expect(!identity.certificateFingerprint.isEmpty)
         #expect(identity.certificateFingerprint.contains(":"))
     }
@@ -288,6 +292,7 @@ struct NearoTests {
             "kdeconnect.systemvolume.request",
             "kdeconnect.lock.request",
             "kdeconnect.share.request",
+            "kdeconnect.mousepad.request",
             "kdeconnect.mousepad.keyboardstate",
             "kdeconnect.mousepad.echo",
             "kdeconnect.sms.request",
@@ -303,7 +308,6 @@ struct NearoTests {
         // Request/response pairs must not be conflated.
         #expect(!outgoing.contains("kdeconnect.telephony"))
         #expect(!incoming.contains("kdeconnect.mousepad.keyboardstate"))
-        #expect(!outgoing.contains("kdeconnect.mousepad.request"))
         #expect(!outgoing.contains("kdeconnect.sms.messages"))
         #expect(!incoming.contains("kdeconnect.sms.request"))
     }
@@ -422,7 +426,7 @@ struct NearoTests {
 
     private func makeTemporaryPayload(bytes: Int) throws -> URL {
         var payload = Data(count: bytes)
-        payload.withUnsafeMutableBytes { buffer in
+        payload.withUnsafeMutableBytes { (buffer: UnsafeMutableRawBufferPointer) in
             for index in 0..<bytes {
                 buffer[index] = UInt8(truncatingIfNeeded: index &* 31 &+ 7)
             }

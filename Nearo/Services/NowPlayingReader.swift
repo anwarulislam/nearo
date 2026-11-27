@@ -45,7 +45,7 @@ nonisolated final class NowPlayingReader: @unchecked Sendable {
     /// Called on the reader's queue whenever what's playing changes.
     var onChange: ((MacNowPlaying?) -> Void)?
 
-    private let queue = DispatchQueue(label: "com.nearo.nowplaying")
+    private let queue = DispatchQueue(label: "com.anwar.nearo.nowplaying")
     private var process: Process?
     private var buffer = Data()
     private var wanted = false

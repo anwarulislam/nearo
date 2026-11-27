@@ -293,6 +293,7 @@ public final class NearoAppModel {
         vm.onPing = { service.sendPing(to: deviceId) }
         vm.onSendFiles = { urls in service.sendFiles(urls, to: deviceId) }
         vm.onLockDevice = { service.lockPhone(deviceId) }
+        vm.onRemoteInput = service.remoteInputSender(for: connection)
         let canLock = connection.peerDeviceInfo?.incomingCapabilities.contains("kdeconnect.lock.request") ?? false
         if vm.canLock != canLock { vm.canLock = canLock }
         // Tailscale addresses are in 100.64.0.0/10.
@@ -540,9 +541,9 @@ extension NearoAppModel {
         let model = NearoAppModel.mock()
         model.incomingPairRequest = PairRequestViewModel(
             id: "pair_req_dev",
-            deviceName: "Nothing Phone (2)",
+            deviceName: DemoDevices.nearby,
             deviceType: .phone,
-            fingerprint: "a4:1f:9c:22:7e:d0:4b:88:13:6a:f2:e5:90:3c:7d:01:bb:48:c6:5e:09:d7:21:f3:6e:84:a0:55:cd:12:9b:3f"
+            fingerprint: "91:1a:ec:34:b7:ab:51:bf:3e:07:23:07:86:c0:af:3b:43:e6:47:ef:43:3a:fd:d7:50:bb:18:d6:46:86:ff:91"
         )
         return model
     }

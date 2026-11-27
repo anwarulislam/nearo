@@ -54,7 +54,7 @@ struct ReleaseFeedTests {
         #expect(found.notes == "### New\n- A thing")
     }
 
-    @Test func readsTheRepositoryManifest() throws {
+    @Test func readsTheStableReleaseManifest() throws {
         let json = Data("""
             {"version": "1.7", "tag": "v1.7", "notes": "### New\\n- A thing",
              "archives": {"AppleSilicon": {"name": "Nearo-1.7-AppleSilicon.zip", "size": 10, "sha256": "ABC"},
@@ -100,14 +100,14 @@ struct ReleaseFeedTests {
 /// Installs a real signed build over another, end to end. Needs fixtures that
 /// scripts/test-updater.sh builds, so it's skipped otherwise:
 ///
-///   NEARO_UPDATE_FIXTURE  folder with old.app, new.zip (1.5.1) and adhoc.zip
+///   NEARO_UPDATE_FIXTURE  folder with old.app, new.zip (1.0.1) and adhoc.zip
 ///   NEARO_UPDATE_SERVER   http:// URL serving that folder
 @Suite(.serialized) struct UpdateInstallerTests {
     static let fixture = ProcessInfo.processInfo.environment["NEARO_UPDATE_FIXTURE"].map(URL.init(fileURLWithPath:))
     static let server = ProcessInfo.processInfo.environment["NEARO_UPDATE_SERVER"].flatMap(URL.init(string:))
 
     private func prepare() throws -> (UpdateInstaller, URL) {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = Self.fixture!.appendingPathComponent(UUID().uuidString)
         let apps = root.appendingPathComponent("Applications")
         try FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
         let installed = apps.appendingPathComponent("Nearo.app")
@@ -118,8 +118,8 @@ struct ReleaseFeedTests {
     private func release(_ zip: String, sha256: String? = nil) throws -> AvailableRelease {
         let data = try Data(contentsOf: Self.fixture!.appendingPathComponent(zip))
         return AvailableRelease(
-            version: AppVersion("1.5.1")!,
-            tag: "v1.5.1",
+            version: AppVersion("1.0.1")!,
+            tag: "v1.0.1",
             notes: "",
             pageURL: Self.server!,
             archiveURL: Self.server!.appendingPathComponent(zip),
@@ -135,10 +135,11 @@ struct ReleaseFeedTests {
     @Test(.enabled(if: fixture != nil && server != nil))
     func installsASignedUpdate() async throws {
         let (installer, installed) = try prepare()
-        let zip = try Data(contentsOf: Self.fixture!.appendingPathComponent("new.zip"))
-        let digest = SHA256Hex.of(zip)
-        try await installer.install(try release("new.zip", sha256: digest)) { _ in }
-        #expect(version(at: installed) == "1.5.1")
+        let available = try #require(try await ReleaseFeed.latest())
+        #expect(available.version > AppVersion("1.0.0")!)
+        #expect(version(at: installed) == "1.0.0")
+        try await installer.install(available) { _ in }
+        #expect(version(at: installed) == "1.0.1")
     }
 
     @Test(.enabled(if: fixture != nil && server != nil))
@@ -147,7 +148,7 @@ struct ReleaseFeedTests {
         await #expect(throws: UpdateFailure.untrustedSignature) {
             try await installer.install(try release("adhoc.zip")) { _ in }
         }
-        #expect(version(at: installed) == "1.5.0")
+        #expect(version(at: installed) == "1.0.0")
     }
 
     @Test(.enabled(if: fixture != nil && server != nil))
@@ -156,14 +157,6 @@ struct ReleaseFeedTests {
         await #expect(throws: UpdateFailure.checksumMismatch) {
             try await installer.install(try release("new.zip", sha256: String(repeating: "0", count: 64))) { _ in }
         }
-        #expect(version(at: installed) == "1.5.0")
-    }
-}
-
-import CryptoKit
-
-private enum SHA256Hex {
-    static func of(_ data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        #expect(version(at: installed) == "1.0.0")
     }
 }

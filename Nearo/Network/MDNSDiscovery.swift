@@ -27,7 +27,7 @@ public nonisolated final class MDNSDiscovery: @unchecked Sendable {
     public weak var delegate: MDNSDiscoveryDelegate?
 
     // Everything below is only touched on `queue`.
-    private let queue = DispatchQueue(label: "com.anwarulislam.nearo.mdns", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.anwar.nearo.mdns", qos: .userInitiated)
     private var isRunning = false
     private var identity: DeviceInfo?
     private var browser: NWBrowser?

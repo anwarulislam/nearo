@@ -63,6 +63,30 @@ import ScreenCaptureKit
                          dark: false, titled: false, to: dir.appendingPathComponent("connect-ip-light.png"))
         try await render(MenuBarView(appModel: .mockPairRequest()), size: CGSize(width: 320, height: 560), dark: false,
                          titled: false, to: dir.appendingPathComponent("menubar-pair-light.png"))
+        for tab in [SettingsTab.devices, .permissions] {
+            let model = NearoAppModel.mock()
+            model.settingsTab = tab
+            try await render(MainWindowView(appModel: model), size: windowSize, dark: false,
+                             to: dir.appendingPathComponent("settings-\(tab.rawValue)-light.png"))
+        }
+        for (name, page) in [("devices", MenuNavigation.Page.devices), ("media", .media)] {
+            let menu = MenuBarView(appModel: .mock())
+            menu.navigation.page = page
+            try await render(menu.fixedSize(), size: NSHostingView(rootView: menu.fixedSize()).fittingSize,
+                             dark: true, titled: false, to: dir.appendingPathComponent("menu-\(name).png"))
+        }
+        let phone = DeviceViewModel.mockConnectedPhone()
+        let call = try #require(phone.calls.first)
+        let contact = call.number.flatMap { phone.contacts.contact(for: $0) }
+        let caller = CallCard.Caller(name: call.caller(in: phone.contacts), isContact: contact != nil,
+                                     number: call.number, photo: contact?.photo.flatMap(NSImage.init(data:)),
+                                     deviceName: phone.name)
+        for (name, phase) in [("incoming", CallCard.Phase.ringing(silenced: false)),
+                              ("active", .onCall(since: Date().addingTimeInterval(-84)))] {
+            let card = CallCardView(caller: caller, phase: phase, silence: {}, dismiss: {})
+            try await render(card, size: NSHostingView(rootView: card).fittingSize,
+                             dark: true, titled: false, to: dir.appendingPathComponent("call-\(name).png"))
+        }
         let settings = NearoAppModel.mock()
         settings.settingsTab = .general
         try await render(MainWindowView(appModel: settings), size: windowSize, dark: false,
@@ -95,7 +119,7 @@ import ScreenCaptureKit
                          to: dir.appendingPathComponent("files-settings-light.png"))
 
         for dark in [false, true] {
-            try await render(RingingView(deviceName: "Pixel 9 Pro") {}, size: CGSize(width: 340, height: 230), dark: dark,
+            try await render(RingingView(deviceName: phone.name) {}, size: CGSize(width: 340, height: 230), dark: dark,
                              titled: false, to: dir.appendingPathComponent("ringing-\(dark ? "dark" : "light").png"))
         }
 

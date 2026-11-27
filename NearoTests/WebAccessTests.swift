@@ -118,7 +118,7 @@ final class WebAccessTests: XCTestCase {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let directory = try decoder.decode([DeviceSummary].self, from: body)
-        XCTAssertEqual(directory.map(\.id.rawValue), ["mock_tablet", "mock_phone", "mock_available", "mock_offline"])
+        XCTAssertEqual(directory.map(\.id.rawValue), ["mock_phone", "mock_tablet", "mock_available", "mock_offline"])
         XCTAssertEqual(directory.map(\.status), [.connected, .connected, .available, .offline])
 
         let configuration = WKWebViewConfiguration()
@@ -133,7 +133,7 @@ final class WebAccessTests: XCTestCase {
         browser.load(URLRequest(url: link))
         func js(_ source: String) async throws -> Any? { try await browser.evaluateJavaScript(source) }
         try await waitUntil {
-            try await js("document.querySelector('.device-description h1')?.textContent === 'Pixel 9 Pro'") as? Bool == true
+            try await js("document.querySelector('.device-description h1')?.textContent === 'Pixel 10'") as? Bool == true
         }
         try await waitUntil {
             try await js("""
@@ -175,9 +175,9 @@ final class WebAccessTests: XCTestCase {
                 }
             }
             if page == "Contacts" {
-                _ = try await js("(() => { const input = document.querySelector('#topbar #search'); input.focus(); input.value = 'Rivera'; input.dispatchEvent(new Event('input', {bubbles:true})); })()")
+                _ = try await js("(() => { const input = document.querySelector('#topbar #search'); input.focus(); input.value = 'Anwar'; input.dispatchEvent(new Event('input', {bubbles:true})); })()")
                 try await waitUntil {
-                    try await js("document.activeElement.id === 'search' && document.querySelectorAll('.list-scroll .person').length === 1 && document.querySelector('.list-scroll .person').textContent.includes('Rivera')") as? Bool == true
+                    try await js("document.activeElement.id === 'search' && document.querySelectorAll('.list-scroll .person').length === 1 && document.querySelector('.list-scroll .person').textContent.includes('Anwar')") as? Bool == true
                 }
             }
             if page == "Messages" {
@@ -204,7 +204,7 @@ final class WebAccessTests: XCTestCase {
         try await waitUntil { try await js("document.querySelector('.device.active b')?.textContent === 'Updated phone'") as? Bool == true }
         XCTAssertEqual(model.selectedDeviceId, phone.id)
         _ = try await js("document.querySelector('[data-device=mock_tablet]').click()")
-        try await waitUntil { try await js("document.querySelector('.device-description h1')?.textContent === 'Galaxy Tab S9'") as? Bool == true }
+        try await waitUntil { try await js("document.querySelector('.device-description h1')?.textContent === 'Samsung Galaxy Tab S10+'") as? Bool == true }
         XCTAssertEqual(model.selectedDeviceId, phone.id, "Browser navigation is independent of the native selection.")
 
         var clipboardRequest = URLRequest(url: try XCTUnwrap(URL(string: "/api/action", relativeTo: base)))

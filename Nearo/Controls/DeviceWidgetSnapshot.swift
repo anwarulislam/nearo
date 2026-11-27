@@ -15,7 +15,7 @@ struct WidgetDeviceStatus: Codable, Equatable {
 }
 
 struct DeviceWidgetSnapshot: Codable, Equatable {
-    static let kind = "com.anwarulislam.Nearo.widget.device"
+    static let kind = "com.anwar.Nearo.widget.device"
     static let board = NSPasteboard.Name(kind)
     static let type = NSPasteboard.PasteboardType(kind)
     var processID: Int32
@@ -30,7 +30,7 @@ struct DeviceWidgetSnapshot: Codable, Equatable {
     static func read() -> Self? {
         guard let data = NSPasteboard(name: board).data(forType: type),
               var snapshot = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
-        if snapshot.processID <= 0 || NSRunningApplication(processIdentifier: snapshot.processID)?.bundleIdentifier != "com.anwarulislam.Nearo" {
+        if snapshot.processID <= 0 || NSRunningApplication(processIdentifier: snapshot.processID)?.bundleIdentifier != "com.anwar.Nearo" {
             snapshot.devices = snapshot.devices.map { WidgetDeviceStatus(id: $0.id, name: $0.name, symbol: $0.symbol, connected: false) }
         }
         return snapshot

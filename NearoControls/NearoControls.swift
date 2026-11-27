@@ -23,7 +23,7 @@ private protocol DeviceControl: ControlWidget {
 private extension DeviceControl {
 
     var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: "com.anwarulislam.Nearo.controls." + action.rawValue) {
+        StaticControlConfiguration(kind: "com.anwar.Nearo.controls." + action.rawValue) {
             ControlWidgetButton(action: NativeControlIntent(action)) {
                 Label(String(localized: title), systemImage: icon)
             }

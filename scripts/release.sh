@@ -26,11 +26,23 @@ MIN_MACOS=$(xcodebuild -project Nearo.xcodeproj -target Nearo -configuration Rel
   | awk -F' = ' '/ MACOSX_DEPLOYMENT_TARGET = / { print $2 }')
 [[ -n "$VERSION" ]] || { echo "Could not read MARKETING_VERSION" >&2; exit 1; }
 
+dmg_prefix=Nearo
 build_settings=()
 if [[ ${1:-} == --beta ]]; then
   [[ $# == 2 && $2 == <1-> ]] || { echo "Usage: scripts/release.sh --beta BUILD_NUMBER" >&2; exit 2; }
   build_settings=("CURRENT_PROJECT_VERSION=$2")
   VERSION="$VERSION-beta.$2"
+  dmg_prefix="Nearo-$VERSION"
+fi
+
+# Only local previews and beta packages may use an ad-hoc signature.
+identity=${NEARO_SIGNING_IDENTITY:--}
+if [[ ${1:-} == --publish || ${NEARO_REQUIRE_SIGNING:-0} == 1 ]]; then
+  [[ "$identity" != - ]] || { print -u2 "A stable release needs NEARO_SIGNING_IDENTITY (see docs/signing.md)."; exit 1; }
+fi
+sign_args=(--force --deep --sign "$identity")
+if [[ -n ${NEARO_SIGNING_KEYCHAIN:-} ]]; then
+  sign_args+=(--keychain "$NEARO_SIGNING_KEYCHAIN")
 fi
 
 mkdir -p "$DIST"
@@ -74,8 +86,7 @@ for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
     cd "$ROOT"
   fi
 
-  # Ad-hoc code sign the bundle
-  codesign --force --deep --sign - "$app"
+  codesign "${sign_args[@]}" "$app"
   codesign --verify --deep --strict "$app"
 
   # The updater downloads the zip; people download the disk image.
@@ -88,7 +99,7 @@ for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
   ditto "$app" "$staging/Nearo.app"
   ln -s /Applications "$staging/Applications"
 
-  dmg="$DIST/Nearo-$VERSION-$label.dmg"
+  dmg="$DIST/$dmg_prefix-$label.dmg"
   rm -f "$dmg"
   echo "Creating $(basename "$dmg")"
   run_hdiutil create -ov -volname "Nearo $VERSION" -srcfolder "$staging" \
@@ -99,7 +110,7 @@ for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
 done
 
 echo "\n==> SHA-256"
-assets=(Nearo-$VERSION-AppleSilicon.dmg Nearo-$VERSION-Intel.dmg Nearo-$VERSION-AppleSilicon.zip Nearo-$VERSION-Intel.zip)
+assets=("$dmg_prefix-AppleSilicon.dmg" "$dmg_prefix-Intel.dmg" Nearo-$VERSION-AppleSilicon.zip Nearo-$VERSION-Intel.zip)
 (cd "$DIST" && shasum -a 256 $assets | tee "SHA256SUMS-$VERSION.txt")
 
 if [[ "${1:-}" == "--publish" ]]; then
@@ -111,20 +122,16 @@ if [[ "${1:-}" == "--publish" ]]; then
     print -- "\n<!-- nearo:install -->\n\n---\n"
     print -- "### ⬇️ Install\n"
     print -- "**Download the disk image for your Mac:**"
-    print -- "- Apple Silicon (M1/M2/M3/M4): \`Nearo-$VERSION-AppleSilicon.dmg\`"
-    print -- "- Intel: \`Nearo-$VERSION-Intel.dmg\`\n"
+    print -- "- Apple Silicon (M1/M2/M3/M4): \`Nearo-AppleSilicon.dmg\`"
+    print -- "- Intel: \`Nearo-Intel.dmg\`\n"
     print -- "Not sure which you have? Apple menu → **About This Mac** → **Chip** (Apple Silicon) or **Processor** (Intel). Nearo requires macOS 15 Sequoia or later.\n"
-    print -- "Nearo is open source and self-signed. If macOS blocks opening after download, open **System Settings → Privacy & Security**, scroll to **Security** and click **Open Anyway**, or run:"
-    print -- '```bash\nxattr -cr /Applications/Nearo.app\n```\n'
+    print -- "Drag Nearo into Applications. For later updates, choose Check for Updates in Nearo."
     print -- "Checksums are in \`SHA256SUMS-$VERSION.txt\`."
   } > "$body"
 
+  scripts/update-manifest.sh "v$VERSION" "$notes" "$DIST"
   echo "\n==> Publishing v$VERSION"
-  gh release create "v$VERSION" \
-    "${assets[@]/#/$DIST/}" \
-    "$DIST/SHA256SUMS-$VERSION.txt" \
-    --target main --title "Nearo $VERSION" --notes-file "$body"
-
-  echo "\n==> Updating updates/latest.json"
-  "$(dirname "$0")/update-manifest.sh" "v$VERSION" "$notes" "$DIST" --commit
+  gh release create "v$VERSION" --repo anwarulislam/nearo --verify-tag \
+    "${assets[@]/#/$DIST/}" "$DIST/latest.json" "$DIST/SHA256SUMS-$VERSION.txt" \
+    --title "Nearo $VERSION" --notes-file "$body"
 fi

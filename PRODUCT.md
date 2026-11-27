@@ -12,18 +12,18 @@ People who own an Android phone and use a Mac day to day, and want the two to wo
 
 ## Product Purpose
 
-Nearo is a native macOS companion for Android phones, built on the KDE Connect protocol. It mirrors notifications (with inline replies), syncs SMS conversations, shares files and the clipboard both ways, controls phone media and volume, rings or locks the phone, lets the phone act as a trackpad and presentation remote, and runs Mac shell commands the user has set up, triggered from the phone. Success is the phone feeling like part of the Mac: connected without thought, quick to act on, and invisible when idle.
+Nearo is a native macOS companion for Android phones, built on the KDE Connect protocol. It mirrors notifications (with inline replies), syncs SMS conversations, shares files and the clipboard both ways, controls phone media and volume, rings the phone, lets the phone act as a trackpad and presentation remote, and runs Mac shell commands the user has set up, triggered from the phone. Success is the phone feeling like part of the Mac: connected without thought, quick to act on, and invisible when idle.
 
 ## Positioning
 
-A fully native Swift/SwiftUI client with no third-party dependencies, about 1.5 MB to download and near-zero idle CPU, that works with the stock KDE Connect Android app. The official KDE Connect macOS build ships Qt, KDE Frameworks, D-Bus and OpenSSL (about 90 MB download, 370 MB installed) and looks like a Linux app on a Mac.
+Nearo brings Android messages, phone storage and remote input into native macOS windows, widgets and system controls. Size and idle resource figures come from local measurements of each release candidate. [Current benchmark](docs/performance.md)
 
 ## Operating Context
 
 - Lives in the menu bar (LSUIElement agent app, no Dock icon). The menu bar popover is the primary surface; the main window is secondary, for messages, notifications, files, commands and device detail; Settings handles identity, per-device sync and permissions.
 - Phone and Mac must share a local network (or a reachable subnet/VPN such as Tailscale). Discovery is UDP broadcast on port 1716, with connect-by-IP as a fallback.
 - First use: install KDE Connect on the phone (Google Play or F-Droid), open it on the same Wi-Fi, request pairing, confirm on the Mac.
-- Distributed as an unsigned, un-notarized DMG from GitHub Releases; first launch goes through Gatekeeper's "Open Anyway".
+- The local release script produces separate ad-hoc signed DMGs for Apple Silicon and Intel; first launch goes through Gatekeeper's "Open Anyway".
 - Relies on macOS permissions: Notifications (mirroring and replies) and Accessibility (remote input and presenter).
 
 ## Capabilities and Constraints
@@ -47,8 +47,8 @@ The device sidebar and its seven sections follow the Nearo HTML draft. Settings 
 
 ## Evidence on Hand
 
-- `README.md` states size and resource figures (1.55 MB DMG, 5 MB installed, ~15 MB idle RAM, 0% idle CPU, <50 ms cold launch) and the comparison with the official client. These are the project's own claims; re-measure before reusing them in new copy.
-- Design assets: `Design/` (icon and menu bar mark exports, `make_icon.py`).
+- [Release measurements](docs/performance.md) document the build, architecture, environment and units.
+- [Feature inventory](docs/features.md) maps the interface to current screenshots and installation requirements.
 - No user testimonials, download counts, reviews or press exist. Do not invent them.
 
 ## Product Principles

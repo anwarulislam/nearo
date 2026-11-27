@@ -41,6 +41,14 @@ final class NearoAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+#if NEARO_UPDATER_TEST_HOST
+// The hosted installer tests need a bundle identity and an event loop, without
+// starting discovery or the interactive workspace on the runner.
+@main
+enum NearoUpdaterTestHost {
+    @MainActor static func main() { NSApplication.shared.run() }
+}
+#else
 @main
 struct NearoApp: App {
     @NSApplicationDelegateAdaptor(NearoAppDelegate.self) private var delegate
@@ -64,7 +72,7 @@ struct NearoApp: App {
             PhoneFilesController.shared.showDemoDrive(for: "mock_phone")
             if ProcessInfo.processInfo.arguments.contains("-NearoDemoRinging") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-                    MacRinger.shared.showDemoPanel(deviceName: "Pixel 9 Pro")
+                    MacRinger.shared.showDemoPanel(deviceName: DemoDevices.phone)
                 }
             }
             if ProcessInfo.processInfo.arguments.contains("-NearoDemoCall") {
@@ -115,6 +123,21 @@ struct NearoApp: App {
     }
 
     var body: some Scene {
+        mainWindow
+        WindowGroup("Remote Input", id: "remote-input", for: String.self) { $deviceID in
+            if let device = appModel.allDevices.first(where: { $0.id == deviceID }) {
+                RemoteInputView(device: device)
+            } else {
+                ContentUnavailableView("Device unavailable", systemImage: "iphone.slash")
+            }
+        }
+        .defaultSize(width: 590, height: 470)
+        .windowToolbarStyle(.unified(showsTitle: false))
+        .defaultLaunchBehavior(.suppressed)
+        .commandsRemoved()
+    }
+
+    private var mainWindow: some Scene {
         // The AppKit status panel uses the same SwiftUI scene even after its last window closes.
         delegate.mainWindowAction = openWindow
         return Window("Nearo", id: "main") {
@@ -131,3 +154,4 @@ struct NearoApp: App {
 
     }
 }
+#endif

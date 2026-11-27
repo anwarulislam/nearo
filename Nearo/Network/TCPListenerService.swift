@@ -18,7 +18,7 @@ public final class TCPListenerService: @unchecked Sendable {
     public private(set) var activePort: UInt16 = 0
 
     private var readSource: DispatchSourceRead?
-    private let queue = DispatchQueue(label: "com.nearo.tcplistener", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "com.anwar.nearo.tcplistener", qos: .userInitiated)
     private var isRunning = false
 
     public init() {}
