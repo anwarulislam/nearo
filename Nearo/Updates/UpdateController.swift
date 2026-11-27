@@ -18,7 +18,7 @@ import UserNotifications
 final class UpdateController {
     static let shared = UpdateController()
 
-    enum State: Equatable {
+    enum State: Codable, Equatable {
         case idle
         case checking
         case upToDate
@@ -39,7 +39,11 @@ final class UpdateController {
     private(set) var lastChecked: Date?
 
     var checksAutomatically: Bool {
-        didSet { UserDefaults.standard.set(checksAutomatically, forKey: Self.automaticKey) }
+        didSet {
+            guard oldValue != checksAutomatically, !applyingSnapshot else { return }
+            if let client = DesktopClient.active { client.setting("autoUpdate", value: String(checksAutomatically)) }
+            else { UserDefaults.standard.set(checksAutomatically, forKey: Self.automaticKey) }
+        }
     }
 
     /// Only a release build signed with Nearo's certificate can check a download
@@ -47,6 +51,19 @@ final class UpdateController {
     let canInstall: Bool = BundleSignature.canVerifyUpdates
 
     var currentVersion: String { AppVersion.current?.description ?? "–" }
+
+    private var applyingSnapshot = false
+    var snapshot: UpdateSnapshot {
+        UpdateSnapshot(state: state, release: availableRelease, lastChecked: lastChecked, automatic: checksAutomatically)
+    }
+    func apply(_ snapshot: UpdateSnapshot) {
+        applyingSnapshot = true
+        defer { applyingSnapshot = false }
+        state = snapshot.state
+        availableRelease = snapshot.release
+        lastChecked = snapshot.lastChecked
+        checksAutomatically = snapshot.automatic
+    }
 
     private var schedule: Task<Void, Never>?
     private var installation: Task<Void, Never>?
@@ -83,7 +100,8 @@ final class UpdateController {
 
     /// From the menu or Settings: always opens the window with the answer.
     func checkForUpdates() {
-        showWindow()
+        if !DesktopHost.serving { showWindow() }
+        if let client = DesktopClient.active { client.action("checkUpdate"); return }
         Task { await check(userInitiated: true) }
     }
 
@@ -137,6 +155,7 @@ final class UpdateController {
     // MARK: - Actions
 
     func install() {
+        if let client = DesktopClient.active { client.action("installUpdate"); return }
         guard case .available(let release) = state, installation == nil else { return }
         let installer = UpdateInstaller.standard
         state = .installing(release, .downloading(received: 0, expected: release.archiveSize))
@@ -162,11 +181,13 @@ final class UpdateController {
     }
 
     func cancelInstall() {
+        if let client = DesktopClient.active { client.action("cancelUpdate"); return }
         installation?.cancel()
     }
 
     /// Stops the notification for this version; Check for Updates still offers it.
     func skip() {
+        if let client = DesktopClient.active { client.action("skipUpdate"); closeWindow(); return }
         if case .available(let release) = state {
             UserDefaults.standard.set(release.version.description, forKey: Self.skippedKey)
         }
@@ -186,6 +207,7 @@ final class UpdateController {
 
     /// Opens Software Update, with the available release if one is known.
     func showWindow() {
+        if DesktopHost.serving { DesktopHost.openClient(.update); return }
         if case .installing = state {} else if let availableRelease, state == .idle || state == .upToDate {
             state = .available(availableRelease)
         }

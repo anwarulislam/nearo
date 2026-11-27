@@ -49,7 +49,7 @@ struct CommandsPane: View {
                 }
                 .toggleStyle(.switch)
                 .onChange(of: shareShortcuts) {
-                    NearoService.shared.runCommandPlugin.refreshShortcuts()
+                    DesktopClient.active?.setting("shortcuts", value: String(shareShortcuts))
                 }
                 .glassRow()
             }

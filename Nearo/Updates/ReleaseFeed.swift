@@ -13,7 +13,7 @@
 import Foundation
 
 /// A published release this Mac can install.
-nonisolated struct AvailableRelease: Sendable, Equatable {
+nonisolated struct AvailableRelease: Codable, Sendable, Equatable {
     let version: AppVersion
     let tag: String
     /// The changelog, without the download and install instructions.

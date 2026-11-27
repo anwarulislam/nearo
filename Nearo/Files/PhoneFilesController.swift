@@ -27,11 +27,15 @@ enum PhoneFilesMethod: String, CaseIterable, Identifiable {
 final class PhoneFilesController {
     static let shared = PhoneFilesController()
 
+    var remoteMounts = [String: URL]()
+    var applyingRemote = false
     private static let enabledKey = "nearo_files_enabled"
 
     /// Mounts connected phones as drives.
     var isEnabled: Bool {
         didSet {
+            guard !applyingRemote else { return }
+            if let client = DesktopClient.active { client.setting("mount", value: String(isEnabled)); return }
             UserDefaults.standard.set(isEnabled, forKey: Self.enabledKey)
             Task { await syncMounts() }
         }
@@ -87,6 +91,29 @@ final class PhoneFilesController {
 
     init(mountsEnabled: Bool? = nil) {
         isEnabled = mountsEnabled ?? (UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true)
+    }
+
+    func apply(_ snapshot: DriveSnapshot, connected ids: [String]) {
+        applyingRemote = true
+        defer { applyingRemote = false }
+        isEnabled = snapshot.enabled
+        remoteMounts = snapshot.mounts
+        connected = Set(ids)
+        mountedDevices = Set(snapshot.mounts.keys)
+        mountingDevices = snapshot.mounting
+        ejectedDevices = snapshot.ejected
+        adbProblem = snapshot.adbProblems
+        mountError = snapshot.errors
+    }
+
+    func clearRemoteState() {
+        remoteMounts = [:]
+        connected = []
+        mountedDevices = []
+        mountingDevices = []
+        ejectedDevices = []
+        adbProblem = [:]
+        mountError = [:]
     }
 
     func start() {
@@ -147,12 +174,14 @@ final class PhoneFilesController {
 
     /// Ejects the phone's drive; it stays ejected until mounted again or the phone reconnects.
     func eject(_ deviceId: String) {
+        if let client = DesktopClient.active { client.action("eject", device: deviceId); return }
         ejectedDevices.insert(deviceId)
         Task { await unmount(deviceId) }
     }
 
     /// Mounts the phone's drive again, e.g. after it was ejected in Finder.
     func mountAgain(_ deviceId: String) {
+        if let client = DesktopClient.active { client.action("mount", device: deviceId); return }
         ejectedDevices.remove(deviceId)
         mountError[deviceId] = nil
         Task { await mount(deviceId) }
@@ -165,6 +194,7 @@ final class PhoneFilesController {
     }
 
     func setMethod(_ method: PhoneFilesMethod, for deviceId: String) {
+        if let client = DesktopClient.active { client.action("setting", device: deviceId, id: "method", text: method.rawValue, value: method.rawValue); return }
         UserDefaults.standard.set(method.rawValue, forKey: "nearo_files_method_\(deviceId)")
         reconfigure(deviceId)
     }
@@ -174,6 +204,7 @@ final class PhoneFilesController {
     }
 
     func setADBAddress(_ address: String, for deviceId: String) {
+        if let client = DesktopClient.active { client.action("setting", device: deviceId, id: "adb", text: address, value: address); return }
         let trimmed = address.trimmingCharacters(in: .whitespaces)
         UserDefaults.standard.set(trimmed, forKey: "nearo_files_adb_\(deviceId)")
         reconfigure(deviceId)
@@ -254,6 +285,12 @@ final class PhoneFilesController {
         }
     }
 
+    /// CLI reads borrow the same transport, storage mapping and host-key pin as Finder.
+    func readSession(for pairing: PairedDevice, current: @escaping @MainActor () -> Bool) -> PeerFileSession {
+        PeerFileSession(device: pairing.deviceId, pairing: pairing.pairedDate,
+                        transport: router(for: pairing.deviceId), current: current)
+    }
+
     private func router(for deviceId: String) -> PhoneFilesRouter {
         if let router = routers[deviceId] { return router }
         let router = PhoneFilesRouter(
@@ -304,7 +341,7 @@ final class PhoneFilesController {
     }
 
     func mountedURL(for deviceId: String) -> URL? {
-        mounts[deviceId]?.mountPoint
+        remoteMounts[deviceId] ?? mounts[deviceId]?.mountPoint
     }
 
     /// Published only after mount_nfs succeeds, so clients can start background indexing.
@@ -325,6 +362,10 @@ final class PhoneFilesController {
         }
         #endif
         let id = photo.library.deviceID
+        if DesktopClient.active != nil {
+            guard let url = remoteMounts[id] else { return nil }
+            return PhotoSource(url: url.appending(path: photo.relativePath))
+        }
         guard let mount = photoMount(for: id), mount.pairedSince == photo.library.pairedSince else { return nil }
         let url = mount.mountPoint.appending(path: photo.relativePath, directoryHint: .notDirectory)
         let router = mount.router
@@ -345,7 +386,7 @@ final class PhoneFilesController {
     /// Nearo's main thread must never wait on the drive, because answering
     /// the drive can need the main thread (e.g. to fetch SFTP login details).
     func showInFinder(_ deviceId: String) {
-        guard let path = mounts[deviceId]?.mountPoint.path else { return }
+        guard let path = mountedURL(for: deviceId)?.path else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
@@ -358,7 +399,7 @@ final class PhoneFilesController {
 /// Picks SFTP or ADB for each request. If ADB was chosen but stops answering
 /// (its port changes whenever wireless debugging restarts), it falls back to
 /// SFTP and says why in Settings.
-actor PhoneFilesRouter {
+actor PhoneFilesRouter: PhoneFileReading {
     private let deviceId: String
     private let sftp: SFTPTransport
     private var adb: ADBTransport?
@@ -383,6 +424,16 @@ actor PhoneFilesRouter {
             }
         }
         return try await operation(sftp)
+    }
+
+    func storageVolumes() async throws -> [RemoteFile] { try await run { try await $0.storageVolumes() } }
+    func list(_ path: String) async throws -> [RemoteFile] { try await run { try await $0.list(path) } }
+    func info(_ path: String) async throws -> RemoteFile { try await run { try await $0.info(path) } }
+    func download(_ path: String, to fileDescriptor: Int32) async throws {
+        try await run { try await $0.download(path, to: fileDescriptor) }
+    }
+    func read(_ path: String, offset: Int64, length: Int) async throws -> Data {
+        try await run { try await $0.read(path, offset: offset, length: length) }
     }
 
     private func report(_ problem: String?) async {

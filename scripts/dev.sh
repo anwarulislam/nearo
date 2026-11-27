@@ -67,19 +67,29 @@ build() {
   codesign --verify --deep --strict "$APP" || return 1
 }
 
-# Quit a running Nearo gracefully, then fall back to a hard kill if it
-# hasn't left within five seconds. Match the process name, not the path:
-# a `-f` pattern would also match any shell whose command line merely
-# mentions it.
+# A rebuild must restart the owner of the phone connections as well as the UI.
+# Let the service finish its mounts before replacing it. Named test profiles are independent.
 quit_running() {
-  pgrep -x Nearo >/dev/null 2>&1 || return 0
-  echo "==> Quitting running Nearo"
-  osascript -e 'tell application id "com.anwar.Nearo" to quit' >/dev/null 2>&1 || true
-  for i in {1..50}; do
-    pgrep -x Nearo >/dev/null 2>&1 || return 0
-    sleep 0.1
+  local cli="$APP/Contents/Helpers/nearo" pid args
+  if "$cli" status >/dev/null 2>&1; then
+    "$cli" service stop || return 1
+  fi
+  for pid in ${(f)"$(pgrep -x Nearo || true)"}; do
+    [[ -n "$pid" ]] || continue
+    args=$(ps -p "$pid" -o args=) || continue
+    [[ "$args" == *'.app/Contents/MacOS/Nearo'* ]] || continue
+    [[ " $args " != *' --serve '* && " $args " != *' --choose-files '* ]] || continue
+    echo "==> Quitting Nearo client $pid"
+    osascript -l JavaScript -e 'ObjC.import("AppKit"); function run(argv) { $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(argv[0])).terminate }' "$pid" >/dev/null
+    for i in {1..100}; do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+      echo "Nearo is still quitting. Finish its open dialog and retry." >&2
+      return 1
+    fi
   done
-  pkill -x Nearo 2>/dev/null || true
 }
 
 build
@@ -122,7 +132,7 @@ trap 'exit 0' INT TERM HUP
 
 # Watch the app and its local runtime package, excluding build products.
 sources() {
-  find Nearo Packages/NearoKit/Sources Packages/NearoKit/Package.swift \
+  find Nearo Headless/nearo Nearo.xcodeproj/project.pbxproj Packages/NearoKit/Sources Packages/NearoKit/Package.swift \
     -type f -not -name '.*' -not -name '*.swp' "$@" 2>/dev/null
 }
 

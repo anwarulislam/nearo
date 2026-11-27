@@ -1,3 +1,4 @@
+import LocalControl
 import Foundation
 import NearoAPI
 import Testing

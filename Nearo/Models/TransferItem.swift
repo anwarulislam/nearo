@@ -10,7 +10,7 @@ public enum TransferDirection: String, Codable, Sendable {
     case outgoing
 }
 
-public enum TransferStatus: Equatable, Sendable {
+public enum TransferStatus: Codable, Equatable, Sendable {
     case queued
     case transferring
     case completed
@@ -18,7 +18,7 @@ public enum TransferStatus: Equatable, Sendable {
     case cancelled
 }
 
-public struct TransferItem: Identifiable, Equatable, Sendable {
+public struct TransferItem: Codable, Identifiable, Equatable, Sendable {
     public let id: UUID
     public let deviceId: String
     public let deviceName: String

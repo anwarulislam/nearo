@@ -15,7 +15,10 @@ nonisolated struct PhotoLibraryID: Hashable, Codable, Sendable {
     }
 
     @MainActor static func current(for deviceID: String) -> Self? {
-        TrustStore.shared.pairedDevice(for: deviceID).map { Self(deviceID: deviceID, pairedSince: $0.pairedDate) }
+        #if !NEARO_FOREGROUND
+        if let client = DesktopClient.active { return client.libraries[deviceID] }
+        #endif
+        return TrustStore.shared.pairedDevice(for: deviceID).map { Self(deviceID: deviceID, pairedSince: $0.pairedDate) }
     }
 
     #if DEBUG

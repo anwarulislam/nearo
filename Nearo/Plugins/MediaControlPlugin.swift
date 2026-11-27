@@ -7,7 +7,7 @@ import Foundation
 import Combine
 
 /// The last position reported by the player and the clock used to advance it between packets.
-struct PlaybackTimeline: Sendable, Equatable {
+struct PlaybackTimeline: Codable, Sendable, Equatable {
     var length = 0
     var position = 0
     var reportedAt = Date.distantPast

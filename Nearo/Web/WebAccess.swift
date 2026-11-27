@@ -1,3 +1,4 @@
+import LocalControl
 import AppKit
 import dnssd
 import Network
@@ -42,11 +43,30 @@ final class WebAccess {
         self.defaults = defaults
     }
 
+    func apply(_ status: BrowserStatus) {
+        enabled = status.enabled
+        link = status.link
+        ipAddress = status.ip
+        problem = status.problem
+        apacheProblem = status.apacheProblem
+        configuringApache = status.configuring
+    }
+
+    func clearRemoteState() {
+        enabled = false
+        link = nil
+        ipAddress = nil
+        problem = nil
+        apacheProblem = nil
+        configuringApache = false
+    }
+
     func restore() {
         if defaults.bool(forKey: Self.preference) { setEnabled(true) }
     }
 
     func setEnabled(_ value: Bool) {
+        if let client = DesktopClient.active { client.setting("web", value: String(value)); return }
         guard enabled != value || (value && problem != nil) else { return }
         stop()
         enabled = value
@@ -157,6 +177,7 @@ final class WebAccess {
     }
 
     func setUseApacheAddress(_ use: Bool) async {
+        if let client = DesktopClient.active { client.setting("apache", value: String(use)); return }
         guard !configuringApache, enabled, let port = listener?.port, port == 8765, link != nil else { return }
         let id = routeID
         configuringApache = true

@@ -681,7 +681,11 @@ private struct SIMPicker: View {
                 TextField("Name", text: $newName)
                 Button("Save") {
                     if let renaming {
-                        names = SIMNames.setting(newName, for: renaming, deviceId: device.id, in: names)
+                        if let client = DesktopClient.active {
+                            client.action("setting", device: device.id, id: "simName", value: newName, sim: String(renaming.id))
+                        } else {
+                            names = SIMNames.setting(newName, for: renaming, deviceId: device.id, in: names)
+                        }
                     }
                 }
                 Button("Cancel", role: .cancel) {}

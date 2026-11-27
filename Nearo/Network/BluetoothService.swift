@@ -146,6 +146,10 @@ public final class BluetoothService: NSObject, ObservableObject, @unchecked Send
     public func bluetoothAddress(forDeviceName name: String) -> String? {
         guard isEnabled else { return nil }
 
+        return Self.address(for: name, in: pairedBluetoothDevices)
+    }
+
+    static func address(for name: String, in pairedBluetoothDevices: [String: String]) -> String? {
         // 1. Direct match in paired devices
         if let direct = pairedBluetoothDevices[name] {
             return direct

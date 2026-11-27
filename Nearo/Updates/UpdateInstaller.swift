@@ -7,6 +7,7 @@
 //  installed copy untouched.
 //
 
+import AppKit
 import CryptoKit
 import Foundation
 
@@ -38,7 +39,7 @@ nonisolated enum UpdateFailure: LocalizedError, Equatable {
 }
 
 nonisolated struct UpdateInstaller: Sendable {
-    enum Phase: Sendable, Equatable {
+    enum Phase: Codable, Sendable, Equatable {
         case downloading(received: Int64, expected: Int64)
         case verifying
         case installing
@@ -248,14 +249,31 @@ nonisolated enum Quarantine {
 nonisolated enum Relauncher {
     /// Reopens Nearo once this process has exited. `open` on a bundle that is
     /// still running would only bring the old instance forward.
-    static func relaunchAfterExit(_ bundleURL: URL) {
+    @MainActor static func relaunchAfterExit(_ bundleURL: URL) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        let quoted = bundleURL.path.replacingOccurrences(of: "'", with: "'\\''")
+        // Preserve a CLI-only session across an update. A running GUI starts its new
+        // service after both old processes have released the bundle and sockets.
+        var launchUI = true
+        var clients = [String]()
+        if DesktopHost.serving {
+            let apps = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+                .filter { $0.processIdentifier != getpid() && $0.bundleURL == bundleURL }
+            launchUI = !apps.isEmpty
+            for app in apps { clients.append(String(app.processIdentifier)); app.terminate() }
+        }
         process.arguments = [
-            "-c",
-            "while /bin/kill -0 \(getpid()) 2>/dev/null; do /bin/sleep 0.2; done; /usr/bin/open '\(quoted)'"
-        ]
+            "-c", """
+            bundle=$1
+            mode=$2
+            shift 2
+            for pid in "$@"; do
+                while /bin/kill -0 "$pid" 2>/dev/null; do /bin/sleep 0.2; done
+            done
+            if [ "$mode" = service ]; then exec "$bundle/Contents/MacOS/Nearo" --serve; fi
+            exec /usr/bin/open "$bundle"
+            """, "nearo-relaunch", bundleURL.path, launchUI ? "gui" : "service", String(getpid())
+        ] + clients
         try? process.run()
     }
 }

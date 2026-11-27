@@ -8,7 +8,7 @@
 
 import Foundation
 
-nonisolated struct AppVersion: Comparable, CustomStringConvertible, Sendable {
+nonisolated struct AppVersion: Codable, Comparable, CustomStringConvertible, Sendable {
     /// Always three numbers; "1.5" is stored as 1.5.0.
     let components: [Int]
     /// As written in the tag or Info.plist, without a leading "v".

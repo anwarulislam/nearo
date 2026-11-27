@@ -27,11 +27,11 @@ struct NativeControlIntent: AppIntent {
     init(_ action: NearoControlAction) { self.action = action }
 
     @MainActor func perform() async throws -> some IntentResult {
-        try runAction()
+        try await runAction()
         return .result()
     }
 
-    @MainActor private func runAction() throws {
+    @MainActor private func runAction() async throws {
         #if NEARO_CONTROL_EXTENSION
         throw ControlFailure("Open Nearo to use this control.")
         #else
@@ -44,6 +44,10 @@ struct NativeControlIntent: AppIntent {
         switch action {
         case .switchDevice, .nowPlaying:
             if action == .nowPlaying { _ = try selectedDevice() }
+            if DesktopHost.serving {
+                DesktopHost.openClient(action == .switchDevice ? .devices : .media)
+                return
+            }
             guard NearoControlSession.showPanel?(action == .switchDevice ? .devices : .media) == true else {
                 throw ControlFailure("Nearo’s menu is unavailable. Open Nearo and try again.")
             }
@@ -52,7 +56,12 @@ struct NativeControlIntent: AppIntent {
             try selectedDevice().sendClipboardContents(of: .general)
         case .sendFiles:
             let device = try selectedDevice()
-            let files = FilePicker.chooseFiles(sendingTo: device.name)
+            let files: [URL]
+            if DesktopHost.serving {
+                let pairing = PhotoLibraryID.current(for: device.id)
+                files = try await PickerClient.choose(for: device.name)
+                guard device.isConnected, PhotoLibraryID.current(for: device.id) == pairing else { throw ControlFailure("Device disconnected.") }
+            } else { files = FilePicker.chooseFiles(sendingTo: device.name) }
             if !files.isEmpty { device.sendFiles(files) }
         case .playback:
             let device = try selectedDevice()

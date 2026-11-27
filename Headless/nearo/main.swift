@@ -16,6 +16,8 @@ Usage: nearo [--profile NAME] COMMAND [--json]
   photos preview --device ID PATH [--thumbnail] [--output FILE]
                                      Write JPEG bytes to FILE or standard output
   web                                Print the private browser URL
+
+\(desktopUsage)
 """
 
 func run(_ arguments: [String]) throws {
@@ -28,12 +30,13 @@ func run(_ arguments: [String]) throws {
         args.removeSubrange(i...i + 1)
         return value
     }
-    let endpoint = try Endpoint(profile: option("--profile") ?? "development")
+    let endpoint = try Endpoint(profile: option("--profile") ?? DesktopService.endpoint.name)
     let json = args.firstIndex(of: "--json").map { args.remove(at: $0); return true } ?? false
+    if try desktopCommand(&args, endpoint: endpoint, json: json) { return }
     let action: ControlRequest.Action
     if args.starts(with: ["files", "list"]) { action = .listFiles; args.removeFirst(2) }
     else if args.starts(with: ["photos", "preview"]) { action = .photoPreview; args.removeFirst(2) }
-    else if let verb = args.first, let parsed = ControlRequest.Action(rawValue: verb), ![.listFiles, .photoPreview].contains(parsed) {
+    else if let verb = args.first, let parsed = ControlRequest.Action(rawValue: verb), ![.listFiles, .photoPreview, .snapshot, .command, .workspace, .stop].contains(parsed) {
         action = parsed
         args.removeFirst()
     } else { throw ControlError(usage) }

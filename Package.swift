@@ -2,6 +2,7 @@
 import PackageDescription
 
 let kit: Target.Dependency = .product(name: "NearoKit", package: "NearoKit")
+let control: Target.Dependency = .product(name: "LocalControl", package: "NearoKit")
 let appPlugins = [
     "BatteryPlugin", "ClipboardPlugin", "ConnectivityReportPlugin", "ContactsPlugin",
     "FindMyPhonePlugin", "LockDevicePlugin", "MacMediaPlugin", "MacVolumePlugin",
@@ -25,7 +26,7 @@ let package = Package(
         .target(name: "NearoPeer", dependencies: [kit], path: "Nearo",
                 exclude: ["AppPresence.swift", "Assets.xcassets", "Controls", "Files/ADBTransport.swift", "Files/NFS", "Files/PhoneFilesController.swift", "Files/ReceiveFolder.swift", "Info.plist", "Input",
                           "NearoApp.swift", "Preview Content", "Resources", "Updates", "Views",
-                          "ViewModels", "Web", "Network/BluetoothService.swift", "Network/PayloadTransfer.swift",
+                          "ViewModels", "Runtime", "Web", "Network/BluetoothService.swift", "Network/PayloadTransfer.swift",
                           "Network/TailscaleDiscovery.swift", "Models/CallHistory.swift", "Models/ContactBook.swift",
                           "Models/PhoneSIM.swift", "Models/RemoteCommand.swift",
                           "Models/SMSConversation.swift", "Models/SMSMessage.swift", "Models/TransferItem.swift"] + appPlugins + appServices,
@@ -37,9 +38,8 @@ let package = Package(
         .target(name: "HTTPWire", path: "Nearo/Web",
                 exclude: ["ApacheSetup.swift", "WebAccess.swift", "WebWorkspace.swift", "NearoWeb.html", "NearoWeb.js", "NearoWeb.css"],
                 sources: ["HTTPWire.swift"]),
-        .target(name: "LocalControl", dependencies: [kit], path: "Headless/LocalControl"),
-        .executableTarget(name: "nearod", dependencies: ["NearoPeer", "LocalControl", "HTTPWire", kit],
+        .executableTarget(name: "nearod", dependencies: ["NearoPeer", control, "HTTPWire", kit],
                           path: "Headless/nearod", resources: [.copy("Console")]),
-        .executableTarget(name: "nearo", dependencies: ["LocalControl"], path: "Headless/nearo")
+        .executableTarget(name: "nearo", dependencies: [control], path: "Headless/nearo")
     ]
 )

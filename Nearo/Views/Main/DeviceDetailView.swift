@@ -278,7 +278,7 @@ struct OnboardingView: View {
                     }
                 })
                 step(2, "Join the same Wi-Fi network as this Mac", detail: { EmptyView() })
-                step(3, "In KDE Connect, tap “\(DeviceIdentity.shared.deviceName)” and request pairing", detail: { EmptyView() })
+                step(3, "In KDE Connect, tap “\(appModel.settingsModel.deviceName)” and request pairing", detail: { EmptyView() })
             }
             .frame(width: 400, alignment: .leading)
 

@@ -13,7 +13,7 @@ import UserNotifications
 import NearoAPI
 import NearoCore
 
-public struct PairRequestViewModel: Identifiable, Sendable {
+public struct PairRequestViewModel: Codable, Identifiable, Sendable {
     public let id: String
     public let deviceName: String
     public let deviceType: DeviceType
@@ -32,22 +32,33 @@ public struct PairRequestViewModel: Identifiable, Sendable {
 @Observable
 @MainActor
 public final class NearoAppModel {
-    public static let shared = NearoAppModel()
+    public static let shared: NearoAppModel = {
+        if let client = DesktopClient.active { return NearoAppModel(deviceAccess: client, ownsPeerConnections: false) }
+        return NearoAppModel()
+    }()
 
     public var connectedDevices: [DeviceViewModel] = []
     public var availableDevices: [DeviceViewModel] = []
     public var offlineDevices: [DeviceViewModel] = []
     public var incomingPairRequest: PairRequestViewModel?
-    public var selectedDeviceId: String?
+    public var selectedDeviceId: String? {
+        didSet {
+            if selectedDeviceId != oldValue, let id = selectedDeviceId {
+                DesktopClient.active?.action("selectDevice", device: id)
+            }
+        }
+    }
     @ObservationIgnored lazy var webAccess = WebAccess(model: self)
     var settingsTab: SettingsTab?
     @ObservationIgnored lazy var settingsModel: SettingsViewModel = {
+        if DesktopClient.active != nil { return .shared }
         #if DEBUG
-        if isMockMode { return .mock() }
+        if !ownsPeerConnections { return .mock() }
         #endif
         return .shared
     }()
     public var isShowingConnectByIP = false
+    var serviceProblem: String?
     public var isRunning: Bool = false
     public var notificationAuthStatus: UNAuthorizationStatus = .authorized
 
@@ -57,8 +68,8 @@ public final class NearoAppModel {
 
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
     @ObservationIgnored private var deviceCache: [String: DeviceViewModel] = [:]
-    private let isMockMode: Bool
-    @ObservationIgnored private(set) lazy var deviceAccess: any DeviceAccess = mockDeviceController()
+    private let ownsPeerConnections: Bool
+    @ObservationIgnored lazy var deviceAccess: any DeviceAccess = mockDeviceController()
     @ObservationIgnored private var onMockDeviceCommand: ((DeviceID, DeviceCommand) -> Void)?
 
     /// Paired devices first (connected, then offline), as shown in the sidebar.
@@ -93,10 +104,14 @@ public final class NearoAppModel {
         self.init(liveDeviceAccess: isMock ? nil : NearoService.shared.deviceController())
     }
 
-    init(liveDeviceAccess: (any DeviceAccess)?) {
-        isMockMode = liveDeviceAccess == nil
-        if let liveDeviceAccess {
-            deviceAccess = liveDeviceAccess
+    convenience init(liveDeviceAccess: (any DeviceAccess)?) {
+        self.init(deviceAccess: liveDeviceAccess, ownsPeerConnections: liveDeviceAccess != nil)
+    }
+
+    private init(deviceAccess: (any DeviceAccess)?, ownsPeerConnections: Bool) {
+        self.ownsPeerConnections = ownsPeerConnections
+        if let deviceAccess { self.deviceAccess = deviceAccess }
+        if ownsPeerConnections {
             setupLiveSubscriptions()
             rebuildDeviceLists()
             checkNotificationStatus()
@@ -184,7 +199,7 @@ public final class NearoAppModel {
     }
 
     public func rebuildDeviceLists() {
-        guard !isMockMode else { return }
+        guard ownsPeerConnections else { return }
         let service = NearoService.shared
         let trustStore = TrustStore.shared
 
@@ -372,7 +387,7 @@ public final class NearoAppModel {
     }
 
     private func updateDevicePluginStates() {
-        guard !isMockMode else { return }
+        guard ownsPeerConnections else { return }
         let service = NearoService.shared
 
         for dev in pairedDevices {
@@ -443,17 +458,20 @@ public final class NearoAppModel {
     // MARK: - Actions
 
     public func acceptIncomingPairRequest(_ request: PairRequestViewModel) {
+        if let client = DesktopClient.active { client.action("acceptPair", device: request.id, id: request.id, text: request.verificationCode ?? "", value: request.fingerprint ?? ""); return }
         // The service clears its request when it accepts and the change reaches
         // us; clearing here too would hide a newer request it refused to accept.
         NearoService.shared.acceptIncomingPairRequest(deviceId: request.id, fingerprint: request.fingerprint)
     }
 
     public func rejectIncomingPairRequest() {
+        if let client = DesktopClient.active { if let r = incomingPairRequest { client.action("declinePair", device: r.id, id: r.id, text: r.verificationCode ?? "", value: r.fingerprint ?? "") }; return }
         NearoService.shared.rejectIncomingPairRequest()
         incomingPairRequest = nil
     }
 
     public func pair(with deviceId: String) {
+        if let client = DesktopClient.active { client.action("pair", device: deviceId); return }
         let service = NearoService.shared
         if let info = service.connectedDevices[deviceId]?.peerDeviceInfo
             ?? service.discoveredDevices.first(where: { $0.deviceId == deviceId }) {
@@ -462,28 +480,32 @@ public final class NearoAppModel {
     }
 
     public func unpair(deviceId: String) {
+        if let client = DesktopClient.active { client.action("unpair", device: deviceId); return }
         NearoService.shared.unpair(deviceId: deviceId)
     }
 
     public func refreshPhotos(for device: DeviceViewModel, forceRescan: Bool = false) {
-        guard !isMockMode, device.status != .available, let library = PhotoLibraryID.current(for: device.id) else { return }
+        if let client = DesktopClient.active { if forceRescan { client.action("refreshPhotos", device: device.id) }; return }
+        guard ownsPeerConnections, device.status != .available, let library = PhotoLibraryID.current(for: device.id) else { return }
         NearoService.shared.photoLibrary.refresh(library, connected: device.isConnected, force: forceRescan)
     }
 
     public func refreshDiscovery(thorough: Bool = true) {
-        guard !isMockMode else { return }
+        if let client = DesktopClient.active { client.action("discover"); return }
+        guard ownsPeerConnections else { return }
         NearoService.shared.refreshDiscovery(thorough: thorough)
         checkNotificationStatus()
     }
 
     /// Adds a device by IPv4 address or host name; false if the name doesn't resolve.
     public func addManualPeer(address: String) async -> Bool {
-        guard !isMockMode else { return true }
+        if let client = DesktopClient.active { return await client.connect(address) }
+        guard ownsPeerConnections else { return true }
         return await NearoService.shared.addManualPeer(address: address)
     }
 
     public func checkNotificationStatus() {
-        guard !isMockMode else { return }
+        guard ownsPeerConnections else { return }
         UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
             DispatchQueue.main.async {
                 self?.notificationAuthStatus = settings.authorizationStatus

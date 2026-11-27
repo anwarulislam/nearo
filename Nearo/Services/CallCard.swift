@@ -36,7 +36,7 @@ final class CallCard {
         var deviceName: String
     }
 
-    enum Phase {
+    enum Phase: Codable, Equatable {
         case ringing(silenced: Bool)
         case onCall(since: Date)
     }
@@ -94,7 +94,8 @@ final class CallCard {
 
     private func silence() {
         guard let deviceId, case .ringing(silenced: false) = phase else { return }
-        TelephonyPlugin.muteRinger(deviceId: deviceId)
+        if let client = DesktopClient.active { client.action("muteCall", device: deviceId) }
+        else { TelephonyPlugin.muteRinger(deviceId: deviceId) }
         phase = .ringing(silenced: true)
         update()
     }
@@ -107,6 +108,7 @@ final class CallCard {
     // MARK: - Panel
 
     private func close() {
+        if DesktopHost.serving { PresentationState.shared.call = nil }
         closeTask?.cancel()
         closeTask = nil
         deviceId = nil
@@ -121,6 +123,11 @@ final class CallCard {
             NearoLog("[CallCard] Not shown: \(isDismissed ? "dismissed for this call" : "no call")")
             return
         }
+        if DesktopHost.serving, let deviceId {
+            PresentationState.shared.call = CallPresentation(device: deviceId, name: caller.name, number: caller.number,
+                isContact: caller.isContact, deviceName: caller.deviceName, photo: caller.photo?.tiffRepresentation, phase: phase)
+            return
+        }
         let view = CallCardView(
             caller: caller, phase: phase,
             silence: { [weak self] in self?.silence() },
@@ -132,6 +139,16 @@ final class CallCard {
         } else {
             showPanel(view)
         }
+    }
+
+    func displayRemote(_ event: CallPresentation?) {
+        guard let event else { close(); return }
+        if deviceId != event.device { isDismissed = false }
+        deviceId = event.device
+        phase = event.phase
+        caller = Caller(name: event.name, isContact: event.isContact, number: event.number,
+                        photo: event.photo.flatMap(NSImage.init(data:)), deviceName: event.deviceName)
+        update()
     }
 
     private func showPanel(_ view: CallCardView) {
