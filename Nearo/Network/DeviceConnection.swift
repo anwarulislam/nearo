@@ -293,6 +293,7 @@ public final class DeviceConnection: @unchecked Sendable {
 
         SSLSetIOFuncs(ctx, kdeSSLRead, kdeSSLWrite)
         SSLSetConnection(ctx, SSLConnectionRef(bitPattern: UInt(UInt32(bitPattern: socketFD))))
+        SSLSetProtocolVersionMin(ctx, .tlsProtocol12)
         SSLSetCertificate(ctx, [DeviceIdentity.shared.secIdentity] as CFArray)
         if isServer {
             SSLSetClientSideAuthenticate(ctx, .alwaysAuthenticate)
