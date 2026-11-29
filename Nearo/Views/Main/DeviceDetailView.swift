@@ -155,15 +155,24 @@ struct NearbyDeviceView: View {
                 }
                 .padding(.vertical, 8)
             } else {
-                Button {
-                    device.pair()
-                } label: {
-                    Text("Pair")
-                        .frame(minWidth: 120)
+                VStack(spacing: 10) {
+                    Button {
+                        device.pair()
+                    } label: {
+                        Text("Pair")
+                            .frame(minWidth: 120)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+
+                    Button("Hide from Nearby") {
+                        device.hide()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .frame(height: 64)
+                .padding(.vertical, 6)
             }
 
             Text("Pairing lets this Mac and \(device.name) share notifications, messages, files and the clipboard. Data stays on your local network and is encrypted.")

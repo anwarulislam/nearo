@@ -572,13 +572,40 @@ private struct DevicesSettings: View {
                                 .textSelection(.enabled)
                         }
                     }
-                } header: {
-                    HStack(spacing: 8) {
-                        DeviceSymbol(type: device.deviceType)
-                        Text(device.deviceName)
-                        Spacer()
-                        Button("Unpair…", role: .destructive) { deviceToUnpair = device }
+                    } header: {
+                        HStack(spacing: 8) {
+                            DeviceSymbol(type: device.deviceType)
+                            Text(device.deviceName)
+                            Spacer()
+                            Button("Unpair…", role: .destructive) { deviceToUnpair = device }
+                                .controlSize(.small)
+                        }
+                    }
+                }
+
+            if !viewModel.hiddenNearbyDevices.isEmpty {
+                Section {
+                    ForEach(viewModel.hiddenNearbyDevices) { hidden in
+                        HStack(spacing: 8) {
+                            DeviceSymbol(type: hidden.deviceType)
+                            Text(hidden.deviceName)
+                            Spacer()
+                            Button("Show") {
+                                viewModel.unhideNearbyDevice(id: hidden.deviceId)
+                            }
                             .controlSize(.small)
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("Hidden nearby devices")
+                        Spacer()
+                        if viewModel.hiddenNearbyDevices.count > 1 {
+                            Button("Show All") {
+                                viewModel.unhideAllNearbyDevices()
+                            }
+                            .controlSize(.small)
+                        }
                     }
                 }
             }

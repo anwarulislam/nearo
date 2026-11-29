@@ -262,7 +262,9 @@ public struct MainWindowView: View {
                         Button("Send Files…") { device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name)) }
                         if device.canLock { Button { device.lockDevice() } label: { WorkspaceLabel("Lock", .lock) } }
                     }
-                    if device.status != .available {
+                    if device.status == .available {
+                        Button("Hide Device") { device.hide() }
+                    } else {
                         Button("Unpair…", role: .destructive) { deviceToUnpair = device }
                     }
                 }

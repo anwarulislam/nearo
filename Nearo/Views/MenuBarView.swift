@@ -144,6 +144,9 @@ public struct MenuBarView: View {
                                 .controlSize(.small)
                         }
                     }
+                    .contextMenu {
+                        Button("Hide Device") { device.hide() }
+                    }
                 }
             }
         }

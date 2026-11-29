@@ -436,6 +436,34 @@ struct NearoTests {
         #expect(filePerms == 0o600)
     }
 
+    @Test func testHiddenNearbyStorePersistsHideAndUnhide() throws {
+        let suiteName = "com.anwar.nearo.test.hidden.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = HiddenNearbyStore(defaults: defaults)
+        #expect(store.allHidden().isEmpty)
+
+        store.hide(deviceId: "dev-2", name: "Zed Laptop", type: .laptop)
+        store.hide(deviceId: "dev-1", name: "Alpha Desktop", type: .desktop)
+
+        #expect(store.isHidden("dev-1"))
+        #expect(store.isHidden("dev-2"))
+        #expect(!store.isHidden("dev-3"))
+        #expect(store.allHidden().map(\.deviceName) == ["Alpha Desktop", "Zed Laptop"])
+
+        let reloaded = HiddenNearbyStore(defaults: defaults)
+        #expect(reloaded.isHidden("dev-1"))
+        #expect(reloaded.isHidden("dev-2"))
+
+        reloaded.unhide(deviceId: "dev-1")
+        #expect(!reloaded.isHidden("dev-1"))
+        #expect(reloaded.isHidden("dev-2"))
+
+        reloaded.unhideAll()
+        #expect(reloaded.allHidden().isEmpty)
+    }
+
     // MARK: - Helpers
 
     private func makeTemporaryPayload(bytes: Int) throws -> URL {
