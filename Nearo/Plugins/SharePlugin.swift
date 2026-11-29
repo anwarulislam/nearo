@@ -319,7 +319,7 @@ public final class SharePlugin: ObservableObject, NearoPlugin, @unchecked Sendab
     private func handleReceivedText(_ text: String, from deviceName: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        NearoLog("[SharePlugin] Received shared text from \(deviceName): \(text.prefix(50))...")
+        NearoLog("[SharePlugin] Received shared text from \(deviceName) (\(text.count) chars)")
 
         let content = UNMutableNotificationContent()
         content.title = "Text Received from \(deviceName)"
@@ -334,7 +334,7 @@ public final class SharePlugin: ObservableObject, NearoPlugin, @unchecked Sendab
         DispatchQueue.main.async {
             NSWorkspace.shared.open(url)
         }
-        NearoLog("[SharePlugin] Received shared URL from \(deviceName): \(url.absoluteString)")
+        NearoLog("[SharePlugin] Received shared URL (\(url.scheme ?? "unknown") scheme) from \(deviceName)")
 
         let content = UNMutableNotificationContent()
         content.title = "Link Received from \(deviceName)"
