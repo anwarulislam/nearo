@@ -417,6 +417,25 @@ struct NearoTests {
         #expect(entry?["signalStrength"] as? Int == 3)
     }
 
+    @Test func testNearoLogStoreUsesPrivatePermissions() throws {
+        let baseDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nearo-log-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: baseDir) }
+
+        let logDir = baseDir.appendingPathComponent("Logs/Nearo", isDirectory: true)
+        let logFile = logDir.appendingPathComponent("nearo.log", isDirectory: false)
+
+        #expect(NearoLogStore.prepareLogFile(at: logFile))
+
+        let dirAttrs = try FileManager.default.attributesOfItem(atPath: logDir.path)
+        let dirPerms = (dirAttrs[.posixPermissions] as? NSNumber)?.intValue
+        #expect(dirPerms == 0o700)
+
+        let fileAttrs = try FileManager.default.attributesOfItem(atPath: logFile.path)
+        let filePerms = (fileAttrs[.posixPermissions] as? NSNumber)?.intValue
+        #expect(filePerms == 0o600)
+    }
+
     // MARK: - Helpers
 
     private func makeTemporaryPayload(bytes: Int) throws -> URL {

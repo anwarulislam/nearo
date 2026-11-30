@@ -489,7 +489,7 @@ public final class NotificationPlugin: NSObject, ObservableObject, NearoPlugin, 
                 ]
             )
             connection.send(packet: replyPacket)
-            NearoLog("[NotificationPlugin] Sent notification reply to \(deviceId): \(replyText)")
+            NearoLog("[NotificationPlugin] Sent notification reply to \(deviceId) (\(replyText.count) chars)")
         } else if response.actionIdentifier == "NEARO_DISMISS_ACTION" {
             if let notifId = userInfo["notifId"] as? String {
                 let dismissPacket = NetworkPacket(
