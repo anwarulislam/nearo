@@ -1,5 +1,3 @@
-//! Nearo's local desktop service and its client protocol.
-mod clipboard;
+//! Local client protocol used by the Mac app and the bundled CLI.
+#[cfg(target_os = "macos")]
 pub mod control;
-mod phone;
-mod service;

@@ -98,19 +98,29 @@ pub struct Config {
 }
 impl Config {
     pub fn new(id: &Identity) -> Result<Self> {
+        let key = PrivatePkcs8KeyDer::from(id.key.clone()).into();
+        let signer = crypto::ring::sign::any_supported_type(&key)?;
+        let public = signer.public_key().ok_or("Missing public key")?;
+        if nearo_core::phone::subject_public_key_info(&id.cert) != Some(public.as_ref()) {
+            return Err("Stored phone identity and key do not match".into());
+        }
+        Self::with_signer(id.cert.clone(), signer)
+    }
+
+    pub fn with_signer(cert: Vec<u8>, signer: Arc<dyn rustls::sign::SigningKey>) -> Result<Self> {
         let provider = Arc::new(crypto::ring::default_provider());
         let peer = Arc::new(PeerKey(provider.signature_verification_algorithms));
-        let key = || PrivatePkcs8KeyDer::from(id.key.clone()).into();
-        let chain = || vec![CertificateDer::from(id.cert.clone())];
+        let certified = rustls::sign::CertifiedKey::new(vec![CertificateDer::from(cert)], signer);
+        let resolver = Arc::new(rustls::sign::SingleCertAndKey::from(certified));
         let server = ServerConfig::builder_with_provider(provider.clone())
             .with_safe_default_protocol_versions()?
             .with_client_cert_verifier(peer.clone())
-            .with_single_cert(chain(), key())?;
+            .with_cert_resolver(resolver.clone());
         let mut client = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()?
             .dangerous()
             .with_custom_certificate_verifier(peer)
-            .with_client_auth_cert(chain(), key())?;
+            .with_client_cert_resolver(resolver);
         client.resumption = rustls::client::Resumption::disabled();
         Ok(Self {
             accept: Arc::new(server).into(),

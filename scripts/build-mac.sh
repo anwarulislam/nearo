@@ -1,0 +1,61 @@
+#!/bin/bash
+# Assemble a single-architecture, self-contained Mac application from Cargo products.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+config=${1:?Debug or Release}
+arch=${2:?arm64 or x86_64}
+app=${3:?output app path}
+case "$arch" in arm64) triple=aarch64-apple-darwin;; x86_64) triple=x86_64-apple-darwin;; *) exit 2;; esac
+case "$config" in Debug) profile=debug; flags=(--profile dev); display="Nearo Dev";; Release) profile=release; flags=(--release); display=Nearo;; *) exit 2;; esac
+export MACOSX_DEPLOYMENT_TARGET=15.0
+cargo build --locked --target "$triple" "${flags[@]}" -p nearo-desktop --bin nearo-desktop -p nearo --bin nearo
+products="$(cargo metadata --no-deps --format-version=1 | /usr/bin/python3 -c 'import json,sys;print(json.load(sys.stdin)["target_directory"])')/$triple/$profile"
+mkdir -p "$(dirname "$app")"
+scratch=$(mktemp -d "$(dirname "$app")/.nearo-build.XXXXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+contents="$scratch/Nearo.app/Contents"
+mkdir -p "$contents"/{MacOS,Helpers,Resources}
+cp "$products/nearo-desktop" "$contents/MacOS/Nearo"
+cp "$products/nearo" "$contents/Helpers/nearo"
+cp Nearo/Info.plist "$contents/Info.plist"
+plutil -replace CFBundleDisplayName -string "$display" "$contents/Info.plist"
+plutil -replace CFBundleName -string "$display" "$contents/Info.plist"
+version=$(awk -F'"' '/^version =/ {print $2;exit}' rust/desktop/Cargo.toml)
+plutil -replace CFBundleShortVersionString -string "$version" "$contents/Info.plist"
+plutil -replace CFBundleVersion -string "${NEARO_BUILD_NUMBER:-3}" "$contents/Info.plist"
+mkdir "$scratch/Nearo.iconset"
+cp Nearo/Assets.xcassets/AppIcon.appiconset/*.png "$scratch/Nearo.iconset/"
+iconutil -c icns "$scratch/Nearo.iconset" -o "$contents/Resources/Nearo.icns"
+for state in Connected Disconnected; do
+  cp "Nearo/Assets.xcassets/MenuBar${state}.imageset/MenuBar${state}@2x.png" "$contents/Resources/MenuBar${state}.png"
+done
+if otool -L "$contents/MacOS/Nearo" | tail -n +2 | awk '{print $1}' | grep -Ev '^(/System/Library/|/usr/lib/)' ; then
+  echo 'App depends on a non-system library' >&2; exit 1
+fi
+sign=(--force --sign "${NEARO_SIGNING_IDENTITY:--}")
+if [[ -n ${NEARO_SIGNING_KEYCHAIN:-} ]]; then sign+=(--keychain "$NEARO_SIGNING_KEYCHAIN"); fi
+if [[ ${NEARO_SIGNING_IDENTITY:--} != - ]]; then sign+=(--options runtime); fi
+mkdir -p "$contents/Frameworks"
+ditto Vendor/MediaRemoteAdapter/MediaRemoteAdapter.framework "$contents/Frameworks/MediaRemoteAdapter.framework"
+framework="$contents/Frameworks/MediaRemoteAdapter.framework"
+lipo "$framework/Versions/A/MediaRemoteAdapter" -thin "$arch" -output "$scratch/adapter"
+mv "$scratch/adapter" "$framework/Versions/A/MediaRemoteAdapter"
+chmod +x "$framework/Versions/A/MediaRemoteAdapter"
+codesign "${sign[@]}" "$framework"
+cp Nearo/Resources/mediaremote-adapter.pl "$contents/Resources/"
+if [[ -f rust/desktop/macos/share.m ]]; then
+  ext="$contents/PlugIns/NearoShare.appex/Contents"
+  mkdir -p "$ext/MacOS" "$ext/Resources"
+  cp NearoShare/Info.plist "$ext/Info.plist"
+  cp NearoShare/icon.icns "$ext/Resources/"
+  plutil -replace CFBundleVersion -string "${NEARO_BUILD_NUMBER:-3}" "$ext/Info.plist"
+  plutil -replace CFBundleShortVersionString -string "$version" "$ext/Info.plist"
+  xcrun clang -arch "$arch" -mmacosx-version-min=15.0 -fobjc-arc -Os -fapplication-extension -framework Cocoa -framework UniformTypeIdentifiers \
+    -e _NSExtensionMain rust/desktop/macos/share.m -o "$ext/MacOS/NearoShare"
+  codesign "${sign[@]}" --entitlements NearoShare/share.entitlements "$contents/PlugIns/NearoShare.appex"
+fi
+codesign "${sign[@]}" "$contents/Helpers/nearo"
+codesign "${sign[@]}" "$scratch/Nearo.app"
+codesign --verify --deep --strict "$scratch/Nearo.app"
+if [[ -e "$app" ]]; then mv "$app" "$scratch/old.app"; fi
+mv "$scratch/Nearo.app" "$app" || { [[ ! -e "$scratch/old.app" ]] || mv "$scratch/old.app" "$app"; exit 1; }

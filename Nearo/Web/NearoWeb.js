@@ -837,8 +837,43 @@ const views = {
   Settings: settings,
 };
 const draftKey = () => JSON.stringify([d.id, info.thread]);
+const menuBridge = location.pathname === "/menu" && window.webkit?.messageHandlers.nearoMenu;
+let menuPage = "controls";
+function renderMenu() {
+  document.body.classList.add("status-menu");
+  const control = (name, glyph, action, subtitle = "", compact = false) =>
+    `<button class="menu-pill ${compact ? "compact" : ""}" title="${esc(name)}" aria-label="${esc(name)}" data-action="${action}"><span>${icon(glyph)}</span>${compact ? "" : `<strong>${esc(name)}${subtitle ? `<small>${esc(subtitle)}</small>` : ""}</strong>`}</button>`;
+  const content = $("content");
+  let html = "";
+  const nearby = snapshot.devices.filter(p => p.status === "Nearby");
+  const pair = snapshot.request;
+  if (pair) html += `<section><b>Pair with ${esc(pair.name)}?</b><p>Verification code ${esc(pair.code)}</p>${button("Accept","check","acceptPair",pair.id)} ${button("Decline","close","declinePair",pair.id)}</section>`;
+  if (menuPage === "devices") {
+    html += control("Devices","chevron","menuBack");
+    for (const phone of snapshot.devices) {
+      html += `<button class="menu-pill" data-menu-device="${esc(phone.id)}"><span>${icon("phone")}</span><strong>${esc(phone.name)}<small>${esc(phone.status)}</small></strong></button>`;
+      if (phone.awaiting) html += `<p>Verification code ${esc(phone.pairCode)}</p>`;
+      else if (phone.status === "Nearby") html += button("Pair","link","menuPair",phone.id);
+    }
+    html += control("Refresh devices","refresh","discover");
+  } else if (menuPage === "media" && d.online) {
+    html += control(d.name, "chevron","menuBack");
+    html += `<section><strong>${esc(info.media?.title || "No media playing")}</strong><p>${esc(info.media?.artist)}</p>${button("Previous",null,"previous")} ${button(info.media?.playing ? "Pause" : "Play","play","playPause")} ${button("Next",null,"next")}</section>`;
+  } else {
+    html += control(d.name || "No Devices","phone","menuDevices",d.id ? [d.status,d.battery != null ? d.battery+"%" : "", d.network].filter(Boolean).join(" · ") : "Open KDE Connect on your phone to pair.");
+    if (d.online) {
+      html += `<div class="menu-grid">${control("Ring","ring","ring","",true)}${control("Clipboard","clipboard","menuClipboard","",true)}${control("Send Files","send","sendFiles")}<button class="media-tile" data-action="menuMedia">${icon("play")}<strong>${esc(info.media?.title || "Now Playing")}</strong><small>${esc(info.media?.artist)}</small></button></div>`;
+      if (d.canLock) html += control("Lock","lock","lock");
+    }
+    if (nearby.length) html += control("Nearby devices","nearby","menuDevices",nearby.map(p=>p.name).join(", "));
+    html += `<div class="menu-footer">${control("Open Nearo","monitor","menuWorkspace")}${control("Settings","settings","menuSettings","",true)}${control("Quit Nearo","power","menuQuit","",true)}</div>`;
+  }
+  replace(content, html);
+  menuBridge.postMessage({action:"resize",height:content.offsetHeight,online:snapshot.devices.some(p=>p.online),phones:snapshot.devices.filter(p=>p.online).map(({id,name,generation})=>({id,name,generation}))});
+}
 function render() {
   appearance();
+  if (menuBridge) { renderMenu(); return; }
   replace($("sidebar"), sidebar());
   const activeSearch = document.activeElement?.id === "search" ? document.activeElement : null;
   const selection = activeSearch && [activeSearch.selectionStart, activeSearch.selectionEnd];
@@ -1098,6 +1133,12 @@ async function action(name, id, el) {
   const device = d.id;
   const setting = (key, value, extra = {}) => run("setting", { id: key, value, ...extra });
   switch (name) {
+    case "menuBack": case "menuDevices": case "menuMedia":
+      menuPage = {menuBack:"controls",menuDevices:"devices",menuMedia:"media"}[name]; renderMenu(); return;
+    case "menuWorkspace": case "menuSettings": case "menuQuit":
+      menuBridge.postMessage({action:{menuWorkspace:"workspace",menuSettings:"settings",menuQuit:"quit"}[name]}); return;
+    case "menuPair": await run("pair",{device:id}); return;
+    case "menuClipboard": await run("sendClipboard",{device}); return;
     case "sendFiles":
       if (snapshot.platform) {
         const picker = document.createElement("input");
@@ -1364,6 +1405,8 @@ async function action(name, id, el) {
   }
 }
 document.addEventListener("click", async (e) => {
+  const phone = e.target.closest("[data-menu-device]");
+  if (phone && menuBridge) { menuPage = "controls"; navigate("Overview",phone.dataset.menuDevice); return; }
   const el = e.target.closest("[data-action],[data-page],[data-device]");
   if (!el || el.disabled || el.dataset.busy) return;
   if (el.dataset.page) {
@@ -1445,3 +1488,18 @@ async function poll() {
   setTimeout(poll, 3500);
 }
 poll();
+
+if (menuBridge) {
+  document.addEventListener("keydown", e => { if (e.key !== "Escape") return;
+    if (menuPage === "controls") menuBridge.postMessage({action:"hide"});
+    else { menuPage = "controls"; renderMenu(); }
+  });
+  document.addEventListener("dragover", e => { if (d.online) e.preventDefault(); });
+  document.addEventListener("drop", async e => {
+    e.preventDefault();
+    if (!d.online) return;
+    const device=d.id;
+    try { for (const file of e.dataTransfer.files) await api("/api/upload?" + new URLSearchParams({device,name:file.name}), {method:"POST",body:file}); }
+    catch (error) { toast(error.message); }
+  });
+}

@@ -20,17 +20,13 @@ DIST="${NEARO_DIST_DIR:-$ROOT/dist}"
 BUILD="$(mktemp -d)"
 trap 'rm -rf "$BUILD"' EXIT
 
-VERSION=$(xcodebuild -project Nearo.xcodeproj -target Nearo -configuration Release -showBuildSettings 2>/dev/null \
-  | awk -F' = ' '/ MARKETING_VERSION = / { print $2 }')
-MIN_MACOS=$(xcodebuild -project Nearo.xcodeproj -target Nearo -configuration Release -showBuildSettings 2>/dev/null \
-  | awk -F' = ' '/ MACOSX_DEPLOYMENT_TARGET = / { print $2 }')
-[[ -n "$VERSION" ]] || { echo "Could not read MARKETING_VERSION" >&2; exit 1; }
-
+VERSION=$(awk -F'"' '/^version =/ {print $2;exit}' rust/desktop/Cargo.toml)
+MIN_MACOS=$(plutil -extract LSMinimumSystemVersion raw Nearo/Info.plist)
 dmg_prefix=Nearo
 build_settings=()
 if [[ ${1:-} == --beta ]]; then
   [[ $# == 2 && $2 == <1-> ]] || { echo "Usage: scripts/release.sh --beta BUILD_NUMBER" >&2; exit 2; }
-  build_settings=("CURRENT_PROJECT_VERSION=$2")
+  export NEARO_BUILD_NUMBER="$2"
   VERSION="$VERSION-beta.$2"
   dmg_prefix="Nearo-$VERSION"
 fi
@@ -65,28 +61,8 @@ for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
   derived="$BUILD/$arch"
   echo "\n==> Building $label ($arch)"
 
-  xcodebuild -project Nearo.xcodeproj -scheme Nearo -configuration Release \
-    -destination 'generic/platform=macOS' -derivedDataPath "$derived" \
-    ARCHS="$arch" ONLY_ACTIVE_ARCH=NO \
-    CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-    DEPLOYMENT_POSTPROCESSING=YES ENABLE_CODE_COVERAGE=NO CLANG_COVERAGE_MAPPING=NO \
-    "${build_settings[@]}" build -quiet
-
   app="$derived/Build/Products/Release/Nearo.app"
-  binary="$app/Contents/MacOS/Nearo"
-
-  # Fix framework symlinks if present
-  FRAMEWORK="$app/Contents/Frameworks/MediaRemoteAdapter.framework"
-  if [[ -d "$FRAMEWORK" ]]; then
-    cd "$FRAMEWORK"
-    rm -rf MediaRemoteAdapter Resources Current Versions/Current
-    ln -s A Versions/Current
-    ln -s Versions/Current/MediaRemoteAdapter MediaRemoteAdapter
-    ln -s Versions/Current/Resources Resources
-    cd "$ROOT"
-  fi
-
-  codesign "${sign_args[@]}" "$app"
+  scripts/build-mac.sh Release "$arch" "$app"
   codesign --verify --deep --strict "$app"
 
   # The updater downloads the zip; people download the disk image.

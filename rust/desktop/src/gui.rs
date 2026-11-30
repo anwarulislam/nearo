@@ -1,0 +1,257 @@
+use crate::{network, profile, web, workspace};
+use std::sync::{Arc, Mutex};
+use tao::{
+    event::{Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoop},
+    window::WindowBuilder,
+};
+use wry::{WebContext, WebViewBuilder};
+
+#[cfg(windows)]
+fn attach_terminal() {
+    use windows_sys::Win32::{
+        Foundation::INVALID_HANDLE_VALUE,
+        System::Console::{AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_OUTPUT_HANDLE},
+    };
+    // GUI-subsystem programs only need a console for terminal entry points.
+    // Preserve the stdout handle when a caller already redirected it.
+    unsafe {
+        let output = GetStdHandle(STD_OUTPUT_HANDLE);
+        if output.is_null() || output == INVALID_HANDLE_VALUE {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+}
+
+pub fn run() -> profile::Result<()> {
+    #[cfg(windows)]
+    if std::env::args_os()
+        .skip(1)
+        .any(|arg| matches!(arg.to_str(), Some("--browser" | "--help" | "-h")))
+    {
+        attach_terminal();
+    }
+    let mut args = std::env::args_os().skip(1);
+    let mut dir = dirs::data_local_dir()
+        .ok_or("No application data directory")?
+        .join("Nearo")
+        .join("desktop");
+    #[cfg(target_os = "macos")]
+    let mut control_name = None;
+    let mut explicit = false;
+    let mut browser = false;
+    let mut local = false;
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("--browser") => browser = true,
+            #[cfg(target_os = "macos")]
+            Some("--serve") => {
+                browser = true;
+                control_name = Some("desktop".to_string());
+            }
+            #[cfg(target_os = "macos")]
+            Some("--profile") => {
+                control_name = Some(
+                    args.next()
+                        .ok_or("Missing profile")?
+                        .into_string()
+                        .map_err(|_| "Invalid profile name")?,
+                );
+            }
+            Some("--local-only") => local = true,
+            Some("--profile-dir") => {
+                explicit = true;
+                dir = args.next().ok_or("Missing profile directory")?.into();
+            }
+            Some("--help" | "-h") => {
+                println!(
+                    "Usage: nearo-desktop [--browser] [--local-only] [--profile-dir DIRECTORY]"
+                );
+                return Ok(());
+            }
+            _ => return Err("Unknown option. Use --help.".into()),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    let shipping = !explicit
+        && std::env::current_exe()?
+            .parent()
+            .and_then(|p| p.parent())
+            .is_some_and(|p| p.join("Info.plist").is_file());
+    #[cfg(not(target_os = "macos"))]
+    let _ = explicit;
+    #[cfg(not(target_os = "macos"))]
+    let shipping = false;
+    let rt = tokio::runtime::Runtime::new()?;
+    let webview_data = dir.join("webview");
+    #[cfg(target_os = "macos")]
+    if shipping && !browser && !local {
+        use nearo_service::control::Endpoint;
+        let endpoint = Endpoint::new("desktop")?;
+        if endpoint.has_owner().unwrap_or(false) {
+            let (reply, _) = endpoint.request(&serde_json::json!({"action":"web"}))?;
+            let url = reply["webURL"]
+                .as_str()
+                .ok_or("Quit the previous Nearo service to upgrade")?;
+            let parts = url::Url::parse(url)?;
+            if parts.scheme() != "http"
+                || parts.host_str() != Some("127.0.0.1")
+                || parts.fragment().is_none()
+            {
+                return Err("Invalid local service address".into());
+            }
+            return open_window(url.into(), webview_data, rt, shipping);
+        }
+    }
+    let url = start(
+        &rt,
+        dir,
+        shipping,
+        local,
+        #[cfg(target_os = "macos")]
+        control_name,
+    )?;
+    if browser {
+        println!("{url}");
+        return rt.block_on(std::future::pending());
+    }
+    open_window(url, webview_data, rt, shipping)
+}
+fn start(
+    rt: &tokio::runtime::Runtime,
+    dir: std::path::PathBuf,
+    shipping: bool,
+    local: bool,
+    #[cfg(target_os = "macos")] control_name: Option<String>,
+) -> profile::Result<String> {
+    #[cfg(not(target_os = "macos"))]
+    let _ = shipping;
+    #[cfg(target_os = "macos")]
+    let listener = if let Some(name) = control_name.as_deref().or(shipping.then_some("desktop")) {
+        Some(crate::mac_control::Listener::claim(name)?)
+    } else {
+        None
+    };
+    #[cfg(target_os = "macos")]
+    let profile = if shipping {
+        crate::mac_profile::open(dir.parent().unwrap())?
+    } else {
+        profile::Profile::open(dir.clone())?
+    };
+    #[cfg(not(target_os = "macos"))]
+    let profile = profile::Profile::open(dir.clone())?;
+    let state = Arc::new(Mutex::new(workspace::Workspace::new(profile)));
+    let clip_state = state.clone();
+    if !local {
+        std::thread::spawn(move || {
+            let Ok(mut clipboard) = arboard::Clipboard::new() else {
+                return;
+            };
+            let mut last = None;
+            loop {
+                let remote = {
+                    let mut state = clip_state.lock().unwrap();
+                    state.pending_clipboard.take().filter(|(id, g, _)| {
+                        state.session_matches(id, *g) && state.profile.prefs.paired[id].clipboard
+                    })
+                };
+                if let Some((_, _, v)) = remote {
+                    if clipboard.set_text(v.clone()).is_ok() {
+                        last = Some(v);
+                    }
+                }
+                if let Ok(text) = clipboard.get_text() {
+                    if last.as_ref() != Some(&text) {
+                        clip_state
+                            .lock()
+                            .unwrap()
+                            .sync_local_clipboard(&text, last.is_none());
+                        last = Some(text);
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+        });
+    }
+    let url = rt.block_on(async {
+        let net = network::Network::start(state.clone(), local).await?;
+        let url = web::serve(state.clone(), net.clone()).await?;
+        #[cfg(target_os = "macos")]
+        if let Some(listener) = listener {
+            listener.run(state, net, url.clone(), rt.handle().clone());
+        }
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(url)
+    })?;
+    Ok(url)
+}
+fn open_window(
+    url: String,
+    webview_data: std::path::PathBuf,
+    rt: tokio::runtime::Runtime,
+    shipping: bool,
+) -> profile::Result<()> {
+    #[cfg(not(target_os = "macos"))]
+    let _ = shipping;
+    let event_loop = EventLoop::new();
+    let icon = image::load_from_memory(include_bytes!(
+        "../../../Nearo/Assets.xcassets/NearoLogo.imageset/NearoLogo.png"
+    ))?
+    .thumbnail(128, 128)
+    .to_rgba8();
+    let (width, height) = icon.dimensions();
+    let icon = tao::window::Icon::from_rgba(icon.into_raw(), width, height)?;
+    let window = WindowBuilder::new()
+        .with_window_icon(Some(icon))
+        .with_title("Nearo")
+        .with_inner_size(tao::dpi::LogicalSize::new(1040., 700.))
+        .build(&event_loop)?;
+    #[cfg(target_os = "macos")]
+    {
+        use tao::platform::macos::WindowExtMacOS;
+        extern "C" {
+            fn nearo_install_status(
+                window: *mut std::ffi::c_void,
+                url: *const std::ffi::c_char,
+                shipping: bool,
+            );
+        }
+        let menu_url = std::ffi::CString::new(url.replacen("/#", "/menu#", 1))?;
+        unsafe { nearo_install_status(window.ns_window(), menu_url.as_ptr(), shipping) };
+    }
+    let origin = url.split('#').next().unwrap().to_owned();
+    let mut context = WebContext::new(Some(webview_data));
+    let builder = WebViewBuilder::new_with_web_context(&mut context)
+        .with_url(&url)
+        .with_navigation_handler(move |destination| {
+            destination.split('#').next() == Some(origin.as_str())
+        })
+        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    let webview = builder.build(&window)?;
+    #[cfg(target_os = "linux")]
+    let webview = {
+        use tao::platform::unix::WindowExtUnix;
+        use wry::WebViewBuilderExtUnix;
+        builder.build_gtk(
+            window
+                .default_vbox()
+                .ok_or("Missing GTK window container")?,
+        )?
+    };
+    event_loop.run(move |event, _, flow| {
+        let _keep_alive = (&webview, &context, &window, &rt);
+        *flow = ControlFlow::Wait;
+        if let Event::WindowEvent {
+            event: WindowEvent::CloseRequested,
+            ..
+        } = event
+        {
+            #[cfg(target_os = "macos")]
+            window.set_visible(false);
+            #[cfg(not(target_os = "macos"))]
+            {
+                *flow = ControlFlow::Exit;
+            }
+        }
+    })
+}

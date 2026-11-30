@@ -25,7 +25,19 @@
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.share-services</string>
 		<key>NSExtensionPrincipalClass</key>
-		<string>$(PRODUCT_MODULE_NAME).ShareViewController</string>
+		<string>NearoShareController</string>
 	</dict>
+	<key>CFBundleExecutable</key>
+	<string>NearoShare</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.anwar.Nearo.Share</string>
+	<key>CFBundleName</key>
+	<string>Nearo</string>
+	<key>CFBundleDisplayName</key>
+	<string>Nearo</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>15.0</string>
 </dict>
 </plist>
