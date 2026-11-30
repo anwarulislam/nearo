@@ -166,6 +166,13 @@ pub struct Workspace {
     pub pending_clipboard: Option<(String, Uuid, String)>,
 }
 impl Workspace {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn phone_connected(&self) -> bool {
+        self.live
+            .iter()
+            .any(|(id, s)| self.session_matches(id, s.generation))
+    }
+
     pub(crate) fn expected_artwork(&self, peer: &str, body: &Value) -> Option<Uuid> {
         let art = self.libraries.get(peer)?.artwork.as_ref()?;
         (art.jpeg.is_none() && body["player"] == art.player && body["albumArtUrl"] == art.url)

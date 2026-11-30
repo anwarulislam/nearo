@@ -84,7 +84,6 @@ static void installNoticeActions(void);
             [pb clearContents]; [pb setPropertyList:phones forType:@"com.anwar.Nearo.devices"];
         }
         [self consumeShare];
-        self.item.button.image = [msg.body[@"online"] boolValue] ? self.online : self.offline;
     } else if ([command isEqual:@"browser"]) {
         NSURLComponents *link=[NSURLComponents componentsWithURL:self.url resolvingAgainstBaseURL:NO]; link.path=@"/";
         [[NSWorkspace sharedWorkspace] openURL:link.URL];
@@ -132,21 +131,27 @@ static void installNoticeActions(void);
 }
 @end
 
+static NearoStatus *status;
+
+void nearo_set_phone_connected(bool connected) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        status.item.button.image = connected ? status.online : status.offline;
+    });
+}
+
 void nearo_install_status(void *window, const char *url, bool shipping) {
-    static NearoStatus *status;
     status = [NearoStatus new];
     status.shipping=shipping;
     if (shipping) installNoticeActions();
     if (shipping) [[NSDistributedNotificationCenter defaultCenter] addObserver:status selector:@selector(shareReady:) name:@"com.anwar.Nearo.shareReady" object:nil];
     status.window = (__bridge NSWindow *)window;
     status.url = [NSURL URLWithString:[NSString stringWithUTF8String:url]];
-    status.item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
-    for (NSString *name in @[@"MenuBarConnected",@"MenuBarDisconnected"]) {
-        NSImage *image = [[NSImage alloc] initWithContentsOfFile:[NSBundle.mainBundle pathForResource:name ofType:@"png"]];
-        if (!image) image = [NSImage imageWithSystemSymbolName:@"iphone" accessibilityDescription:@"Nearo"];
-        image.template = YES; image.size = NSMakeSize(18,18);
-        if ([name isEqual:@"MenuBarConnected"]) status.online = image; else status.offline = image;
-    }
+    status.item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
+    status.online = [NSImage imageWithSystemSymbolName:@"iphone.radiowaves.left.and.right" accessibilityDescription:@"Nearo connected"];
+    status.offline = [NSImage imageWithSystemSymbolName:@"iphone.slash" accessibilityDescription:@"Nearo disconnected"];
+    status.online.template = YES;
+    status.offline.template = YES;
+    [status.item.button setAccessibilityLabel:@"Nearo"];
     status.item.button.image = status.offline;
     status.item.button.toolTip = @"Nearo";
     status.item.button.target = status; status.item.button.action = @selector(toggle:);
