@@ -50,7 +50,7 @@ public final class ClipboardPlugin: NearoPlugin, @unchecked Sendable {
 
         lastSentContent = text
         lastLocalClipboardTimestamp = Int64(Date().timeIntervalSince1970 * 1000)
-        NearoLog("[ClipboardPlugin] Local clipboard changed: \(text.prefix(30))... Broadcasting to paired devices")
+        NearoLog("[ClipboardPlugin] Local clipboard changed (\(text.count) chars); broadcasting to paired devices")
         broadcastClipboard(content: text)
     }
 
@@ -110,7 +110,7 @@ public final class ClipboardPlugin: NearoPlugin, @unchecked Sendable {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(content, forType: .string)
             self.lastChangeCount = NSPasteboard.general.changeCount
-            NearoLog("[ClipboardPlugin] Synced clipboard from \(connection.peerDeviceInfo?.deviceName ?? "Device"): \(content.prefix(30))...")
+            NearoLog("[ClipboardPlugin] Synced clipboard from \(connection.peerDeviceInfo?.deviceName ?? "Device") (\(content.count) chars)")
         }
     }
 
