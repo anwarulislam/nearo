@@ -23,9 +23,24 @@ plutil -replace CFBundleName -string "$display" "$contents/Info.plist"
 version=$(awk -F'"' '/^version =/ {print $2;exit}' rust/desktop/Cargo.toml)
 plutil -replace CFBundleShortVersionString -string "$version" "$contents/Info.plist"
 plutil -replace CFBundleVersion -string "${NEARO_BUILD_NUMBER:-3}" "$contents/Info.plist"
-mkdir "$scratch/Nearo.iconset"
-cp Nearo/Assets.xcassets/AppIcon.appiconset/*.png "$scratch/Nearo.iconset/"
-iconutil -c icns "$scratch/Nearo.iconset" -o "$contents/Resources/Nearo.icns"
+icons=Nearo/Assets.xcassets/AppIcon.appiconset
+# ICNS accepts JPEG 2000 with alpha. Keep the full 1024px Finder artwork, with
+# smaller PNG representations for pixel-accurate menu and list rendering.
+sips -s format jp2 -s formatOptions 94 "$icons/icon_512x512@2x.png" --out "$scratch/retina.jp2" >/dev/null
+/usr/bin/python3 - "$icons" "$scratch/retina.jp2" "$contents/Resources/Nearo.icns" <<'ICON'
+from pathlib import Path
+import struct, sys
+icons, retina, output = map(Path, sys.argv[1:])
+chunks = []
+for kind, filename in (("icp4","16x16"), ("icp5","32x32"), ("icp6","32x32@2x"),
+                       ("ic07","128x128"), ("ic08","256x256"), ("ic09","512x512"),
+                       ("ic11","16x16@2x"), ("ic12","32x32@2x"), ("ic13","128x128@2x"),
+                       ("ic14","256x256@2x"), ("ic10",None)):
+    data = (icons / f"icon_{filename}.png" if filename else retina).read_bytes()
+    chunks.append(struct.pack(">4sI", kind.encode("ascii"), 8 + len(data)) + data)
+body = b"".join(chunks)
+output.write_bytes(struct.pack(">4sI", b"icns", 8 + len(body)) + body)
+ICON
 for state in Connected Disconnected; do
   cp "Nearo/Assets.xcassets/MenuBar${state}.imageset/MenuBar${state}@2x.png" "$contents/Resources/MenuBar${state}.png"
 done

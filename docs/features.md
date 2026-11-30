@@ -1,6 +1,6 @@
 # Nearo feature inventory
 
-Feature inventory for Nearo 1.0.0. The entries below map shipping features to real interface captures with demonstration data. A settings or control screenshot documents the interface; device-dependent behavior still requires a compatible paired peer and the permissions named below.
+These captures document the original Mac 1.0 interface and its demonstration devices. The current Rust host uses this gallery as a visual reference. Desktop widgets and Control Center were retired. See the [current feature and build guide](../README.md) for the Rust release.
 
 [Browse the visual gallery](https://anwar.bd/nearo/gallery) · [Build measurements](performance.md) · [Demo data and source files](demo-data.md) · [Capture guide](captures.md)
 

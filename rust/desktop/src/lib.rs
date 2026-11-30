@@ -4,6 +4,7 @@ mod gui;
 #[cfg(target_os = "macos")]
 mod mac_profile;
 pub mod network;
+mod photo_cache;
 mod photos;
 pub mod profile;
 pub mod tls;
@@ -17,7 +18,12 @@ pub use gui::run;
 mod mac_control;
 
 #[cfg(target_os = "macos")]
-mod mac_plugins;
+#[path = "mac_plugins.rs"]
+mod platform_plugins;
+#[cfg(not(target_os = "macos"))]
+#[path = "portable_plugins.rs"]
+mod platform_plugins;
+mod plugins;
 
 #[cfg(target_os = "macos")]
 mod mac_update;
@@ -29,3 +35,14 @@ mod commands;
 
 #[cfg(target_os = "macos")]
 mod mac_calls;
+
+#[cfg(target_os = "macos")]
+mod mac_call_ui;
+#[cfg(target_os = "macos")]
+mod mac_notices;
+
+mod adb;
+mod phone_fs;
+
+#[cfg(target_os = "macos")]
+mod mac_system;

@@ -105,11 +105,12 @@ impl Network {
         &self,
         id: &str,
         generation: Uuid,
+        epoch: Uuid,
         name: &str,
-        file: NamedTempFile,
+        file: std::fs::File,
     ) -> Result<()> {
         let _permit = self.transfers.try_acquire()?;
-        let size = file.as_file().metadata()?.len();
+        let size = file.metadata()?.len();
         if size > LIMIT {
             return Err("File exceeds transfer limit".into());
         }
@@ -129,6 +130,9 @@ impl Network {
         let listener = listener.ok_or("No file transfer port available")?;
         let port = listener.local_addr()?.port();
         let (cert, tx) = self.state.lock().unwrap().payload_peer(id, generation)?;
+        if tx.epoch != epoch {
+            return Err("Phone pairing changed".into());
+        }
         let mut message = packet(
             "kdeconnect.share.request",
             json!({"filename":name,"numberOfFiles":1,"totalPayloadSize":size}),
@@ -148,7 +152,8 @@ impl Network {
         {
             return Err("File recipient certificate changed".into());
         }
-        let source = tokio::fs::File::from_std(file.reopen()?);
+        let mut source = tokio::fs::File::from_std(file);
+        tokio::io::AsyncSeekExt::rewind(&mut source).await?;
         copy_exact(
             source,
             &mut tls,
@@ -163,10 +168,16 @@ impl Network {
         self.state
             .lock()
             .unwrap()
-            .file_completed(id, generation, &name, size, false);
+            .file_completed(id, generation, epoch, &name, size, false);
         Ok(())
     }
-    pub fn incoming_file(self: &Arc<Self>, id: &str, generation: Uuid, ip: IpAddr, value: &Value) {
+    pub fn incoming_payload(
+        self: &Arc<Self>,
+        id: &str,
+        generation: Uuid,
+        ip: IpAddr,
+        value: &Value,
+    ) {
         let Some(size) = value["payloadSize"].as_u64().filter(|n| *n <= LIMIT) else {
             return;
         };
@@ -176,7 +187,26 @@ impl Network {
         else {
             return;
         };
-        let Some(name) = value["body"]["filename"].as_str().map(filename) else {
+        enum Payload {
+            File(String),
+            Artwork(Uuid),
+        }
+        let payload = if value["type"] == "kdeconnect.mpris" {
+            if size > 8 << 20 || value["body"]["transferringAlbumArt"] != true {
+                return;
+            }
+            let Some(version) = self
+                .state
+                .lock()
+                .unwrap()
+                .expected_artwork(id, &value["body"])
+            else {
+                return;
+            };
+            Payload::Artwork(version)
+        } else if let Some(name) = value["body"]["filename"].as_str() {
+            Payload::File(filename(name))
+        } else {
             return;
         };
         let Ok((cert, tx)) = self.state.lock().unwrap().payload_peer(id, generation) else {
@@ -210,7 +240,23 @@ impl Network {
                 {
                     return Err("File sender certificate changed".into());
                 }
-                let dir = net.downloads.clone();
+                let name = match payload {
+                    Payload::File(name) => name,
+                    Payload::Artwork(version) => {
+                        let mut data = Vec::with_capacity(size as usize);
+                        copy_exact(tls, &mut data, size, &net.state, &id, generation, tx.epoch)
+                            .await?;
+                        let jpeg =
+                            tokio::task::spawn_blocking(move || crate::photos::render(&data, 384))
+                                .await??;
+                        let mut ws = net.state.lock().unwrap();
+                        if ws.pairing_matches(&id, generation, tx.epoch) {
+                            ws.store_artwork(&id, version, jpeg);
+                        }
+                        return Ok(());
+                    }
+                };
+                let dir = net.receive_folder(&id);
                 tokio::fs::create_dir_all(&dir).await?;
                 let file = NamedTempFile::new_in(&dir)?;
                 let out = tokio::fs::File::from_std(file.reopen()?);
@@ -223,6 +269,7 @@ impl Network {
                 state.file_completed(
                     &id,
                     generation,
+                    tx.epoch,
                     &saved.file_name().unwrap().to_string_lossy(),
                     size,
                     true,

@@ -25,14 +25,14 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev
       - name: Build the standalone desktop app
-        run: cargo build --locked --release -p nearo-desktop
+        run: cargo build --locked --release -p nearo-desktop -p nearo --bins
       - name: Package Windows desktop
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive -Path target/release/nearo-desktop.exe -DestinationPath Nearo-Windows.zip
+        run: Compress-Archive -Path target/release/nearo-desktop.exe,target/release/nearo.exe -DestinationPath Nearo-Windows.zip
       - name: Package Linux desktop
         if: runner.os == 'Linux'
-        run: tar -C target/release -czf Nearo-Linux.tar.gz nearo-desktop
+        run: tar -C target/release -czf Nearo-Linux.tar.gz nearo-desktop nearo
       - uses: actions/upload-artifact@v4
         with:
           name: Nearo-${{ runner.os }}

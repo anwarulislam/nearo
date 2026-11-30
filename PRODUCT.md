@@ -16,7 +16,7 @@ Nearo is a desktop companion for Android phones, built on the KDE Connect protoc
 
 ## Positioning
 
-Nearo brings Android messages, phone storage and remote input into native macOS windows, widgets and system controls. Size and idle resource figures come from local measurements of each release candidate. [Current benchmark](docs/performance.md)
+Nearo brings Android messages, phone storage and remote input into the shared desktop workspace and native Mac menu bar. Size and idle resource figures come from local measurements of each release candidate. [Current benchmark](docs/performance.md)
 
 ## Operating Context
 
@@ -28,16 +28,16 @@ Nearo brings Android messages, phone storage and remote input into native macOS 
 
 ## Capabilities and Constraints
 
-- The Mac edition targets macOS 15 Sequoia or newer on Apple Silicon and Intel. Its native surfaces follow macOS Human Interface Guidelines. The standalone desktop host targets macOS, Windows and Linux and serves the same workspace to a local browser.
+- The Mac edition targets macOS 15 Sequoia or newer on Apple Silicon and Intel. Its native surfaces follow macOS Human Interface Guidelines. The same Rust host targets macOS, Windows and Linux and serves the workspace to a local browser.
 - Must stay compatible with the stock KDE Connect Android app (protocol v8). No custom phone app; features are bounded by what that protocol and app support.
-- Rust owns portable phone logic and the CLI. The desktop and browser share a bundled HTML/CSS/JavaScript workspace. Swift and Apple frameworks provide native Mac controls, widgets, permissions, and platform services. Each architecture-specific installer DMG must fit within 5,000,000 bytes.
+- Rust owns portable phone logic and the CLI. The desktop and browser share a bundled HTML/CSS/JavaScript workspace. Small Objective-C adapters connect the Mac host to AppKit, the Share extension, Bluetooth and system permissions. Each architecture-specific installer DMG must fit within 5,000,000 bytes.
 - Local-only: peer-to-peer TLS on the local network, devices pinned by certificate fingerprint. No cloud, accounts, relays or telemetry.
 - Terminology: devices are "paired" (trusted) or "nearby" (discovered, unpaired); "Find Phone" rings the phone; "Commands" are user-defined Mac shell commands the phone can trigger.
 - Developer ID signing and notarization are pending.
 
 ## Main window design
 
-The device sidebar and its seven sections follow the Nearo HTML draft. Settings opens in the main window, and Device Settings opens its Devices tab. New sections should use the adaptive colors, original outline icons and shared controls in `Nearo/Web`. Use grouped surfaces for content and native Liquid Glass for floating actions, with the material fallback on macOS 15.
+The device sidebar and its seven sections follow the Nearo HTML draft. Settings opens in the main window, and Device Settings opens its Devices tab. New sections should use the adaptive colors, original outline icons and shared controls in `Nearo/Web`. The menu bar uses an AppKit popover. Its HTML controls follow the selected workspace theme.
 
 ## Brand Commitments
 
@@ -48,7 +48,7 @@ The device sidebar and its seven sections follow the Nearo HTML draft. Settings 
 ## Evidence on Hand
 
 - [Release measurements](docs/performance.md) document the build, architecture, environment and units.
-- [Feature inventory](docs/features.md) maps the interface to current screenshots and installation requirements.
+- [Feature inventory](docs/features.md) archives the original Mac interface captures.
 - No user testimonials, download counts, reviews or press exist. Do not invent them.
 
 ## Product Principles

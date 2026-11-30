@@ -1,80 +1,46 @@
-# Running Nearo without the native UI
+# Running Nearo without a window
 
-The service bundled in the Mac edition owns phone discovery, connections, pairing, plug-ins, message history, transfers, phone drives, widget publishing, browser access, and update checks. One service can serve several clients. Starting it from a terminal creates no Nearo window or menu bar item. Opening the native app attaches to it. Quitting the last client leaves the service running.
+The desktop and browser clients use the Rust host in `rust/desktop`. It owns each profile exclusively and handles peer discovery, mutual TLS, pairing, plugins, storage and the local workspace API. The shared protocol and data models live in `rust/core`. The window uses the system webview to display the assets in `Nearo/Web`.
 
-## Start and stop
-
-Build with `scripts/dev.sh --build-only`, then run the bundled CLI. Here is a shell function for the rest of these examples.
+## Browser and portable desktop
 
 ```sh
-nearo() { .build/Build/Products/Debug/Nearo.app/Contents/Helpers/nearo "$@"; }
-nearo service start
-nearo status --json
-nearo service stop
+cargo run --locked -p nearo-desktop -- --browser
 ```
 
-Use `nearo service run` to keep the service attached to a terminal and see startup errors. Ctrl-C stops it and drains its phone mounts. The installed CLI finds its enclosing app bundle. A CLI built with SwiftPM accepts an explicit bundle with `nearo service run --app /path/to/Nearo.app`. Quit a pre-service version of Nearo before starting the new one so it can release the phone connections.
+Open the link printed to the terminal on the same computer. Ctrl-C stops the host. The default development profile is `Nearo/desktop` in the current user’s local application data directory. Use `--profile-dir DIRECTORY` for a distinct identity and store. Adding `--local-only` restricts phone networking to loopback and disables clipboard monitoring.
 
-The runtime uses the existing macOS app identity, pairing store, and permissions. Phone features that use Bluetooth, the clipboard, notifications, Finder, or Accessibility require the appropriate macOS login session and permissions. A paired phone must also grant the corresponding Android permissions. Nearo can run with its window closed throughout a session. First-time macOS permission prompts still require user interaction.
+Windows and Linux packages include a `nearo` terminal client. It reads the current private link from the default profile. For a different host, set `NEARO_WORKSPACE_URL` to its private loopback link. Run `nearo --help` for supported commands. The terminal client uses the system curl executable.
 
-## Pair and operate a phone
-
-Find the device ID in `devices`. For pairing, compare the codes on both sides. An incoming request includes a challenge UUID in `status`.
+## Bundled macOS service
 
 ```sh
+scripts/dev.sh --build-only
+nearo() { .build/Build/Products/Debug/Nearo.app/Contents/Helpers/nearo "$@"; }
+nearo service start
 nearo devices --json
 nearo pair --device PHONE_ID
 nearo status
 nearo accept --device PHONE_ID --challenge CHALLENGE_UUID
-nearo state contacts --device PHONE_ID
-nearo state messages --device PHONE_ID --thread THREAD_ID
-nearo action sms --device PHONE_ID --id THREAD_ID --text 'See you soon'
-nearo action volume --device PHONE_ID --text 0.5
-nearo action remoteInput --device PHONE_ID --text '{"key":"Hello"}'
+nearo state messages --device PHONE_ID
+nearo action sms --device PHONE_ID --to '+15550101234' --text 'On my way'
+nearo send-files --device PHONE_ID "$PWD/photo.jpg"
 nearo files list --device PHONE_ID DCIM/Camera
-nearo photos preview --device PHONE_ID DCIM/Camera/photo.jpg --output photo.jpg
-nearo send-files --device PHONE_ID "$PWD/document.pdf"
-nearo state preferences --device PHONE_ID
-nearo setting receiveFolder "$HOME/Downloads" --device PHONE_ID
-nearo setting web true
 nearo web
+nearo service stop
 ```
 
-`state` prints JSON. Use it for calls, notifications, photos, transfers, commands, SIMs, media, drives, settings, web access, and updates. For ordinary shell access to phone files, run `nearo action mount --device PHONE_ID` and read the mount path from `nearo state drives`. The CLI browser and Finder share the configured SFTP or ADB transport. Use `nearo action eject --device PHONE_ID` to finish.
+Replace placeholders with IDs from the host. Check the verification codes on both ends before approving a pair request. For an installed app, use `/Applications/Nearo.app/Contents/Helpers/nearo`. Opening the desktop window attaches to a running service. When the window owns the service itself, quitting the app stops both. Closing the window keeps the Mac menu bar available.
 
-Actions return a nonzero exit status on rejection. Acknowledgement for a transfer or sync means the service accepted the request. Read its state for progress. The private browser link includes a credential. Treat its output accordingly.
+The private Unix socket checks the client’s UID and uses an exclusive owner lock. The bundled host reads the existing credentials from `~/Library/Application Support/Nearo` and maintains its Rust preferences under `Host/`. Device IDs and certificate pins survive the upgrade. Each connection and pairing has a separate lifetime so obsolete approvals and data transfers expire.
 
-## Code ownership
-
-| Location | Responsibilities |
-| --- | --- |
-| `Packages/NearoKit/Sources/NearoAPI` and `NearoCore` | Shared Swift device types and operations, the Swift SDK’s message-history API, storage and photo contracts. |
-| `Packages/NearoKit/Sources/LocalControl` | Versioned workspace snapshots, Swift clients for framed requests and replies, and service startup. |
-| `Nearo/Runtime` | Desktop service lifecycle, workspace commands and queries, state projection for native clients, and macOS presentation events. |
-| `Nearo/Network`, `Plugins`, `Services`, and `Files` | Protocol and macOS integrations used by the service. |
-| `Nearo/Views` and `Nearo/Web` | Shared HTML, CSS and JavaScript workspace, a local WebKit host, and native Mac presentation. The desktop window uses a private bridge even when browser access is disabled. Browser actions and CLI actions share the workspace command handler. |
-| `rust/src/control.rs`, `service.rs`, and `cli.rs` | Rust CLI, private IPC listener, peer ownership checks and framed responses. The SwiftPM CLI entry delegates to the same Rust executable. |
-| `rust/core` | Shared discovery, identity decoding, pairing decisions and verification codes, SMS, SIM routing, vCards, call history, clipboard and theme palettes. |
-| `rust/src/phone.rs` and `clipboard.rs` | C interfaces used by the Mac app and its protocol harness. |
-| `rust/desktop` | Standalone Rust desktop and browser host for macOS, Windows and Linux, including LAN transport, mutual TLS, trust persistence, file transfers, SFTP photos and the loopback workspace API. |
-
-The native client and the service run as separate processes from the same signed executable. The `--serve` entry point starts a macOS event loop without starting SwiftUI. Both processes currently link the macOS frameworks and share some observable model types. The local Unix socket accepts only the same user, in a private directory, and allows a single owner per profile. The native client sends commands to that socket and reads snapshots. It owns UI selection, drafts, windows, and file pickers. The optional browser listener stays on loopback.
-
-## Standalone host
-
-Run `cargo run --locked -p nearo-desktop -- --browser` to start the Rust service and open the printed link in a browser on that computer. Omit `--browser` to open the same assets in a desktop window. Each process owns its profile exclusively. Use `--profile-dir DIRECTORY` for an isolated identity and `--local-only` for loopback-only networking with clipboard monitoring disabled. The default standalone profile is `Nearo/desktop` in the OS's local application data directory. The native Mac edition continues to use its existing keychain, preferences, and private CLI socket.
-
-## Development profiles and tests
-
-The source-built `nearod` starts the full service by default. A named development profile runs the smaller protocol harness with a separate identity and store. Its loopback mode lets two real peers exercise the wire protocol on one Mac.
+## Verification
 
 ```sh
-cargo fetch --locked
-swift run --scratch-path .build/headless nearod --profile development --local-only
-swift run --scratch-path .build/headless nearo --profile development status
-swift test --package-path Packages/NearoKit
+cargo test --workspace --locked
 python3 scripts/test-headless.py
-xcodebuild test -scheme Nearo -destination 'platform=macOS' -parallel-testing-enabled NO
+scripts/test-updater.sh
+scripts/dev.sh --build-only
 ```
 
-The Xcode suite includes a native-client/CLI integration test against a separate service with synthetic phone data. The headless test covers discovery by address, TLS, pairing, disconnects, and actions in isolated profiles. It also pairs the standalone Rust service with the existing Mac peer. `cargo test --locked -p nearo-core -p nearo-desktop` includes an end-to-end Rust pairing, SMS and encrypted file-transfer test.
+The headless integration test runs loopback peers, the CLI and a browser client with temporary profiles. The Mac profile test generates a certificate and PKCS#12 file in the previous Mac format, reconnects a simulated pinned phone over TLS, rejects a changed certificate, and reopens a profile after forgetting a phone. The signed-update test uses a temporary certificate and sealed app bundles. On macOS, `NEARO_TEST_FINDER=1 cargo test -p nearo-desktop shared_folder_honors` also mounts the test phone’s temporary storage through the system WebDAV client, reads a file and ejects the volume. Bluetooth and handset permission prompts require physical hardware.

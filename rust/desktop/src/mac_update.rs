@@ -103,9 +103,38 @@ fn latest(dir: &Path) -> Result<Option<Release>> {
         digest: digest.to_ascii_lowercase(),
     }))
 }
-pub fn check() -> Result<Value> {
+pub fn check(shared: &crate::workspace::Shared) -> Result<Value> {
     let dir = tempfile::tempdir()?;
-    Ok(serde_json::json!({"available":latest(dir.path())?.map(|r|r.version)}))
+    let available = latest(dir.path())?.map(|r| r.version);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs();
+    shared.lock().unwrap().profile.update(|p| {
+        p.available_update = available.clone();
+        p.last_update_check = now;
+    })?;
+    Ok(serde_json::json!({"available":available}))
+}
+pub(crate) async fn schedule(shared: crate::workspace::Shared) {
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    loop {
+        let due = {
+            let ws = shared.lock().unwrap();
+            let prefs = &ws.profile.prefs;
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            prefs.auto_update.unwrap_or(true)
+                && now.saturating_sub(prefs.last_update_check) >= 86400
+        };
+        if due {
+            let state = shared.clone();
+            let _ = tokio::task::spawn_blocking(move || check(&state)).await;
+        }
+        tokio::time::sleep(Duration::from_secs(3600)).await;
+    }
 }
 fn signing_cert(bundle: &Path) -> Result<Vec<u8>> {
     let dir = tempfile::tempdir()?;

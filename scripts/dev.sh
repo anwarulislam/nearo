@@ -4,7 +4,7 @@
 # closing the window (or Ctrl+C) quits the app with it.
 #
 #   scripts/dev.sh                      build and run attached
-#   scripts/dev.sh -NearoDemoData       app arguments pass through
+#   scripts/dev.sh -- --profile-dir DIR  app arguments pass through
 #   scripts/dev.sh --watch              rebuild + restart on source changes
 #   scripts/dev.sh --build-only         build and verify the app bundle, then exit
 #   scripts/dev.sh --detach             launch detached and return

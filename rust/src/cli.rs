@@ -348,7 +348,7 @@ fn run() -> Result<()> {
     Ok(())
 }
 
-fn main() {
+pub(super) fn main() {
     if let Err(error) = run() {
         eprintln!("{error}");
         std::process::exit(1);

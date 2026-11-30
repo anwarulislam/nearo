@@ -1,9 +1,8 @@
 //! Native effects for authenticated phone packets. Protocol state stays in Workspace.
-use crate::{network::Network, profile::Result};
+use crate::profile::Result;
 use nearo_core::protocol::packet;
 use serde_json::{json, Value};
-use std::{ffi::CString, process::Command, sync::Arc};
-use uuid::Uuid;
+use std::{ffi::CString, process::Command};
 
 extern "C" {
     fn nearo_notice(
@@ -13,7 +12,16 @@ extern "C" {
         remove: bool,
     );
     fn nearo_ring();
-    fn nearo_input(packet: *const std::ffi::c_char);
+    fn nearo_pointer(
+        dx: f64,
+        dy: f64,
+        scroll: bool,
+        button: u8,
+        clicks: u8,
+        hold: bool,
+        release: bool,
+    );
+    fn nearo_key(code: i32, text: *const std::ffi::c_char, modifiers: u8);
 }
 pub const INCOMING: &[&str] = &[
     "kdeconnect.findmyphone.request",
@@ -68,7 +76,7 @@ fn volume(body: &Value) -> Result<Value> {
         json!({"sinkList":[{"name":"default","description":"Mac audio","volume":level,"muted":muted,"maxVolume":100,"enabled":true}]}),
     )
 }
-fn media(args: &[&str]) -> Result<Vec<u8>> {
+pub(crate) fn media(args: &[&str]) -> Result<Vec<u8>> {
     let exe = std::env::current_exe()?;
     let contents = exe
         .parent()
@@ -125,7 +133,63 @@ fn battery() -> Result<Value> {
         .unwrap_or(100);
     Ok(json!({"currentCharge":charge,"isCharging":data.contains("AC Power"),"thresholdEvent":0}))
 }
-fn handle(id: &str, kind: &str, body: &Value, sync_notifications: bool) -> Result<Option<Value>> {
+fn input(body: &Value) {
+    let delta = |k: &str| body[k].as_f64().unwrap_or(0.).clamp(-32767., 32767.);
+    let flag = |k: &str| nearo_core::protocol::flag(&body[k]);
+    let button = if flag("rightclick") {
+        1
+    } else if flag("middleclick") {
+        2
+    } else {
+        0
+    };
+    let clicks = if flag("doubleclick") {
+        2
+    } else {
+        u8::from(button != 0 || flag("singleclick"))
+    };
+    unsafe {
+        nearo_pointer(
+            delta("dx"),
+            delta("dy"),
+            flag("scroll"),
+            button,
+            clicks,
+            flag("singlehold"),
+            flag("singlerelease"),
+        );
+    }
+    const KEYS: [i32; 15] = [
+        -1, 51, 48, 36, 123, 126, 124, 125, 116, 121, 115, 119, 36, 117, 53,
+    ];
+    let code = body["specialKey"]
+        .as_u64()
+        .and_then(|n| usize::try_from(n).ok())
+        .and_then(|n| KEYS.get(n))
+        .copied()
+        .unwrap_or(-1);
+    let raw = body["key"].as_str().unwrap_or("");
+    if code < 0 && (raw.is_empty() || raw.len() > 4096) {
+        return;
+    }
+    let Ok(text) = CString::new(raw) else {
+        return;
+    };
+    let modifiers = ["ctrl", "alt", "shift", "super"]
+        .iter()
+        .enumerate()
+        .fold(0, |bits, (i, k)| bits | (u8::from(flag(k)) << i));
+    unsafe {
+        nearo_key(code, text.as_ptr(), modifiers);
+    }
+}
+
+pub(crate) fn handle(
+    id: &str,
+    kind: &str,
+    body: &Value,
+    _sync_notifications: bool,
+) -> Result<Option<Value>> {
     let result = match kind {
         "kdeconnect.findmyphone.request" => {
             unsafe { nearo_ring() };
@@ -138,19 +202,6 @@ fn handle(id: &str, kind: &str, body: &Value, sync_notifications: bool) -> Resul
                 body["message"].as_str().unwrap_or("Ping from your phone"),
                 false,
             );
-            return Ok(None);
-        }
-        "kdeconnect.notification" if sync_notifications => {
-            if let Some(n) = nearo_core::notifications::notice(body, 0.) {
-                if n["silent"] != true || n["cancel"] == true {
-                    notify(
-                        &format!("{id}-{}", n["id"].as_str().unwrap_or("")),
-                        n["title"].as_str().unwrap_or("Phone notification"),
-                        n["body"].as_str().unwrap_or(""),
-                        n["cancel"] == true,
-                    );
-                }
-            }
             return Ok(None);
         }
         "kdeconnect.telephony" => {
@@ -183,10 +234,7 @@ fn handle(id: &str, kind: &str, body: &Value, sync_notifications: bool) -> Resul
         "kdeconnect.mpris.request" => packet("kdeconnect.mpris", playback(body)?),
         "kdeconnect.battery.request" => packet("kdeconnect.battery", battery()?),
         "kdeconnect.presenter" | "kdeconnect.mousepad.request" => {
-            let input = CString::new(serde_json::to_vec(body)?)?;
-            unsafe {
-                nearo_input(input.as_ptr());
-            }
+            input(body);
             if body["sendAck"] == true {
                 let mut echo = body.clone();
                 echo["isAck"] = true.into();
@@ -198,45 +246,4 @@ fn handle(id: &str, kind: &str, body: &Value, sync_notifications: bool) -> Resul
         _ => return Ok(None),
     };
     Ok(Some(result))
-}
-pub fn dispatch(net: &Arc<Network>, id: &str, generation: Uuid, epoch: Uuid, value: &Value) {
-    let kind = value["type"].as_str().unwrap_or("");
-    if net.local
-        || !(INCOMING.contains(&kind)
-            || matches!(
-                kind,
-                "kdeconnect.telephony"
-                    | "kdeconnect.ping"
-                    | "kdeconnect.share.request"
-                    | "kdeconnect.notification"
-            ))
-    {
-        return;
-    }
-    // Keep native requests bounded, including while a system service is unavailable.
-    let Ok(permit) = net.effects.clone().try_acquire_owned() else {
-        return;
-    };
-    let (net, id, kind, body) = (
-        net.clone(),
-        id.to_owned(),
-        kind.to_owned(),
-        value["body"].clone(),
-    );
-    tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        let enabled = {
-            let ws = net.state.lock().unwrap();
-            if !ws.session_matches(&id, generation) || ws.live[&id].tx.epoch != epoch {
-                return;
-            }
-            ws.profile.prefs.paired[&id].notifications
-        };
-        if let Ok(Some(reply)) = handle(&id, &kind, &body, enabled) {
-            let ws = net.state.lock().unwrap();
-            if ws.session_matches(&id, generation) && ws.live[&id].tx.epoch == epoch {
-                let _ = ws.live[&id].tx.try_send(reply);
-            }
-        }
-    });
 }

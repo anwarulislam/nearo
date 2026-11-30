@@ -152,7 +152,9 @@ window.nearoReply = (id,error) => {
   if(error) request.reject(new Error(error)); else request.resolve();
 };
 async function act(name, args = {}) {
-  if (window.nearoApp && ["saveCommand","deleteCommand","duplicateCommand","openBrowser"].includes(name)) {
+  const target = snapshot.devices?.find(phone => phone.id === (args.device || d.id));
+  if (target?.online) args = {generation:target.generation, pairing:target.pairing, ...args};
+  if (window.nearoApp && ((name==="setting" && ["method","adb","shortcuts","awayLock","login","mount","notificationsPermission","accessibilityPermission"].includes(args.id)) || ["saveCommand","deleteCommand","duplicateCommand","receiveFolder","openBrowser"].includes(name))) {
     const ticket=++nextDesktopRequest;
     return new Promise((resolve,reject)=>{
       desktopRequests.set(ticket,{resolve,reject});
@@ -301,8 +303,8 @@ function overview() {
     ["Ring", "ring", "ring"],
     ["Clipboard", "clipboard", "clipboard"],
     ["Send Files", "send", "sendFiles"],
-    ...(!snapshot.platform ? [["Phone Drive", "drive", info.drive === "Mounted" ? "finder" : "files"]] : []),
-    ...(desktop && d.canInput ? [["Remote Input", "phone", "remoteWindow"]] : []),
+    ...(!snapshot.platform || snapshot.platform === "macos" ? [["Phone Drive", "drive", info.drive === "Mounted" ? "finder" : "files"]] : []),
+    ...(d.canInput ? [["Remote Input", "phone", "remoteWindow"]] : []),
   ];
   return `<div class="overview-native"><section class="device-summary"><div class="device-art" aria-hidden="true"><div class="mac-phone"><div class="mac-screen"><span class="camera-dot"></span><span class="phone-time"></span><div class="wallpaper-shape one"></div><div class="wallpaper-shape two"></div>${info.wallpaper ? img(imagePath("wallpaper", "", info.wallpaper)) : ""}<div class="phone-home"></div></div></div></div>
         <div class="device-description"><div class="hero-kicker">${dot(d.online)}${esc(
@@ -369,7 +371,7 @@ function overview() {
           media.title
             ? group(
                 "Now Playing",
-                `<div class="pad"><b>${esc(media.title)}</b><p class="readout">${esc(
+                `<div class="pad">${media.artwork ? img(imagePath("artwork",media.artwork)) : ""}<b>${esc(media.title)}</b><p class="readout">${esc(
                   [media.artist, media.album].filter(Boolean).join(" · ")
                 )}</p><div class="actionrow mt">${button("Previous", null, "previous")}${button(
                   media.playing ? "Pause" : "Play",
@@ -562,7 +564,7 @@ function photos() {
       "saveSelection",
       "",
       "primary",
-      !state.selection.size
+      !state.selection.size || !d.online
     )}</div>
         <p class="meta">${info.loading ? "Scanning…" : info.problem ? esc(info.problem) : list.length + " photos"}</p><div class="gallery">${list
       .slice(0, state.limit)
@@ -588,7 +590,7 @@ function files() {
   if (snapshot.platform) {
     const rows = (info.transfers || []).map(t =>
       `<div class="transfer"><span class="tile-icon">${icon("file")}</span><div class="grow"><b>${esc(t.name)}</b><small>${esc(t.size)} · ${esc(t.direction)}</small></div><small>${esc(t.status)}</small></div>`);
-    return head("Files", "Send files and receive them in Downloads/Nearo.", button("Choose files", "plus", "sendFiles", "", "primary", !d.online)) +
+    return head("Files", "Send files and review received transfers.", button("Choose files", "plus", "sendFiles", "", "primary", !d.online)) +
       (snapshot.platform==="macos" && d.online ? group("Phone drive",info.drive==="Mounted" ? button("Show in Finder","folder","finder") + button("Eject","close","eject") : button(info.drive==="Mounting"?"Mounting…":"Mount drive","drive","mount","","",info.drive==="Mounting")) : "") +
       group("Transfer activity", rows.join("") || empty("No transfers yet"));
   }
@@ -746,6 +748,9 @@ function settings() {
         body = group("This computer", pref("Name", button(s.mac, "edit", "renameMac")) +
           toggle("Reduce motion", "reduceMotion", s.reduceMotion) + toggle("Find devices over Tailscale", "tailscale", s.tailscale)) +
           group("Identity", pref("Device ID", esc(s.identity)) + pref("Certificate", esc(s.fingerprint)) + pref("Listening on", esc(s.port)));
+        body += group("Notifications",toggle("Copy verification codes automatically","copyCodes",s.copyCodes));
+        if (snapshot.platform==="macos" && window.nearoApp) body += group("This Mac",toggle("Open at login","login",s.login) + toggle("Lock this Mac when your phone leaves","awayLock",s.awayLock) + toggle("Mount connected phones in Finder","mount",s.mount) + toggle("Share Apple Shortcuts with paired phones","shortcuts",s.shortcuts) + toggle("Show incoming calls in a floating card","callCard",s.callCard) + toggle("Pause media during calls","pauseCalls",s.pauseCalls));
+        if (snapshot.platform==="macos" && window.nearoApp) body += group("Permissions",pref("Notifications",button("Allow…","bell","permission","notificationsPermission")) + pref("Accessibility",s.accessibility ? "Allowed" : button("Allow…","settings","permission","accessibilityPermission")));
         if (window.nearoApp) body += group("Browser workspace",button("Open in browser","link","openBrowser"));
         break;
       }
@@ -774,9 +779,11 @@ function settings() {
             group(
               p.name,
               toggle("Share clipboard", "deviceClipboard", p.clipboard, p.id) +
+                (window.nearoApp ? selectPref("Storage connection","method",p.method || "sftp",["sftp","adb"],p.id) +
+                  (p.method==="adb" ? pref("Wireless debugging address",button(p.adb||"Set address",null,"adb",p.id)) : "") : "") +
                 toggle("Show phone notifications", "deviceNotifications", p.notifications, p.id) +
-                (desktop ? pref("Receive files in", esc(p.receiveFolder) + button("Choose folder…", "folder", "receiveFolder", p.id) +
-                  (p.customFolder ? button("Reset", null, "resetFolder", p.id) : "")) : "") +
+                ((window.nearoApp || desktop) ? pref("Receive files in", esc(p.receiveFolder || "Downloads/Nearo") + button("Choose folder…", "folder", "receiveFolder", p.id) +
+                  (p.customFolder || p.receiveFolder ? button("Reset", null, "resetFolder", p.id) : "")) : "") +
                 (p.paired ? pref("Paired", esc(date(p.paired))) : "") +
                 pref("Pairing", button("Unpair…", "link", "unpair", p.id))
             )
@@ -826,7 +833,7 @@ function settings() {
         "Nearo",
         pref("Version", esc(s.version)) +
           pref("Author", "Anwarul Islam") +
-          (snapshot.platform === "macos" ? pref("Software update",button("Check now","refresh","checkMacUpdate")) : snapshot.platform ? "" : toggle("Check for updates automatically", "autoUpdate", s.autoUpdate) +
+          (snapshot.platform === "macos" ? toggle("Check for updates automatically","autoUpdate",s.autoUpdate) + pref("Software update",button("Check now","refresh","checkMacUpdate")) : snapshot.platform ? "" : toggle("Check for updates automatically", "autoUpdate", s.autoUpdate) +
           pref("Software update", button("Check now", "refresh", "permission", "checkUpdate")))
       );
       break;
@@ -862,6 +869,10 @@ function renderMenu() {
     `<button class="menu-pill ${compact ? "compact" : ""}" title="${esc(name)}" aria-label="${esc(name)}" data-action="${action}"><span>${icon(glyph)}</span>${compact ? "" : `<strong>${esc(name)}${subtitle ? `<small>${esc(subtitle)}</small>` : ""}</strong>`}</button>`;
   const content = $("content");
   let html = "";
+  const media = info.media || {};
+  const transport = () => '<div class="menu-transport">' + [
+    ["Previous","previous","previous"],[media.playing ? "Pause" : "Play",media.playing ? "pause" : "play","playPause"],["Next","next","next"]
+  ].map(([label,glyph,cmd])=>ib(label,glyph,cmd,!media.player)).join("") + '</div>';
   const nearby = snapshot.devices.filter(p => p.status === "Nearby");
   const pair = snapshot.request;
   if (pair) html += `<section><b>Pair with ${esc(pair.name)}?</b><p>Verification code ${esc(pair.code)}</p>${button("Accept","check","acceptPair",pair.id)} ${button("Decline","close","declinePair",pair.id)}</section>`;
@@ -872,20 +883,27 @@ function renderMenu() {
       if (phone.awaiting) html += `<p>Verification code ${esc(phone.pairCode)}</p>`;
       else if (phone.status === "Nearby") html += button("Pair","link","menuPair",phone.id);
     }
-    html += control("Refresh devices","refresh","discover");
+    html += control("Refresh devices","refresh","discover") + control("Open Nearo on Web","link","menuBrowser");
   } else if (menuPage === "media" && d.online) {
     html += control(d.name, "chevron","menuBack");
-    html += `<section><strong>${esc(info.media?.title || "No media playing")}</strong><p>${esc(info.media?.artist)}</p>${button("Previous",null,"previous")} ${button(info.media?.playing ? "Pause" : "Play","play","playPause")} ${button("Next",null,"next")}</section>`;
+    html += `<section class="menu-media-detail"><strong>${esc(media.title || "Not Playing")}</strong><small>${esc(media.artist)}</small>
+      <label>Playback position<input type="range" id="menu-seek" min="0" max="${Number(media.length)||0}" value="${Number(media.pos)||0}" ${media.canSeek && media.length ? "" : "disabled"}></label>
+      ${transport()}<label>Volume<input type="range" id="volume" min="0" max="1" step="0.01" value="${Number(media.volume)||0}" ${media.canSetVolume ? "" : "disabled"}></label></section>`;
   } else {
-    html += control(d.name || "No Devices","phone","menuDevices",d.id ? [d.status,d.battery != null ? d.battery+"%" : "", d.network].filter(Boolean).join(" · ") : "Open KDE Connect on your phone to pair.");
+    if (d.id && d.status !== "Nearby") {
+      html += `<div class="menu-pill menu-header"><button class="menu-phone" data-action="menuWorkspace" aria-label="Open ${esc(d.name)} in Nearo">${icon("phone")}</button><button class="menu-title" data-action="menuDevices" aria-label="Switch device"><strong>${esc(d.name)}</strong>
+        <small>${dot(d.online)} ${esc(d.status)} ${d.battery!=null ? icon("battery")+" "+esc(d.battery)+"%" : ""} ${esc(d.network)}</small></button></div>`;
+    } else html += control("No Devices","phone","menuDevices","Open KDE Connect on your phone to pair.");
     if (d.online) {
-      html += `<div class="menu-grid">${control("Ring","ring","ring","",true)}${control("Clipboard","clipboard","menuClipboard","",true)}${control("Send Files","send","sendFiles")}<button class="media-tile" data-action="menuMedia">${icon("play")}<strong>${esc(info.media?.title || "Now Playing")}</strong><small>${esc(info.media?.artist)}</small></button></div>`;
+      html += `<div class="menu-grid">${control("Ring","ring","ring","",true)}${control("Clipboard","clipboard","menuClipboard","",true)}${control("Send Files","send","sendFiles")}<div class="media-tile"><button data-action="menuMedia" aria-label="Now Playing"><span class="menu-art">${media.artwork ? img(imagePath("artwork",media.artwork)) : icon("note")}</span><strong>${esc(media.title || "Not Playing")}</strong><small>${esc(media.artist)}</small></button>${transport()}</div></div>`;
       if (d.canLock) html += control("Lock","lock","lock");
     }
-    if (nearby.length) html += control("Nearby devices","nearby","menuDevices",nearby.map(p=>p.name).join(", "));
+    if (nearby.length) html += `<section class="menu-nearby"><small>Nearby</small>${nearby.map(p=>`<div>${icon("phone")}<span>${esc(p.name)}</span>${p.awaiting ? esc(p.pairCode) : button("Pair",null,"menuPair",p.id)}</div>`).join("")}</section>`;
+    if (snapshot.availableUpdate) html += control("Update to Nearo " + snapshot.availableUpdate + "…","download","checkMacUpdate");
     html += `<div class="menu-footer">${control("Open Nearo","monitor","menuWorkspace")}${control("Settings","settings","menuSettings","",true)}${control("Quit Nearo","power","menuQuit","",true)}</div>`;
   }
   replace(content, html);
+  watchImages();
   menuBridge.postMessage({action:"resize",height:content.offsetHeight,online:snapshot.devices.some(p=>p.online),phones:snapshot.devices.filter(p=>p.online).map(({id,name,generation})=>({id,name,generation}))});
 }
 function render() {
@@ -1137,14 +1155,57 @@ function preview(id) {
       "",
       index === 0
     )}${button("Next", null, "preview", photos[index + 1]?.id, "", index === photos.length - 1)}${button(
-      "Save to Downloads",
+      "Save photo",
       "download",
       "savePhoto",
-      p.id
+      p.id, "", !d.online
     )}</div>`
   );
   $("modal").dataset.photoId = p.id;
   $("modal").dataset.revision = p.revision;
+}
+function remoteInput() {
+  const device = d.id, generation = d.generation, pairing = d.pairing;
+  dialog("Remote Input", '<button type="button" class="remote-pad" id="remote-pad">Click to control the phone pointer</button><p>Press Escape or Option-X to release the pointer.</p>' +
+    field("Send text","text",""), "Send text", v => send({key:v.text}));
+  const pad = $("remote-pad"), modal = $("modal");
+  async function send(body) {
+    await act("remoteInput",{device,generation,pairing,text:JSON.stringify(body)});
+  }
+  const report = body => send(body).catch(error => {
+    if (document.pointerLockElement === pad) document.exitPointerLock();
+    modal.querySelector(".error").textContent = error.message;
+  });
+  const listeners = new AbortController(), options = {signal:listeners.signal};
+  let dx=0, dy=0, timer=0;
+  const locked = () => document.pointerLockElement === pad;
+  const release = () => { if (locked()) document.exitPointerLock(); };
+  modal.addEventListener("close",()=>{ release(); clearTimeout(timer); listeners.abort(); },{once:true});
+  pad.addEventListener("click",async () => {
+    if (locked()) return;
+    try { await pad.requestPointerLock(); } catch { modal.querySelector(".error").textContent = "Pointer capture is unavailable in this window."; }
+  },options);
+  document.addEventListener("pointerlockchange",()=>{ pad.textContent=locked() ? "Controlling the phone pointer" : "Click to control the phone pointer"; },options);
+  document.addEventListener("mousemove", e=>{
+    if (!locked()) return;
+    dx+=e.movementX; dy+=e.movementY;
+    if (!timer) timer=setTimeout(()=>{ if (locked() && (dx || dy)) report({dx,dy}); dx=dy=timer=0; },24);
+  },options);
+  document.addEventListener("mousedown",e=>{
+    if (!locked()) return;
+    const key=["singleclick","middleclick","rightclick"][e.button];
+    if (key) {e.preventDefault();report({[key]:true});}
+  },options);
+  pad.addEventListener("contextmenu",e=>e.preventDefault(),options);
+  pad.addEventListener("wheel",e=>{if (locked()) { e.preventDefault();report({scroll:true,dx:e.deltaX,dy:e.deltaY}); }},{...options,passive:false});
+  const special = {Backspace:1,Tab:2,Enter:12,ArrowLeft:4,ArrowUp:5,ArrowRight:6,ArrowDown:7,PageUp:8,PageDown:9,Home:10,End:11,Delete:13};
+  document.addEventListener("keydown",e=>{
+    if (!locked()) return;
+    e.preventDefault();
+    if (e.key === "Escape" || (e.altKey && e.code === "KeyX")) { release(); return; }
+    const key=special[e.key] ? {specialKey:special[e.key]} : e.key.length===1 ? {key:e.key} : null;
+    if (key) report({...key,ctrl:e.ctrlKey,alt:e.altKey,shift:e.shiftKey,super:e.metaKey});
+  },options);
 }
 async function action(name, id, el) {
   const device = d.id;
@@ -1159,18 +1220,19 @@ async function action(name, id, el) {
     }
     case "menuBack": case "menuDevices": case "menuMedia":
       menuPage = {menuBack:"controls",menuDevices:"devices",menuMedia:"media"}[name]; renderMenu(); return;
-    case "menuWorkspace": case "menuSettings": case "menuQuit":
-      menuBridge.postMessage({action:{menuWorkspace:"workspace",menuSettings:"settings",menuQuit:"quit"}[name]}); return;
+    case "menuWorkspace": case "menuSettings": case "menuQuit": case "menuBrowser":
+      menuBridge.postMessage({action:{menuWorkspace:"workspace",menuSettings:"settings",menuQuit:"quit",menuBrowser:"browser"}[name],device}); return;
     case "menuPair": await run("pair",{device:id}); return;
     case "menuClipboard": await run("sendClipboard",{device}); return;
     case "sendFiles":
       if (snapshot.platform) {
         const picker = document.createElement("input");
+        const {generation, pairing} = d;
         picker.type = "file"; picker.multiple = true;
         picker.addEventListener("change", async () => {
           try {
             for (const file of picker.files) {
-              const query = new URLSearchParams({device, name: file.name});
+              const query = new URLSearchParams({device, name: file.name, generation, pairing});
               await api("/api/upload?" + query, {method: "POST", body: file});
             }
             await refresh();
@@ -1182,11 +1244,16 @@ async function action(name, id, el) {
     case "receiveFolder":
     case "resetFolder":
       if (desktop) await run(name, {device: id});
+      else if (window.nearoApp) {
+        if (name === "resetFolder") await run("receiveFolder",{device:id,value:""});
+        else dialog("Receive files in",field("Folder path","folder",snapshot.settings.paired.find(p=>p.id===id)?.receiveFolder || ""), "Save",
+          v=>run("receiveFolder",{device:id,value:v.folder.trim()}));
+      }
       return;
     case "openBrowser":
       if (window.nearoApp || desktop) await act(name);return;
     case "remoteWindow":
-      if (desktop) await act(name);
+      if (desktop) await act(name); else remoteInput();
       return;
     case "back":
       navigate("Overview");
@@ -1252,11 +1319,11 @@ async function action(name, id, el) {
         count++;
         render();
       }
-      toast(count + " saved to Downloads");
+      toast(count + " photos saved");
       return;
     }
     case "savePhoto":
-      await run("savePhoto", { device, id, value: info.photos?.find(p => p.id === id)?.revision }, "Saved to Downloads");
+      await run("savePhoto", { device, id, value: info.photos?.find(p => p.id === id)?.revision }, "Photo saved");
       return;
     case "copy":
       if (desktop) {
@@ -1376,7 +1443,7 @@ async function action(name, id, el) {
         "Wireless debugging",
         field("Address", "text", snapshot.settings.paired.find((p) => p.id === id)?.adb),
         "Save",
-        (v) => setting("adb", "", { device: id, text: v.text })
+        (v) => setting("adb", v.text.trim(), { device: id, text: v.text.trim() })
       );
       return;
     case "toggle":
@@ -1431,7 +1498,13 @@ async function action(name, id, el) {
 }
 document.addEventListener("click", async (e) => {
   const phone = e.target.closest("[data-menu-device]");
-  if (phone && menuBridge) { menuPage = "controls"; navigate("Overview",phone.dataset.menuDevice); return; }
+  if (phone && menuBridge) {
+    const id=phone.dataset.menuDevice;
+    if (snapshot.devices.some(p=>p.id===id && p.online)) {
+      try { await act("selectDevice",{device:id}); } catch(err) { toast(err.message); return; }
+    }
+    menuPage = "controls"; navigate("Overview",id); return;
+  }
   const el = e.target.closest("[data-action],[data-page],[data-device]");
   if (!el || el.disabled || el.dataset.busy) return;
   if (el.dataset.page) {
@@ -1478,6 +1551,7 @@ document.addEventListener("change", async (e) => {
         value: e.target.value,
         device: e.target.dataset.target || d.id,
       });
+    if (e.target.id === "menu-seek") await run("seek",{text:e.target.value});
     if (e.target.id === "volume") await run("volume", { text: e.target.value });
   } catch (error) {
     toast(error.message);
@@ -1509,7 +1583,7 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) refresh();
 });
 async function poll() {
-  if (!document.hidden || !lastView) await refresh();
+  if (menuBridge || !document.hidden || !lastView) await refresh();
   setTimeout(poll, 3500);
 }
 poll();
