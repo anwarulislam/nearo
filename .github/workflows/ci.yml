@@ -37,14 +37,9 @@ jobs:
         if: matrix.arch == 'arm64'
         run: cargo test --workspace --locked
 
-      - name: Test the device API without an app host
+      - name: Test isolated phone sessions
         if: matrix.arch == 'arm64'
-        run: swift test --package-path Packages/NearoKit
+        run: python3 scripts/test-headless.py
 
-      - name: Build Nearo (${{ matrix.arch }})
-        run: |
-          xcodebuild -project Nearo.xcodeproj -scheme Nearo -configuration Release \
-            -destination 'generic/platform=macOS' \
-            ARCHS="${{ matrix.arch }}" ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            build -quiet
+      - name: Build and verify the Mac app
+        run: scripts/build-mac.sh Release "${{ matrix.arch }}" "$RUNNER_TEMP/Nearo.app"

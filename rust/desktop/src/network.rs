@@ -28,6 +28,8 @@ pub struct Network {
     pub(crate) state: Shared,
     pub(crate) config: Config,
     slots: Arc<Semaphore>,
+    #[cfg(target_os="macos")]
+    pub(crate) effects: Arc<Semaphore>,
     udp: UdpSocket,
     port: u16,
     pub(crate) local: bool,
@@ -66,6 +68,8 @@ impl Network {
         let net = Arc::new(Self {
             state,
             config,
+            #[cfg(target_os="macos")]
+            effects:Arc::new(Semaphore::new(8)),
             slots: Arc::new(Semaphore::new(24)),
             transfers: Arc::new(Semaphore::new(4)),
             downloads,
@@ -87,6 +91,8 @@ impl Network {
                 tokio::select! {
                     _ = interval.tick(), if !this.local => {
                         let _ = this.announce(SocketAddr::from((Ipv4Addr::BROADCAST, PORT))).await;
+                        let hosts=this.state.lock().unwrap().profile.prefs.known_hosts.clone();
+                        for ip in hosts {let _=this.announce((ip,PORT).into()).await;}
                     }
                     result = this.udp.recv_from(&mut buf) => {
                         let Ok((n, src)) = result else { break };
@@ -101,6 +107,12 @@ impl Network {
                 }
             }
         });
+        if !local {
+            let discovery=net.clone();
+            tokio::spawn(async move {
+                if let Err(error)=crate::discovery::browse(discovery).await { eprintln!("Bonjour discovery unavailable: {error}"); }
+            });
+        }
         Ok(net)
     }
     pub fn port(&self) -> u16 {
@@ -239,6 +251,11 @@ impl Network {
             let mut full = local;
             full["incomingCapabilities"] = json!(crate::workspace::INCOMING);
             full["outgoingCapabilities"] = json!(crate::workspace::OUTGOING);
+            #[cfg(target_os="macos")]
+            {
+                full["incomingCapabilities"].as_array_mut().unwrap().extend(crate::mac_plugins::INCOMING.iter().map(|v|json!(v)));
+                full["outgoingCapabilities"].as_array_mut().unwrap().extend(crate::mac_plugins::OUTGOING.iter().map(|v|json!(v)));
+            }
             framed
                 .send(packet("kdeconnect.identity", full).to_string())
                 .await?;
@@ -275,6 +292,8 @@ impl Network {
                         } else {
                             let mut ws = self.state.lock().unwrap();
                             if !ws.live.get(&id).is_some_and(|link| link.generation == generation) { break; }
+                            #[cfg(target_os="macos")]
+                            if ws.session_matches(&id,generation) {crate::mac_plugins::dispatch(&self,&id,generation,&value);}
                             ws.receive(&id, value)?;
                         }
                     }

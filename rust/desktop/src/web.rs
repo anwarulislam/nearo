@@ -46,6 +46,9 @@ pub async fn serve(shared: Shared, network: Arc<Network>) -> Result<String> {
         .route("/api/image", get(image))
         .route("/api/upload", post(upload))
         .route("/api/state", get(api))
+        .route("/api/v1/status", get(service_status))
+        .route("/api/v1/devices", get(service_status))
+        .route("/api/v1/command", post(service_action))
         .route("/api/action", post(api))
         .fallback(get(asset))
         .layer(DefaultBodyLimit::max(131072))
@@ -90,7 +93,7 @@ async fn asset(State(app): State<Web>, headers: HeaderMap, uri: Uri) -> Response
         return error(StatusCode::FORBIDDEN, "Invalid host");
     }
     let (mime, bytes): (&str, &'static [u8]) = match uri.path() {
-        "/" => (
+        "/" | "/menu" => (
             "text/html; charset=utf-8",
             include_bytes!("../../../Nearo/Web/NearoWeb.html"),
         ),
@@ -154,6 +157,13 @@ async fn api(
     };
     let result: Result<()> = async {
         match a["name"].as_str() {
+            Some("sendClipboard") => {
+                let text = arboard::Clipboard::new()?.get_text()?;
+                app.shared
+                    .lock()
+                    .unwrap()
+                    .action(&json!({"name":"clipboard","device":a["device"],"text":text}))
+            }
             Some("savePhoto") => {
                 let device = a["device"].as_str().ok_or("Choose a phone")?.to_owned();
                 let (generation, library) = app.photo_library(&device)?;
@@ -287,5 +297,49 @@ async fn upload(
     match result {
         Ok(()) => Json(json!({})).into_response(),
         Err(e) => error(StatusCode::BAD_REQUEST, &e.to_string()),
+    }
+}
+
+async fn service_status(State(app): State<Web>, uri: Uri, headers: HeaderMap) -> Response {
+    if !app.allowed(&headers) {
+        return error(StatusCode::FORBIDDEN, "Invalid host");
+    }
+    if !app.authorized(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "Open the private Nearo workspace");
+    }
+    let mut ws = app.shared.lock().unwrap();
+    let mut snapshot = ws.snapshot("", "Overview", "", app.network.port());
+    if uri.path().ends_with("/devices") {
+        return Json(snapshot["devices"].take()).into_response();
+    }
+    Json(json!({"identity":ws.profile.identity.id,"port":app.network.port(),"challenges":ws.challenges(),"devices":snapshot["devices"]})).into_response()
+}
+async fn service_action(
+    State(app): State<Web>,
+    headers: HeaderMap,
+    Json(arg): Json<Value>,
+) -> Response {
+    if !app.allowed(&headers) || !app.same_origin(&headers) {
+        return error(StatusCode::FORBIDDEN, "Invalid origin");
+    }
+    if !app.authorized(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "Open the private Nearo workspace");
+    }
+    let mut ws = app.shared.lock().unwrap();
+    let id = arg["device"].as_str().unwrap_or("");
+    let result = match arg["action"].as_str() {
+        Some("accept" | "decline") => ws.answer_challenge(
+            id,
+            arg["challenge"].as_str().unwrap_or(""),
+            arg["action"] == "accept",
+        ),
+        Some("ring" | "pair" | "clipboard") => {
+            ws.action(&json!({"name":arg["action"],"device":id,"text":arg["text"]}))
+        }
+        _ => Err("Unsupported browser action".into()),
+    };
+    match result {
+        Ok(()) => Json(json!({})).into_response(),
+        Err(e) => error(StatusCode::CONFLICT, &e.to_string()),
     }
 }

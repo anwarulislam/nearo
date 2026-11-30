@@ -9,7 +9,7 @@
 #   scripts/dev.sh --build-only         build and verify the app bundle, then exit
 #   scripts/dev.sh --detach             launch detached and return
 #
-# --watch is a hot restart, not true HMR: Swift has no way to swap freshly
+# --watch restarts the app with freshly
 # compiled code into a running process, so a save costs an incremental
 # build plus a relaunch (a few seconds). A failed build never takes down
 # the running app, so you can fix the error without losing your session.
@@ -45,25 +45,7 @@ done
 
 build() {
   echo "==> Building Nearo (Debug)"
-  # Explicit `|| return 1` guards throughout: inside `if build; then`,
-  # `set -e` is suspended, so a failed step would otherwise fall through
-  # and report success — restarting the watch loop on a stale binary.
-  xcodebuild -project Nearo.xcodeproj -scheme Nearo -configuration Debug \
-    -destination 'platform=macOS' -derivedDataPath "$DERIVED" \
-    CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
-    build -quiet || return 1
-  [[ -x "$BINARY" ]] || { echo "Build produced no app at $APP" >&2; return 1; }
-
-  # Xcode's Info.plist generation forces CFBundleName to the product name
-  # ("Nearo"), overriding the value in Info.plist — but CFBundleDisplayName
-  # from Info.plist survives. The app menu reads CFBundleName, so copy the
-  # display name over it before signing.
-  plutil -replace CFBundleName \
-    -string "$(plutil -extract CFBundleDisplayName raw "$APP/Contents/Info.plist")" \
-    "$APP/Contents/Info.plist" || return 1
-
-  # Ad-hoc sign the local Debug build.
-  codesign --force --deep --sign - "$APP" 2>/dev/null || return 1
+  scripts/build-mac.sh Debug "$(uname -m)" "$APP" || return 1
   codesign --verify --deep --strict "$APP" || return 1
 }
 
@@ -132,7 +114,7 @@ trap 'exit 0' INT TERM HUP
 
 # Watch the app and its local runtime package, excluding build products.
 sources() {
-  find Nearo NearoControls NearoWidgets NearoShare rust Cargo.toml Cargo.lock scripts/build-rust.sh Nearo.xcodeproj/project.pbxproj Packages/NearoKit/Sources Packages/NearoKit/Package.swift \
+  find Nearo NearoShare rust Cargo.toml Cargo.lock scripts/build-mac.sh \
     -type f -not -name '.*' -not -name '*.swp' "$@" 2>/dev/null
 }
 

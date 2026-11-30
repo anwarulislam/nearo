@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>$(NEARO_APP_NAME)</string>
+	<string>Nearo</string>
 	<key>CFBundleDisplayName</key>
-	<string>$(NEARO_APP_NAME)</string>
+	<string>Nearo</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_kdeconnect._udp</string>
@@ -14,5 +14,23 @@
 	<string>Nearo uses Bluetooth to connect with your phone and sync the call history you allow it to share.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>Nearo uses Bluetooth to communicate with your paired phone.</string>
+	<key>CFBundleExecutable</key>
+	<string>Nearo</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.anwar.Nearo</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleIconFile</key>
+	<string>Nearo</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>15.0</string>
+	<key>CFBundleSupportedPlatforms</key>
+	<array>
+		<string>MacOSX</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Nearo discovers and connects to your paired phone on the local network.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
 </dict>
 </plist>

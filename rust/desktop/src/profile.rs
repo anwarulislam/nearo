@@ -46,6 +46,7 @@ pub struct Preferences {
     pub appearance: Option<String>,
     pub name: Option<String>,
     pub reduce_motion: bool,
+    pub known_hosts: Vec<std::net::Ipv4Addr>,
 }
 
 pub struct Profile {
@@ -57,6 +58,12 @@ pub struct Profile {
 
 impl Profile {
     pub fn open(dir: PathBuf) -> Result<Self> {
+        Self::open_with(dir, || Ok(None))
+    }
+    pub(crate) fn open_with(
+        dir: PathBuf,
+        import: impl FnOnce() -> Result<Option<(Identity, Preferences)>>,
+    ) -> Result<Self> {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true);
         #[cfg(unix)]
@@ -74,28 +81,34 @@ impl Profile {
         lock.try_lock()
             .map_err(|e| io::Error::other(format!("Cannot open Nearo profile: {e}")))?;
         let cert_file = dir.join("identity.json");
+        let mut initial = Preferences::default();
         let identity = match fs::read(&cert_file) {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let id = Uuid::new_v4().simple().to_string();
-                let mut params = CertificateParams::default();
-                params.distinguished_name = DistinguishedName::new();
-                params.distinguished_name.push(DnType::CommonName, &id);
-                let key = KeyPair::generate()?;
-                let cert = params.self_signed(&key)?;
-                let identity = Identity {
-                    id,
-                    cert: cert.der().to_vec(),
-                    key: key.serialize_der(),
-                };
-                save(&cert_file, &identity)?;
-                identity
+                if let Some((identity, prefs)) = import()? {
+                    initial = prefs;
+                    identity
+                } else {
+                    let id = Uuid::new_v4().simple().to_string();
+                    let mut params = CertificateParams::default();
+                    params.distinguished_name = DistinguishedName::new();
+                    params.distinguished_name.push(DnType::CommonName, &id);
+                    let key = KeyPair::generate()?;
+                    let cert = params.self_signed(&key)?;
+                    let identity = Identity {
+                        id,
+                        cert: cert.der().to_vec(),
+                        key: key.serialize_der(),
+                    };
+                    save(&cert_file, &identity)?;
+                    identity
+                }
             }
             Err(e) => return Err(e.into()),
         };
         let prefs = match fs::read(dir.join("preferences.json")) {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Preferences::default(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => initial,
             Err(e) => return Err(e.into()),
         };
         Ok(Self {
@@ -150,7 +163,7 @@ impl Profile {
         Ok(())
     }
 }
-fn save(path: &Path, value: &impl Serialize) -> Result<()> {
+pub(crate) fn save(path: &Path, value: &impl Serialize) -> Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or("Invalid profile path")?)?;
     serde_json::to_writer(&mut file, value)?;
     file.flush()?;

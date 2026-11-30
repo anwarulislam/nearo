@@ -8,7 +8,7 @@ license = "GPL-2.0-only"
 [lib]
 name = "nearo_service"
 path = "src/lib.rs"
-crate-type = ["staticlib", "rlib", "cdylib"]
+
 
 [[bin]]
 name = "nearo"

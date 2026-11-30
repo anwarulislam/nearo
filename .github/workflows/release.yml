@@ -69,38 +69,14 @@ jobs:
         env:
           REQUESTED_TAG: ${{ inputs.version }}
         run: |
-          version=$(xcodebuild -project Nearo.xcodeproj -target Nearo -configuration Release -showBuildSettings |
-            awk -F' = ' '/ MARKETING_VERSION = / { print $2 }')
+          version=$(awk -F'"' '/^version =/ {print $2;exit}' rust/desktop/Cargo.toml)
           tag=${REQUESTED_TAG:-v$version}
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$tag" == "v$version" ]] || { echo "Tag $tag must match project version $version"; exit 1; }
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
 
-      - name: Test signed upgrades
-        run: |
-          # The original v1.0.0 tag predates the isolated test host and Xcode 26 test fix.
-          # Apply just its tested backport when retrying that snapshot.
-          if [[ "$RELEASE_SHA" == f1faf0d5593af39415c62904da10d76a0a23343d ]]; then
-            git diff "$RELEASE_SHA" 77f9608 -- Nearo/NearoApp.swift NearoTests/NearoTests.swift scripts/test-updater.sh | git apply
-          fi
-          scripts/test-updater.sh
-          git restore --worktree -- Nearo/NearoApp.swift NearoTests/NearoTests.swift scripts/test-updater.sh
-          git diff --exit-code HEAD --
-
-      - name: Show macOS test host crash details
-        if: failure()
-        run: |
-          python3 - <<'PYTHON'
-          import json, pathlib
-          reports = pathlib.Path.home() / "Library/Logs/DiagnosticReports"
-          for path in sorted(reports.rglob("Nearo*.ips"))[-3:]:
-              report = json.loads(path.read_text().split("\n", 1)[1])
-              print(path.name, report.get("exception"), report.get("termination"), report.get("asi"))
-              for thread in report.get("threads", []):
-                  if thread.get("triggered"):
-                      for frame in thread.get("frames", [])[:24]:
-                          print(frame.get("symbol", frame.get("imageOffset")))
-          PYTHON
+      - name: Test existing pairing upgrades
+        run: cargo test -p nearo-desktop --locked mac_profile
 
       - name: Import the release identity
         env:

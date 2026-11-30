@@ -56,6 +56,7 @@ fn fingerprint(cert: &[u8]) -> String {
     format!("{:x}", Sha256::digest(cert))
 }
 struct Challenge {
+    id: Uuid,
     incoming: bool,
     code: String,
     deadline: Instant,
@@ -84,7 +85,7 @@ impl Session {
             .as_ref()
             .filter(|c| Instant::now() < c.deadline)
     }
-    fn sync(&self) -> Result<()> {
+    fn sync(&self, notifications: bool) -> Result<()> {
         for (name, body) in [
             ("kdeconnect.sms.request_conversations", json!({})),
             ("kdeconnect.contacts.request_all_uids_timestamps", json!({})),
@@ -92,9 +93,11 @@ impl Session {
                 "kdeconnect.mpris.request",
                 json!({"requestPlayerList":true}),
             ),
-            ("kdeconnect.notification.request", json!({"request":true})),
         ] {
             self.send(name, body)?;
+        }
+        if notifications {
+            self.send("kdeconnect.notification.request", json!({"request":true}))?;
         }
         Ok(())
     }
@@ -192,8 +195,8 @@ impl Workspace {
             scanning: false,
             photo_error: None,
         };
-        if trust.is_some() {
-            session.sync()?
+        if let Some(trust) = trust {
+            session.sync(trust.notifications)?
         }
         self.live.insert(id.into(), session);
         Ok(())
@@ -280,7 +283,7 @@ impl Workspace {
         })?;
         let link = self.live.get_mut(id).unwrap();
         link.challenge = None;
-        link.sync()
+        link.sync(self.profile.prefs.paired[id].notifications)
     }
     fn forget(&mut self, id: &str) -> Result<()> {
         let histories = ["calls", "contacts"].map(|kind| self.profile.history_path(id, kind));
@@ -304,6 +307,7 @@ impl Workspace {
         let code = phone::verification(&self.profile.identity.cert, &link.cert, stamp)
             .ok_or("Cannot compare phone certificates")?;
         link.challenge = Some(Challenge {
+            id: Uuid::new_v4(),
             incoming,
             code,
             deadline: Instant::now() + Duration::from_secs(30),
@@ -527,7 +531,7 @@ impl Workspace {
                 let challenge = link.and_then(Session::challenge);
                 json!({
                     "id": id, "name": name, "type": kind, "status": status, "online": online,
-                    "statusLine": status, "connection": "Wi-Fi",
+                    "generation":link.map(|s|s.generation), "canLock": link.is_some_and(|s| s.info["incomingCapabilities"].as_array().is_some_and(|c| c.iter().any(|v| v == "kdeconnect.lock.request"))), "statusLine": status, "connection": "Wi-Fi",
                     "battery": library.map(|l| &l.battery["currentCharge"]),
                     "charging": library.map(|l| &l.battery["isCharging"]),
                     "network": library.and_then(|l| l.signal["strongest"]["networkType"].as_str()),
@@ -656,6 +660,23 @@ impl Workspace {
         }
         state
     }
+    pub fn challenges(&self) -> Vec<Value> {
+        self.live
+            .iter()
+            .filter_map(|(id, s)| {
+                s.challenge()
+                    .map(|c| json!({"device":id,"id":c.id,"code":c.code,"incoming":c.incoming}))
+            })
+            .collect()
+    }
+    pub fn answer_challenge(&mut self, id: &str, request: &str, accept: bool) -> Result<()> {
+        let s = self.live.get(id).ok_or("Phone disconnected")?;
+        let c = s
+            .challenge()
+            .filter(|c| c.incoming && Uuid::parse_str(request).ok() == Some(c.id))
+            .ok_or("Pairing request expired")?;
+        self.action(&json!({"name": if accept {"acceptPair"} else {"declinePair"},"device":id,"id":id,"text":c.code,"value":s.fingerprint}))
+    }
     pub fn action(&mut self, a: &Value) -> Result<()> {
         let field = |key: &str| a[key].as_str().unwrap_or("");
         let name = field("name");
@@ -754,6 +775,9 @@ impl Workspace {
         }
         let lib = self.libraries.entry(id.into()).or_default();
         let (packet_type, body) = match name {
+            "lock" => ("kdeconnect.lock.request", json!({"setLocked":true})),
+            "shareText" => ("kdeconnect.share.request", json!({"text":text})),
+            "shareURL" => ("kdeconnect.share.request", json!({"url":text})),
             "ring" => ("kdeconnect.findmyphone.request", json!({})),
             "ping" => ("kdeconnect.ping", json!({})),
             "clipboard" => ("kdeconnect.clipboard", json!({"content":text})),
