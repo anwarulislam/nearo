@@ -18,20 +18,19 @@ Usage: nearo [--profile NAME] COMMAND [--json]
   state SECTION [--device ID] [--thread ID]
                                      Overview, Messages, Contacts, Calls, Media,
                                      Notifications, Files, Photos, Commands, SIMs, Drives,
-                                     Web, Updates, Call, Settings, Preferences
+                                     Web, Updates, Settings, Preferences
   send-files --device ID FILE...      Send local files without a file picker
   setting KEY VALUE [--device ID] [--sim ID]     Set a workspace or per-device preference
   action NAME [--device ID] [--id ID] [--text TEXT] [--value VALUE]
               [--sim ID] [--to ADDRESS]...
   Action names
-    discover, connect, selectDevice, pair, unpair, ping, lock, refreshHandset,
-    refreshContacts, refreshMessages, refreshSettings,
-    openThread, earlier, sms, syncCalls, loadCalls, refreshPhotos, savePhoto, mount, eject,
-    playPause, next, previous, volume, seek, refreshMedia, remoteInput,
-    reply, dismiss, clear, run, saveCommand, duplicateCommand, deleteCommand,
-    shareText, shareURL, stopRinging, muteCall, checkUpdate, installUpdate, cancelUpdate, skipUpdate
+    discover, connect, selectDevice, pair, unpair, ping, ring, lock, refreshHandset,
+    refreshContacts, refreshMessages, openThread, earlier, sms, syncCalls,
+    refreshPhotos, savePhoto, mount, finder, eject, playPause, next, previous,
+    volume, seek, refreshMedia, remoteInput, reply, dismiss, clear, run,
+    saveCommand, duplicateCommand, deleteCommand, shareText, shareURL, muteCall,
+    checkUpdate, installUpdate
   Preferences
-    mac, bluetooth, tailscale, login, mount, method, adb, receiveFolder,
-    deviceClipboard, deviceNotifications, simName, web, apache, appearance, theme,
-    reduceMotion, copyCodes, pauseCalls, callCard, shortcuts, awayLock, autoUpdate,
-    notificationsPermission, accessibilityPermission
+    mac, tailscale, login, mount, method, adb, receiveFolder, deviceClipboard,
+    deviceNotifications, appearance, theme, reduceMotion, copyCodes, pauseCalls,
+    callCard, shortcuts, awayLock, autoUpdate, notificationsPermission, accessibilityPermission

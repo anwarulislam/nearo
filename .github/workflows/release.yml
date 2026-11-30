@@ -116,18 +116,35 @@ jobs:
           mkdir "$RUNNER_TEMP/launch-check"
           ditto -xk "dist/Nearo-${RELEASE_TAG#v}-AppleSilicon.zip" "$RUNNER_TEMP/launch-check"
           python3 - "$RUNNER_TEMP/launch-check/Nearo.app/Contents/MacOS/Nearo" <<'PYTHON'
-          import subprocess, sys
-          executable = sys.argv[1]
-          app = subprocess.Popen([executable])
-          try:
-              status = app.wait(timeout=12)
-          except subprocess.TimeoutExpired:
-              app.terminate()
-              app.wait(timeout=10)
-              print("Packaged app stayed running through startup.")
-          else:
-              subprocess.run(["lldb", "--batch", "-o", "run", "-k", "bt", "--", executable], timeout=45)
-              raise SystemExit(f"Packaged app exited during startup ({status})")
+          import json, subprocess, sys, tempfile, time, uuid
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          from urllib.request import Request, urlopen
+          executable = Path(sys.argv[1])
+          cli = executable.parents[1] / "Helpers" / "nearo"
+          profile = "test-" + uuid.uuid4().hex[:20]
+          with tempfile.TemporaryDirectory() as directory:
+              app = subprocess.Popen([executable, "--local-only", "--profile", profile, "--profile-dir", directory])
+              try:
+                  deadline = time.monotonic() + 15
+                  while time.monotonic() < deadline:
+                      if app.poll() is not None:
+                          raise SystemExit(f"Packaged app exited during startup ({app.returncode})")
+                      result = subprocess.run([cli, "--profile", profile, "web"], capture_output=True, text=True, timeout=4)
+                      if result.returncode == 0:
+                          break
+                      time.sleep(0.2)
+                  else:
+                      raise SystemExit("Packaged app did not start its workspace")
+                  url = urlsplit(result.stdout.strip())
+                  assert url.hostname == "127.0.0.1" and url.fragment
+                  req = Request("http://" + url.netloc + "/api/v1/status", headers={"Authorization": "Bearer " + url.fragment})
+                  with urlopen(req, timeout=4) as response:
+                      assert json.load(response)["identity"]
+              finally:
+                  if app.poll() is None:
+                      app.terminate()
+                  app.wait(timeout=10)
           PYTHON
 
       - name: Collect desktop archives

@@ -33,6 +33,12 @@ pub struct Trust {
     pub ssh_pin: Option<String>,
     #[serde(default)]
     pub cache_id: Option<String>,
+    #[serde(default)]
+    pub receive_folder: Option<PathBuf>,
+    #[serde(default)]
+    pub use_adb: bool,
+    #[serde(default)]
+    pub adb: Option<std::net::SocketAddr>,
 }
 
 fn enabled() -> bool {
@@ -49,6 +55,16 @@ pub struct Preferences {
     pub tailscale: bool,
     pub commands: Vec<crate::commands::Entry>,
     pub known_hosts: Vec<std::net::Ipv4Addr>,
+    pub away_lock: bool,
+    pub auto_mount: Option<bool>,
+    pub selected_device: Option<String>,
+    pub copy_codes: bool,
+    pub shortcuts: bool,
+    pub pause_calls: Option<bool>,
+    pub call_card: Option<bool>,
+    pub auto_update: Option<bool>,
+    pub last_update_check: u64,
+    pub available_update: Option<String>,
 }
 
 pub struct Profile {
@@ -122,13 +138,7 @@ impl Profile {
     }
     pub fn history_path(&self, id: &str, kind: &str) -> Option<PathBuf> {
         let trust = self.prefs.paired.get(id)?;
-        let key = Sha256::new()
-            .chain_update(id)
-            .chain_update(&trust.fingerprint)
-            .chain_update(trust.since.to_be_bytes())
-            .chain_update(trust.cache_id.as_deref().unwrap_or(""))
-            .finalize();
-        Some(self.dir.join(format!("{key:x}-{kind}.json")))
+        Some(history_file(&self.dir, id, trust, kind))
     }
 
     pub fn load_history<T: DeserializeOwned + Default>(&self, id: &str, kind: &str) -> T {
@@ -172,4 +182,14 @@ pub(crate) fn save(path: &Path, value: &impl Serialize) -> Result<()> {
     file.as_file().sync_all()?;
     file.persist(path)?;
     Ok(())
+}
+
+pub(crate) fn history_file(dir: &Path, id: &str, trust: &Trust, kind: &str) -> PathBuf {
+    let key = Sha256::new()
+        .chain_update(id)
+        .chain_update(&trust.fingerprint)
+        .chain_update(trust.since.to_be_bytes())
+        .chain_update(trust.cache_id.as_deref().unwrap_or(""))
+        .finalize();
+    dir.join(format!("{key:x}-{kind}.json"))
 }

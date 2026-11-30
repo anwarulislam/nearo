@@ -96,7 +96,12 @@ impl Endpoint {
                 request["action"].as_str(),
                 Some("listFiles" | "photoPreview")
             )
-            || request["operation"]["name"] == "savePhoto";
+            || matches!(
+                request["operation"]["name"].as_str(),
+                Some(
+                    "savePhoto" | "syncCalls" | "mount" | "eject" | "checkUpdate" | "installUpdate"
+                )
+            );
         configure(&socket, if long { 120 } else { 5 })?;
         write_frame(&mut socket, request, REQUEST_LIMIT)?;
         let mut stream = BufReader::new(socket);

@@ -106,7 +106,15 @@ fn imported_preferences(defaults: &Dictionary) -> Result<Preferences> {
             .and_then(plist::Value::as_string)
             .map(str::to_owned)
     };
+    let flag = |key: &str| defaults.get(key).and_then(plist::Value::as_boolean);
     let mut prefs = Preferences {
+        away_lock: flag("nearo_lock_when_phone_leaves").unwrap_or(false),
+        auto_mount: flag("nearo_files_enabled"),
+        copy_codes: flag("nearo_copy_codes_automatically").unwrap_or(false),
+        shortcuts: flag("nearo_share_shortcuts").unwrap_or(false),
+        pause_calls: flag("nearo_pause_media_during_calls"),
+        call_card: flag("nearo_call_card"),
+        auto_update: flag("nearo_update_automatic"),
         tailscale: defaults
             .get("nearo_tailscale_discovery")
             .and_then(plist::Value::as_boolean)
@@ -190,6 +198,14 @@ fn imported_preferences(defaults: &Dictionary) -> Result<Preferences> {
                     Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
                 })
                 .transpose()?;
+            let receive_folder = string(&format!("nearo.receiveFolder.{}", d.device_id))
+                .map(std::path::PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .or_else(dirs::download_dir);
+            let use_adb =
+                string(&format!("nearo_files_method_{}", d.device_id)).as_deref() == Some("adb");
+            let adb =
+                string(&format!("nearo_files_adb_{}", d.device_id)).and_then(|s| s.parse().ok());
             prefs.paired.insert(
                 d.device_id,
                 Trust {
@@ -201,11 +217,99 @@ fn imported_preferences(defaults: &Dictionary) -> Result<Preferences> {
                     since: (d.paired_date + 978307200.) as i64,
                     cache_id: Some(cache_id),
                     ssh_pin,
+                    receive_folder,
+                    use_adb,
+                    adb,
                 },
             );
         }
     }
     Ok(prefs)
+}
+
+fn import_history(
+    root: &Path,
+    dir: &Path,
+    settings: &Dictionary,
+    prefs: &Preferences,
+) -> Result<()> {
+    use std::collections::BTreeMap;
+    for (id, trust) in &prefs.paired {
+        let history = |kind| crate::profile::history_file(dir, id, trust, kind);
+        if !history("photos").exists()
+            && dirs::data_local_dir().is_some_and(|base| base.join("Nearo") == root)
+        {
+            if let (Some(base), Some(pairing)) = (dirs::cache_dir(), trust.cache_id.as_deref()) {
+                if let Err(err) = crate::photo_cache::import_legacy(
+                    &base.join("Nearo/Photos-v2"),
+                    &history("photos"),
+                    id,
+                    pairing,
+                ) {
+                    eprintln!("Could not import the optional photo cache: {err}");
+                }
+            }
+        }
+        let calls = history("calls");
+        if !calls.try_exists()? {
+            if let Some(mut rows) = settings
+                .get(&format!("nearo_call_history_{id}"))
+                .and_then(plist::Value::as_data)
+                .and_then(|bytes| {
+                    serde_json::from_slice::<Vec<nearo_core::calls::Entry>>(bytes).ok()
+                })
+            {
+                rows.truncate(nearo_core::calls::LIMIT);
+                for call in &mut rows {
+                    call.date += 978307200.;
+                }
+                save(&calls, &rows)?;
+            }
+        }
+        let contacts = history("contacts");
+        let folder_name: String = id
+            .chars()
+            .filter(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
+        if contacts.try_exists()? || folder_name.is_empty() {
+            continue;
+        }
+        let folder = root.join("Contacts").join(folder_name);
+        let Some(index) = fs::read(folder.join("index.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<BTreeMap<String, i64>>(&bytes).ok())
+        else {
+            continue;
+        };
+        let mut cards = BTreeMap::new();
+        let mut stamps = BTreeMap::new();
+        for (uid, stamp) in index {
+            let escaped: String = uid
+                .chars()
+                .map(|c| {
+                    if c.is_alphanumeric() {
+                        c.to_string()
+                    } else {
+                        format!("_{:x}", c as u32)
+                    }
+                })
+                .collect();
+            let primary = folder.join(format!("{escaped}.vcf"));
+            let text = fs::read_to_string(primary).ok().or_else(|| {
+                if Path::new(&uid).file_name()?.to_str()? != uid {
+                    return None;
+                }
+                fs::read_to_string(folder.join(format!("{uid}.vcf"))).ok()
+            });
+            if let Some(mut card) = text.as_deref().and_then(nearo_core::contacts::vcard) {
+                card["id"] = uid.clone().into();
+                cards.insert(uid.clone(), card);
+                stamps.insert(uid, stamp);
+            }
+        }
+        save(&contacts, &(cards, stamps))?;
+    }
+    Ok(())
 }
 
 fn defaults() -> Result<Dictionary> {
@@ -223,7 +327,31 @@ fn defaults() -> Result<Dictionary> {
 
 pub fn open(root: &Path) -> Result<crate::profile::Profile> {
     let dir = root.join("Host");
+    let standalone = root.join("desktop");
+    // Older standalone Rust builds already own a complete identity. Prefer the
+    // shipping Mac identity when both installations have been used.
+    if standalone.join("identity.json").try_exists()?
+        && !dir.join("identity.json").try_exists()?
+        && !dir.join("mac-upgrade.json").try_exists()?
+        && !has_legacy_keys(root)?
+        && imported_preferences(&defaults()?)?.paired.is_empty()
+    {
+        return crate::profile::Profile::open(standalone);
+    }
     crate::profile::Profile::open_with(dir.clone(), || upgrade(root, &dir, defaults))
+}
+
+fn has_legacy_keys(root: &Path) -> Result<bool> {
+    Ok([
+        "identity.p12",
+        "certificate.pem",
+        "key.pem",
+        "identity.pass",
+    ]
+    .iter()
+    .map(|name| root.join(name).try_exists())
+    .collect::<std::io::Result<Vec<_>>>()?
+    .contains(&true))
 }
 
 fn upgrade(
@@ -237,17 +365,7 @@ fn upgrade(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e.into()),
     };
-    let has_keys = [
-        "identity.p12",
-        "certificate.pem",
-        "key.pem",
-        "identity.pass",
-    ]
-    .iter()
-    .map(|name| root.join(name).try_exists())
-    .collect::<std::io::Result<Vec<_>>>()?
-    .contains(&true);
-    if saved.is_none() && !has_keys {
+    if saved.is_none() && !has_legacy_keys(root)? {
         let prefs = imported_preferences(&defaults()?)?;
         if !prefs.paired.is_empty() {
             return Err(
@@ -275,10 +393,12 @@ fn upgrade(
         if id.is_empty() {
             return Err("Cannot recover the original Mac device ID".into());
         }
+        let preferences = imported_preferences(&settings)?;
+        import_history(root, dir, &settings, &preferences)?;
         Checkpoint {
             id,
             fingerprint,
-            preferences: imported_preferences(&settings)?,
+            preferences,
         }
     };
     let identity = Identity {
@@ -306,6 +426,7 @@ mod tests {
     use serde_json::json;
     use std::sync::{Arc, Mutex};
     use tokio::time::{sleep, timeout, Duration};
+    use uuid::Uuid;
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn installed_mac_reconnects_without_pairing_or_rewriting_its_identity() -> Result<()> {
@@ -358,12 +479,31 @@ mod tests {
             "deviceId":phone_id,"deviceName":"Existing phone","deviceType":"phone","certificateFingerprint":colon,
             "pairedDate":4321.75,"isClipboardSyncEnabled":false,"isNotificationSyncEnabled":false
         }]))?));
-        defaults.insert("workspaceTheme".into(), "Ocean".into());
+        defaults.insert("workspaceTheme".into(), "Nord".into());
+        defaults.insert(
+            format!("nearo_call_history_{phone_id}"),
+            plist::Value::Data(serde_json::to_vec(
+                &json!([{"id":"call","date":5.0,"kind":"missed"}]),
+            )?),
+        );
+        let contacts_dir = root.join("Contacts").join(&phone_id);
+        fs::create_dir_all(&contacts_dir)?;
+        fs::write(contacts_dir.join("index.json"), br#"{"contact/1":22}"#)?;
+        fs::write(
+            contacts_dir.join("contact_2f1.vcf"),
+            "BEGIN:VCARD\nFN:Test Person\nTEL:123\nEND:VCARD",
+        )?;
         let dir = root.join("Host");
         let load =
             || Profile::open_with(dir.clone(), || upgrade(root, &dir, || Ok(defaults.clone())));
         let mac = load()?;
         assert_eq!(mac.identity.id, "old-mac");
+        let calls: Vec<nearo_core::calls::Entry> = mac.load_history(&phone_id, "calls");
+        assert_eq!(calls[0].date, 978307205.);
+        let (cards, stamps): (serde_json::Value, serde_json::Value) =
+            mac.load_history(&phone_id, "contacts");
+        assert_eq!(cards["contact/1"]["name"], "Test Person");
+        assert_eq!(stamps["contact/1"], 22);
         assert_eq!(
             mac.prefs.paired[&phone_id].fingerprint,
             pin.to_ascii_lowercase()
@@ -372,6 +512,24 @@ mod tests {
             !mac.prefs.paired[&phone_id].clipboard && !mac.prefs.paired[&phone_id].notifications
         );
         assert!(!dir.join("identity.json").exists());
+        let original_prefs = fs::read(dir.join("preferences.json"))?;
+        let mut probe = Workspace::new(mac);
+        let (sender, _receiver) = tokio::sync::mpsc::channel(8);
+        let wrong = probe.attach(
+            &phone_id,
+            Uuid::new_v4(),
+            json!({}),
+            probe.profile.identity.cert.clone(),
+            sender,
+            false,
+        );
+        assert!(wrong
+            .unwrap_err()
+            .to_string()
+            .contains("certificate changed"));
+        assert!(probe.live.is_empty());
+        drop(probe);
+        let mac = load()?;
         let ws = Arc::new(Mutex::new(Workspace::new(mac)));
         let mut trust = ws.lock().unwrap().profile.prefs.paired[&phone_id].clone();
         trust.fingerprint = format!(
@@ -400,6 +558,21 @@ mod tests {
                 && other.lock().unwrap().challenges().is_empty()
         );
         assert_eq!(fs::read(pkcs)?, original);
+        assert_eq!(fs::read(dir.join("preferences.json"))?, original_prefs);
+        // Forgetting a migrated phone must survive a restart, even while the
+        // untouched legacy defaults still list that phone as paired.
+        let second = root.join("second-install");
+        let reopen = || {
+            Profile::open_with(second.clone(), || {
+                upgrade(root, &second, || Ok(defaults.clone()))
+            })
+        };
+        let mut offline = reopen()?;
+        offline.update(|p| {
+            p.paired.remove(&phone_id);
+        })?;
+        drop(offline);
+        assert!(reopen()?.prefs.paired.is_empty());
         Ok(())
     }
 

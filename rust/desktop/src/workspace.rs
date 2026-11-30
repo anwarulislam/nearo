@@ -36,6 +36,7 @@ pub const OUTGOING: &[&str] = &[
     "kdeconnect.runcommand",
     "kdeconnect.runcommand.output",
     "kdeconnect.lock.request",
+    "kdeconnect.telephony.request_mute",
     "kdeconnect.mousepad.request",
     "kdeconnect.sftp.request",
     "kdeconnect.ping",
@@ -95,6 +96,7 @@ pub struct Session {
     outgoing: bool,
     challenge: Option<Challenge>,
     pub photos: Option<Arc<crate::photos::Library>>,
+    pub(crate) peer_ip: Option<std::net::IpAddr>,
     pub scan_pending: Option<Instant>,
     pub scanning: bool,
     #[cfg(target_os = "macos")]
@@ -133,6 +135,8 @@ impl Session {
 }
 #[derive(Default)]
 struct Library {
+    artwork: Option<Artwork>,
+    photos: crate::photo_cache::Catalog,
     battery: Value,
     signal: Value,
     contacts: BTreeMap<String, Value>,
@@ -143,16 +147,75 @@ struct Library {
     media: Value,
     transfers: Vec<Value>,
 }
+struct Artwork {
+    player: String,
+    url: String,
+    version: Uuid,
+    jpeg: Option<Vec<u8>>,
+}
 pub struct Workspace {
+    #[cfg(target_os = "macos")]
+    pub(crate) stopping: bool,
     pub profile: Profile,
     pub live: BTreeMap<String, Session>,
     pub dialing: HashSet<String>,
     libraries: BTreeMap<String, Library>,
     history: History,
     pub clipboard: nearo_core::Clipboard,
+    pub(crate) shortcut_names: Vec<crate::commands::Entry>,
     pub pending_clipboard: Option<(String, Uuid, String)>,
 }
 impl Workspace {
+    pub(crate) fn expected_artwork(&self, peer: &str, body: &Value) -> Option<Uuid> {
+        let art = self.libraries.get(peer)?.artwork.as_ref()?;
+        (art.jpeg.is_none() && body["player"] == art.player && body["albumArtUrl"] == art.url)
+            .then_some(art.version)
+    }
+    pub(crate) fn store_artwork(&mut self, peer: &str, version: Uuid, jpeg: Vec<u8>) {
+        if let Some(lib) = self.libraries.get_mut(peer) {
+            if let Some(art) = lib.artwork.as_mut().filter(|a| a.version == version) {
+                art.jpeg = Some(jpeg);
+                lib.media["artwork"] = json!(version);
+            }
+        }
+    }
+    pub(crate) fn artwork(&self, peer: &str, version: Uuid) -> Option<&[u8]> {
+        if !self.session_matches(peer, self.live.get(peer)?.generation) {
+            return None;
+        }
+        self.libraries
+            .get(peer)?
+            .artwork
+            .as_ref()
+            .filter(|art| art.version == version)?
+            .jpeg
+            .as_deref()
+    }
+    pub(crate) fn set_photo_catalog(&mut self, peer: &str, catalog: crate::photo_cache::Catalog) {
+        self.libraries.entry(peer.to_owned()).or_default().photos = catalog;
+    }
+    pub(crate) fn cached_photo(
+        &self,
+        peer: &str,
+        id: &str,
+        revision: &str,
+        preview: bool,
+    ) -> Option<std::path::PathBuf> {
+        let item = self.libraries.get(peer)?.photos.get(id)?;
+        if item["revision"] != revision {
+            return None;
+        }
+        Some(crate::photo_cache::image_path(
+            &self.profile.history_path(peer, "photos")?,
+            id,
+            revision,
+            preview,
+        ))
+    }
+    #[cfg(target_os = "macos")]
+    pub(crate) fn notice(&self, peer: &str, id: &str) -> Option<&Value> {
+        self.libraries.get(peer)?.notices.get(id)
+    }
     pub fn new(profile: Profile) -> Self {
         let libraries = profile
             .prefs
@@ -165,6 +228,7 @@ impl Workspace {
                 (
                     id.clone(),
                     Library {
+                        photos: profile.load_history(id, "photos"),
                         contacts,
                         stamps,
                         calls,
@@ -175,11 +239,14 @@ impl Workspace {
             .collect();
         Self {
             profile,
+            #[cfg(target_os = "macos")]
+            stopping: false,
             live: BTreeMap::new(),
             dialing: HashSet::new(),
             libraries,
             history: History::default(),
             clipboard: Default::default(),
+            shortcut_names: Vec::new(),
             pending_clipboard: None,
         }
     }
@@ -224,6 +291,7 @@ impl Workspace {
             outgoing,
             challenge: None,
             photos: None,
+            peer_ip: None,
             scan_pending: None,
             scanning: false,
             #[cfg(target_os = "macos")]
@@ -235,9 +303,19 @@ impl Workspace {
         if let Some(trust) = trust {
             session.send(
                 "kdeconnect.runcommand",
-                crate::commands::configuration(&self.profile.prefs.commands),
+                crate::commands::configuration(
+                    self.profile.prefs.commands.iter().chain(
+                        self.shortcut_names
+                            .iter()
+                            .filter(|_| self.profile.prefs.shortcuts),
+                    ),
+                ),
             )?;
             session.sync(trust.notifications)?
+        }
+        if let Some(lib) = self.libraries.get_mut(id) {
+            lib.artwork = None;
+            lib.media = Value::Null;
         }
         self.live.insert(id.into(), session);
         Ok(())
@@ -269,6 +347,9 @@ impl Workspace {
                     .is_some_and(|p| p.fingerprint == s.fingerprint)
         })
     }
+    pub(crate) fn pairing_matches(&self, id: &str, generation: Uuid, epoch: Uuid) -> bool {
+        self.session_matches(id, generation) && self.live[id].tx.epoch == epoch
+    }
     pub(crate) fn payload_peer(&self, id: &str, generation: Uuid) -> Result<(Vec<u8>, Sender)> {
         if !self.session_matches(id, generation) {
             return Err("Phone disconnected or unpaired".into());
@@ -280,11 +361,12 @@ impl Workspace {
         &mut self,
         id: &str,
         generation: Uuid,
+        epoch: Uuid,
         name: &str,
         size: u64,
         incoming: bool,
     ) {
-        if !self.session_matches(id, generation) {
+        if !self.pairing_matches(id, generation, epoch) {
             return;
         }
         let rows = &mut self.libraries.entry(id.into()).or_default().transfers;
@@ -310,6 +392,9 @@ impl Workspace {
             since: now(),
             ssh_pin: None,
             cache_id: Some(Uuid::new_v4().to_string()),
+            receive_folder: None,
+            use_adb: false,
+            adb: None,
             clipboard: true,
             notifications: true,
             name: link.info["deviceName"].as_str().unwrap_or(id).into(),
@@ -323,12 +408,23 @@ impl Workspace {
         link.tx.epoch = Uuid::new_v4();
         link.send(
             "kdeconnect.runcommand",
-            crate::commands::configuration(&self.profile.prefs.commands),
+            crate::commands::configuration(
+                self.profile.prefs.commands.iter().chain(
+                    self.shortcut_names
+                        .iter()
+                        .filter(|_| self.profile.prefs.shortcuts),
+                ),
+            ),
         )?;
         link.sync(self.profile.prefs.paired[id].notifications)
     }
-    fn forget(&mut self, id: &str) -> Result<()> {
-        let histories = ["calls", "contacts"].map(|kind| self.profile.history_path(id, kind));
+    fn clear_trust(&mut self, id: &str) -> Result<()> {
+        let images = self
+            .profile
+            .history_path(id, "photos")
+            .map(|p| p.with_extension("images"));
+        let histories =
+            ["calls", "contacts", "photos"].map(|kind| self.profile.history_path(id, kind));
         self.profile.update(|p| {
             p.paired.remove(id);
         })?;
@@ -339,8 +435,22 @@ impl Workspace {
                 }
             }
         }
+        if let Some(images) = images {
+            let _ = std::fs::remove_dir_all(images);
+        }
         self.history.perform("forget", json!({"device":id}));
         self.libraries.remove(id);
+        if self
+            .pending_clipboard
+            .as_ref()
+            .is_some_and(|(peer, _, _)| peer == id)
+        {
+            self.pending_clipboard = None;
+        }
+        Ok(())
+    }
+    fn forget(&mut self, id: &str) -> Result<()> {
+        self.clear_trust(id)?;
         self.live.remove(id);
         Ok(())
     }
@@ -387,13 +497,19 @@ impl Workspace {
                 Some("complete") => self.trust(id)?,
                 Some("challenge") => self.start_challenge(id, true, stamp.unwrap())?,
                 Some("replace") => {
-                    self.history.perform("forget", json!({"device":id}));
-                    self.libraries.remove(id);
-                    self.live.get_mut(id).unwrap().tx.epoch = Uuid::new_v4();
-                    self.live.get_mut(id).unwrap().jobs.clear();
-                    self.profile.update(|p| {
-                        p.paired.remove(id);
-                    })?;
+                    self.clear_trust(id)?;
+                    let s = self.live.get_mut(id).unwrap();
+                    s.tx.epoch = Uuid::new_v4();
+                    s.jobs.clear();
+                    s.photos = None;
+                    s.scan_pending = None;
+                    s.scanning = false;
+                    s.photo_error = None;
+                    #[cfg(target_os = "macos")]
+                    {
+                        s.mount = None;
+                        s.mounting = false;
+                    }
                     self.start_challenge(id, true, stamp.unwrap())?;
                 }
                 Some("cancel") => self.live.get_mut(id).unwrap().challenge = None,
@@ -409,7 +525,13 @@ impl Workspace {
             if body["requestCommandList"] == true {
                 return link.send(
                     "kdeconnect.runcommand",
-                    crate::commands::configuration(&self.profile.prefs.commands),
+                    crate::commands::configuration(
+                        self.profile.prefs.commands.iter().chain(
+                            self.shortcut_names
+                                .iter()
+                                .filter(|_| self.profile.prefs.shortcuts),
+                        ),
+                    ),
                 );
             }
             if body["stop"] == true {
@@ -492,6 +614,16 @@ impl Workspace {
             "kdeconnect.notification" if self.profile.prefs.paired[id].notifications => {
                 if let Some(notice) = nearo_core::notifications::notice(body, now() as f64) {
                     let key = notice["id"].as_str().unwrap().to_owned();
+                    if self.profile.prefs.copy_codes
+                        && link.challenge().is_none()
+                        && notice["cancel"] != true
+                        && notice["silent"] != true
+                    {
+                        if let Some(code) = notice["code"].as_str() {
+                            self.pending_clipboard =
+                                Some((id.into(), link.generation, code.to_owned()));
+                        }
+                    }
                     if notice["cancel"] == true {
                         lib.notices.remove(&key);
                     } else {
@@ -528,16 +660,39 @@ impl Workspace {
                         )?
                     } else {
                         lib.media = Value::Null;
+                        lib.artwork = None;
                     }
                 } else if let Some(player) = body["player"].as_str() {
                     if lib.media["player"] != player {
+                        lib.artwork = None;
                         lib.media = json!({"player": player, "volume": 0., "canSetVolume": false});
+                    }
+                    if let Some(url) = body["albumArtUrl"].as_str() {
+                        if !lib.artwork.as_ref().is_some_and(|art| art.url == url) {
+                            lib.artwork = None;
+                            lib.media["artwork"] = Value::Null;
+                            if !url.is_empty() && url.len() <= 8192 {
+                                link.send(
+                                    "kdeconnect.mpris.request",
+                                    json!({"player":player,"albumArtUrl":url}),
+                                )?;
+                                lib.artwork = Some(Artwork {
+                                    player: player.to_owned(),
+                                    url: url.to_owned(),
+                                    version: Uuid::new_v4(),
+                                    jpeg: None,
+                                });
+                            }
+                        }
                     }
                     for (field, source) in [
                         ("title", "title"),
                         ("artist", "artist"),
                         ("album", "album"),
                         ("playing", "isPlaying"),
+                        ("canSeek", "canSeek"),
+                        ("pos", "pos"),
+                        ("length", "length"),
                     ] {
                         if let Some(value) = body.get(source) {
                             lib.media[field] = value.clone();
@@ -566,6 +721,16 @@ impl Workspace {
         let selected = ids
             .iter()
             .find(|id| id.as_str() == device)
+            .or_else(|| {
+                prefs
+                    .selected_device
+                    .as_ref()
+                    .filter(|id| prefs.paired.contains_key(*id) && self.live.contains_key(*id))
+            })
+            .or_else(|| {
+                ids.iter()
+                    .find(|id| prefs.paired.contains_key(*id) && self.live.contains_key(*id))
+            })
             .or_else(|| ids.iter().find(|id| prefs.paired.contains_key(*id)))
             .or(ids.first())
             .cloned()
@@ -595,7 +760,7 @@ impl Workspace {
                 let challenge = link.and_then(Session::challenge);
                 json!({
                     "id": id, "name": name, "type": kind, "status": status, "online": online,
-                    "generation":link.map(|s|s.generation), "canLock": link.is_some_and(|s| s.info["incomingCapabilities"].as_array().is_some_and(|c| c.iter().any(|v| v == "kdeconnect.lock.request"))), "statusLine": status, "connection": "Wi-Fi",
+                    "pairing":link.map(|s|s.tx.epoch),"generation":link.map(|s|s.generation),"canInput":link.is_some_and(|s| s.info["incomingCapabilities"].as_array().is_some_and(|a| a.iter().any(|v|v=="kdeconnect.mousepad.request"))), "canLock": link.is_some_and(|s| s.info["incomingCapabilities"].as_array().is_some_and(|c| c.iter().any(|v| v == "kdeconnect.lock.request"))), "statusLine": status, "connection": "Wi-Fi",
                     "battery": library.map(|l| &l.battery["currentCharge"]),
                     "charging": library.map(|l| &l.battery["isCharging"]),
                     "network": library.and_then(|l| l.signal["strongest"]["networkType"].as_str()),
@@ -603,7 +768,7 @@ impl Workspace {
                     "contacts": library.map_or(0, |l| l.contacts.len()),
                     "calls": library.map_or(0, |l| l.calls.entries.len()),
                     "notifications": library.map_or(0, |l| l.notices.len()),
-                    "photos": link.and_then(|s| s.photos.as_ref()).map_or(0, |p| p.len()),
+                    "photos": library.map_or(0, |lib| lib.photos.len()),
                 })
             })
             .collect();
@@ -613,7 +778,7 @@ impl Workspace {
             "devices": devices, "device": selected, "selected": selected,
             "appearance": prefs.appearance.as_deref().unwrap_or("system"),
             "theme": name, "themeColors": palettes[name], "reduceMotion": prefs.reduce_motion,
-            "platform": std::env::consts::OS,
+            "platform": std::env::consts::OS, "availableUpdate":prefs.available_update,
             "pages": ["Overview", "Messages", "Contacts", "Calls", "Notifications", "Files", "Photos", "Commands"],
             "detail": {},
         });
@@ -635,8 +800,15 @@ impl Workspace {
         if page == "Settings" {
             state["themeOptions"] = json!(theme::THEMES.iter().map(|t| t.0).collect::<Vec<_>>());
             state["themePalettes"] = palettes;
-            state["settings"] = json!({"mac":self.identity()["deviceName"],"identity":self.profile.identity.id,"fingerprint":fingerprint(&self.profile.identity.cert),"port":port,"version":env!("CARGO_PKG_VERSION"),"tailscale":prefs.tailscale,"reduceMotion":prefs.reduce_motion,
-                "paired":prefs.paired.iter().map(|(id,p)|json!({"id":id,"name":p.name,"type":p.kind,"clipboard":p.clipboard,"notifications":p.notifications,"paired":p.since})).collect::<Vec<_>>()});
+            state["settings"] = json!({"mac":self.identity()["deviceName"],"identity":self.profile.identity.id,"fingerprint":fingerprint(&self.profile.identity.cert),"port":port,"version":env!("CARGO_PKG_VERSION"),"autoUpdate":prefs.auto_update.unwrap_or(true),"copyCodes":prefs.copy_codes,"shortcuts":prefs.shortcuts,"pauseCalls":prefs.pause_calls.unwrap_or(true),"callCard":prefs.call_card.unwrap_or(true),"tailscale":prefs.tailscale,"reduceMotion":prefs.reduce_motion,
+                "paired":prefs.paired.iter().map(|(id,p)|json!({"id":id,"name":p.name,"type":p.kind,"method":if p.use_adb{"adb"}else{"sftp"},"adb":p.adb,"receiveFolder":p.receive_folder,"clipboard":p.clipboard,"notifications":p.notifications,"paired":p.since})).collect::<Vec<_>>()});
+            #[cfg(target_os = "macos")]
+            {
+                state["settings"]["login"] = json!(crate::mac_system::login());
+                state["settings"]["accessibility"] = json!(crate::mac_system::accessibility());
+                state["settings"]["awayLock"] = json!(prefs.away_lock);
+                state["settings"]["mount"] = json!(prefs.auto_mount.unwrap_or(true));
+            }
         }
         #[cfg(target_os = "macos")]
         if page == "Files" {
@@ -651,9 +823,15 @@ impl Workspace {
             }
         }
         if page == "Photos" {
-            if let Some(s) = self.live.get_mut(&selected) {
-                state["detail"] = json!({"photos":s.photos.as_ref().map(|p|p.entries()).unwrap_or_default(),"loading":s.scanning||s.scan_pending.is_some_and(|t|t.elapsed()<Duration::from_secs(15)),"problem":s.photo_error});
-            }
+            let mut photos: Vec<_> = self
+                .libraries
+                .get(&selected)
+                .into_iter()
+                .flat_map(|lib| lib.photos.values())
+                .collect();
+            photos.sort_by_key(|photo| std::cmp::Reverse(photo["modified"].as_u64()));
+            let s = self.live.get(&selected);
+            state["detail"] = json!({"photos":photos,"loading":s.is_some_and(|s| s.scanning||s.scan_pending.is_some_and(|t|t.elapsed()<Duration::from_secs(15))),"problem":s.and_then(|s|s.photo_error.as_ref())});
             return state;
         }
         let Some(lib) = self.libraries.get(&selected) else {
@@ -783,6 +961,11 @@ impl Workspace {
             .prefs
             .commands
             .iter()
+            .chain(
+                self.shortcut_names
+                    .iter()
+                    .filter(|_| self.profile.prefs.shortcuts),
+            )
             .find(|v| v.id == key)
             .ok_or("Unknown local command")?
             .clone();
@@ -800,15 +983,123 @@ impl Workspace {
         });
         Ok(())
     }
+    pub(crate) fn edit_local(&mut self, op: &Value) -> Result<()> {
+        #[cfg(target_os = "macos")]
+        if op["name"] == "setting" {
+            match op["id"].as_str() {
+                Some(key @ ("notificationsPermission" | "accessibilityPermission")) => {
+                    return crate::mac_system::permission(key)
+                }
+                Some(key @ ("login" | "awayLock" | "mount")) => {
+                    let on = op["value"]
+                        .as_str()
+                        .ok_or("Missing value")?
+                        .parse::<bool>()?;
+                    return match key {
+                        "login" => crate::mac_system::set_login(on),
+                        "awayLock" => self.profile.update(|p| p.away_lock = on),
+                        _ => self.profile.update(|p| p.auto_mount = Some(on)),
+                    };
+                }
+                _ => {}
+            }
+        }
+        if op["name"] == "setting" && op["id"] == "shortcuts" {
+            let value = op["value"]
+                .as_str()
+                .ok_or("Missing value")?
+                .parse::<bool>()?;
+            self.profile.update(|p| p.shortcuts = value)?;
+            crate::commands::publish(self);
+            return Ok(());
+        }
+        if op["name"] == "setting" && matches!(op["id"].as_str(), Some("method" | "adb")) {
+            let id = op["device"]
+                .as_str()
+                .filter(|id| self.profile.prefs.paired.contains_key(*id))
+                .ok_or("Choose a paired phone")?;
+            let val = op["value"]
+                .as_str()
+                .ok_or("Missing storage preference")?
+                .trim();
+            let mut trust = self.profile.prefs.paired[id].clone();
+            match op["id"].as_str() {
+                Some("method") if matches!(val, "adb" | "sftp") => trust.use_adb = val == "adb",
+                Some("adb") if val.is_empty() => trust.adb = None,
+                Some("adb") => trust.adb = Some(val.parse::<std::net::SocketAddr>()?),
+                _ => return Err("Choose SFTP or ADB".into()),
+            }
+            if self.live.get(id).is_some_and(|s| {
+                s.scanning
+                    || s.scan_pending
+                        .is_some_and(|t| t.elapsed() < Duration::from_secs(15))
+            }) {
+                return Err("Wait for the current storage request to finish".into());
+            }
+            #[cfg(target_os = "macos")]
+            if self
+                .live
+                .get(id)
+                .is_some_and(|s| s.mount.is_some() || s.mounting)
+            {
+                return Err("Eject the phone drive before changing its settings".into());
+            }
+            self.profile.update(|p| {
+                p.paired.insert(id.into(), trust);
+            })?;
+            if let Some(s) = self.live.get_mut(id) {
+                s.photos = None;
+                s.photo_error = None;
+                s.scan_pending = None;
+            }
+            return Ok(());
+        }
+        if op["name"] == "receiveFolder" || (op["name"] == "setting" && op["id"] == "receiveFolder")
+        {
+            let id = op["device"]
+                .as_str()
+                .filter(|id| self.profile.prefs.paired.contains_key(*id))
+                .ok_or("Choose a paired phone")?;
+            let value = op["value"].as_str().ok_or("Missing folder")?;
+            let folder = std::path::Path::new(value);
+            if !value.is_empty() && !(folder.is_absolute() && folder.is_dir()) {
+                return Err("Choose an existing absolute folder".into());
+            }
+            return self.profile.update(|p| {
+                p.paired.get_mut(id).unwrap().receive_folder =
+                    (!value.is_empty()).then(|| folder.to_owned())
+            });
+        }
+        crate::commands::edit(self, op)
+    }
     pub fn action(&mut self, a: &Value) -> Result<()> {
         let field = |key: &str| a[key].as_str().unwrap_or("");
         let name = field("name");
         let id = field("device");
         let key = field("id");
         let text = field("text");
+        if name == "selectDevice" {
+            if !self.profile.prefs.paired.contains_key(id) {
+                return Err("Choose a paired device".into());
+            }
+            return self
+                .profile
+                .update(|p| p.selected_device = Some(id.to_owned()));
+        }
         if name == "setting" {
             let value = field("value");
             match key {
+                "copyCodes" | "pauseCalls" | "callCard" | "autoUpdate"
+                    if ["true", "false"].contains(&value) =>
+                {
+                    let on = value == "true";
+                    self.profile.update(|p| match key {
+                        "copyCodes" => p.copy_codes = on,
+                        "pauseCalls" => p.pause_calls = Some(on),
+                        "callCard" => p.call_card = Some(on),
+                        _ => p.auto_update = Some(on),
+                    })?;
+                }
                 "tailscale" if ["true", "false"].contains(&value) => {
                     self.profile.update(|p| p.tailscale = value == "true")?
                 }
@@ -904,6 +1195,26 @@ impl Workspace {
         }
         let lib = self.libraries.entry(id.into()).or_default();
         let (packet_type, body) = match name {
+            "refreshHandset" => return link.sync(self.profile.prefs.paired[id].notifications),
+            "refreshMedia" => (
+                "kdeconnect.mpris.request",
+                json!({"requestPlayerList":true}),
+            ),
+            "seek" => (
+                "kdeconnect.mpris.request",
+                json!({"player":lib.media["player"],"SetPosition":text.parse::<u64>()?}),
+            ),
+            "muteCall" => ("kdeconnect.telephony.request_mute", json!({})),
+            "remoteInput" => {
+                if text.len() > 16384 {
+                    return Err("Input packet is too large".into());
+                }
+                let body: Value = serde_json::from_str(text)?;
+                if !body.is_object() {
+                    return Err("Invalid input packet".into());
+                }
+                ("kdeconnect.mousepad.request", body)
+            }
             "lock" => ("kdeconnect.lock.request", json!({"setLocked":true})),
             "shareText" => ("kdeconnect.share.request", json!({"text":text})),
             "shareURL" => ("kdeconnect.share.request", json!({"url":text})),

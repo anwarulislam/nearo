@@ -28,7 +28,6 @@ pub struct Network {
     pub(crate) state: Shared,
     pub(crate) config: Config,
     slots: Arc<Semaphore>,
-    #[cfg(target_os = "macos")]
     pub(crate) effects: Arc<Semaphore>,
     udp: UdpSocket,
     port: u16,
@@ -46,6 +45,17 @@ impl Network {
         Self::start_with_downloads(state, local, downloads).await
     }
 
+    pub(crate) fn receive_folder(&self, id: &str) -> std::path::PathBuf {
+        self.state
+            .lock()
+            .unwrap()
+            .profile
+            .prefs
+            .paired
+            .get(id)
+            .and_then(|p| p.receive_folder.clone())
+            .unwrap_or_else(|| self.downloads.clone())
+    }
     async fn start_with_downloads(
         state: Shared,
         local: bool,
@@ -68,7 +78,6 @@ impl Network {
         let net = Arc::new(Self {
             state,
             config,
-            #[cfg(target_os = "macos")]
             effects: Arc::new(Semaphore::new(8)),
             slots: Arc::new(Semaphore::new(24)),
             transfers: Arc::new(Semaphore::new(4)),
@@ -151,6 +160,109 @@ impl Network {
             self.state.lock().unwrap().dialing.remove(&id);
         });
     }
+    pub fn refresh_storage(&self, id: &str) -> Result<()> {
+        let mut ws = self.state.lock().unwrap();
+        let trust = ws
+            .profile
+            .prefs
+            .paired
+            .get(id)
+            .ok_or("Pair the phone first")?;
+        if !trust.use_adb {
+            return ws.action(&json!({"name":"refreshPhotos","device":id}));
+        }
+        let addr = trust.adb;
+        let s = ws.live.get_mut(id).ok_or("Phone disconnected")?;
+        let Some(addr) = addr.filter(|addr| Some(addr.ip()) == s.peer_ip && !self.local) else {
+            return ws.action(&json!({"name":"refreshPhotos","device":id}));
+        };
+        if s.scanning
+            || s.scan_pending
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(15))
+        {
+            return Ok(());
+        }
+        let (g, e) = (s.generation, s.tx.epoch);
+        s.scanning = true;
+        s.photo_error = None;
+        let state = self.state.clone();
+        let device = id.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let adb = match crate::adb::Adb::connect(&state, &device, g, e, addr) {
+                Ok(adb) => adb,
+                Err(_) => {
+                    let mut ws = state.lock().unwrap();
+                    if ws.pairing_matches(&device, g, e) {
+                        ws.live.get_mut(&device).unwrap().scanning = false;
+                        // Ask the authenticated phone for its standard SFTP export.
+                        if let Err(err) =
+                            ws.action(&json!({"name":"refreshPhotos","device":device}))
+                        {
+                            ws.live.get_mut(&device).unwrap().photo_error = Some(err.to_string());
+                        }
+                    }
+                    return;
+                }
+            };
+            let result = crate::photos::index(
+                state.clone(),
+                &device,
+                g,
+                e,
+                crate::phone_fs::PhoneFs::Adb(adb),
+                vec![crate::adb::ROOT.into()],
+                vec!["Internal shared storage".into()],
+            );
+            let mut ws = state.lock().unwrap();
+            if ws.pairing_matches(&device, g, e) {
+                let s = ws.live.get_mut(&device).unwrap();
+                s.scanning = false;
+                if let Err(err) = result {
+                    s.photo_error = Some(err.to_string());
+                }
+            }
+        });
+        Ok(())
+    }
+    pub(crate) async fn storage(
+        &self,
+        id: &str,
+        indexed: bool,
+    ) -> Result<Arc<crate::photos::Library>> {
+        let (generation, epoch, request) = {
+            let ws = self.state.lock().unwrap();
+            let s = ws.live.get(id).ok_or("Phone offline")?;
+            if !ws.session_matches(id, s.generation) {
+                return Err("Pair the phone first".into());
+            }
+            (s.generation, s.tx.epoch, s.photos.is_none() && !s.scanning)
+        };
+        if request {
+            self.refresh_storage(id)?;
+        }
+        time::timeout(Duration::from_secs(if indexed { 90 } else { 30 }), async {
+            loop {
+                {
+                    let ws = self.state.lock().unwrap();
+                    if !ws.pairing_matches(id, generation, epoch) {
+                        return Err("Phone pairing changed".into());
+                    }
+                    let s = &ws.live[id];
+                    if let Some(lib) = &s.photos {
+                        if !indexed || (!s.scanning && s.photo_error.is_none()) {
+                            return Ok(lib.clone());
+                        }
+                    }
+                    if let Some(err) = &s.photo_error {
+                        return Err(err.clone().into());
+                    }
+                }
+                time::sleep(Duration::from_millis(125)).await;
+            }
+        })
+        .await
+        .map_err(|_| "Timed out waiting for phone storage")?
+    }
     fn phone_storage(&self, id: &str, generation: Uuid, ip: std::net::IpAddr, body: &Value) {
         let mut state = self.state.lock().unwrap();
         if !state.session_matches(id, generation) {
@@ -173,13 +285,14 @@ impl Network {
         }
         session.scan_pending = None;
         session.scanning = true;
+        let epoch = session.tx.epoch;
         let shared = self.state.clone();
         let device = id.to_owned();
         let body = body.clone();
         tokio::task::spawn_blocking(move || {
-            let result = crate::photos::scan(shared.clone(), &device, generation, ip, &body);
+            let result = crate::photos::scan(shared.clone(), &device, generation, epoch, ip, &body);
             let mut state = shared.lock().unwrap();
-            if !state.session_matches(&device, generation) {
+            if !state.pairing_matches(&device, generation, epoch) {
                 return;
             }
             let session = state.live.get_mut(&device).unwrap();
@@ -254,16 +367,15 @@ impl Network {
             let mut full = local;
             full["incomingCapabilities"] = json!(crate::workspace::INCOMING);
             full["outgoingCapabilities"] = json!(crate::workspace::OUTGOING);
-            #[cfg(target_os = "macos")]
             {
                 full["incomingCapabilities"]
                     .as_array_mut()
                     .unwrap()
-                    .extend(crate::mac_plugins::INCOMING.iter().map(|v| json!(v)));
+                    .extend(crate::platform_plugins::INCOMING.iter().map(|v| json!(v)));
                 full["outgoingCapabilities"]
                     .as_array_mut()
                     .unwrap()
-                    .extend(crate::mac_plugins::OUTGOING.iter().map(|v| json!(v)));
+                    .extend(crate::platform_plugins::OUTGOING.iter().map(|v| json!(v)));
             }
             framed
                 .send(packet("kdeconnect.identity", full).to_string())
@@ -280,10 +392,11 @@ impl Network {
         let id = info["deviceId"].as_str().ok_or("Missing ID")?.to_owned();
         let generation = Uuid::new_v4();
         let (tx, mut rx) = mpsc::channel(64);
-        self.state
-            .lock()
-            .unwrap()
-            .attach(&id, generation, info, cert, tx, target.is_some())?;
+        {
+            let mut ws = self.state.lock().unwrap();
+            ws.attach(&id, generation, info, cert, tx, target.is_some())?;
+            ws.live.get_mut(&id).unwrap().peer_ip = Some(ip);
+        }
         let result: Result<()> = async {
             loop {
                 tokio::select! {
@@ -301,15 +414,14 @@ impl Network {
                     incoming = stream.next() => {
                         let Some(line) = incoming else { break };
                         let value: Value = serde_json::from_str(&line?)?;
-                        if value["type"] == "kdeconnect.share.request" && value["payloadSize"].is_number() {
-                            self.incoming_file(&id, generation, ip, &value);
+                        if matches!(value["type"].as_str(),Some("kdeconnect.share.request"|"kdeconnect.mpris")) && value["payloadSize"].is_number() {
+                            self.incoming_payload(&id, generation, ip, &value);
                         } else if value["type"] == "kdeconnect.sftp" {
                             self.phone_storage(&id, generation, ip, &value["body"]);
                         } else {
                             let mut ws = self.state.lock().unwrap();
                             if !ws.live.get(&id).is_some_and(|link| link.generation == generation) { break; }
-                            #[cfg(target_os="macos")]
-                            if ws.session_matches(&id,generation) {crate::mac_plugins::dispatch(self,&id,generation,ws.live[&id].tx.epoch,&value);}
+                            if ws.session_matches(&id,generation) {crate::plugins::dispatch(self,&id,generation,ws.live[&id].tx.epoch,&value);}
                             ws.receive(&id, value)?;
                         }
                     }
@@ -400,6 +512,49 @@ mod tests {
             json!({"event":"talking", "phoneNumber":"+123"}),
         ))
         .unwrap();
+        // A player advertises an opaque artwork URL. The image itself must
+        // arrive through the separately authenticated KDE Connect payload.
+        let art = json!({"player":"test-player","albumArtUrl":"file:///phone/cover.png"});
+        peer.try_send(packet("kdeconnect.mpris", art.clone()))
+            .unwrap();
+        wait(|| a.lock().unwrap().expected_artwork(&bid, &art).is_some()).await;
+        let version = a.lock().unwrap().expected_artwork(&bid, &art).unwrap();
+        let mut listener = None;
+        for port in 1739..=1764 {
+            if let Ok(socket) = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await {
+                listener = Some(socket);
+                break;
+            }
+        }
+        let listener = listener.unwrap();
+        let mut payload = packet("kdeconnect.mpris", art.clone());
+        payload["body"]["transferringAlbumArt"] = true.into();
+        let png =
+            include_bytes!("../../../Nearo/Assets.xcassets/AppIcon.appiconset/icon_16x16.png");
+        payload["payloadSize"] = png.len().into();
+        payload["payloadTransferInfo"] = json!({"port":listener.local_addr().unwrap().port()});
+        peer.try_send(payload).unwrap();
+        let (socket, _) = time::timeout(Duration::from_secs(8), listener.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        let mut stream = bn.config.accept.accept(socket).await.unwrap();
+        tokio::io::AsyncWriteExt::write_all(&mut stream, png)
+            .await
+            .unwrap();
+        wait(|| {
+            a.lock()
+                .unwrap()
+                .artwork(&bid, version)
+                .is_some_and(|bytes| bytes.starts_with(&[0xff, 0xd8]))
+        })
+        .await;
+        peer.try_send(packet(
+            "kdeconnect.mpris",
+            json!({"player":"test-player","albumArtUrl":""}),
+        ))
+        .unwrap();
+        wait(|| a.lock().unwrap().artwork(&bid, version).is_none()).await;
         drop(peer);
         wait(|| {
             a.lock().unwrap().snapshot(&bid, "Calls", "", an.port())["detail"]["calls"][0]["kind"]
@@ -443,7 +598,8 @@ mod tests {
         let file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
         std::fs::write(file.path(), b"isolated transfer").unwrap();
         let generation = a.lock().unwrap().live[&bid].generation;
-        an.send_file(&bid, generation, "../sample.txt", file)
+        let epoch = a.lock().unwrap().live[&bid].tx.epoch;
+        an.send_file(&bid, generation, epoch, "../sample.txt", file.into_file())
             .await
             .unwrap();
         let received = downloads.join("sample.txt");

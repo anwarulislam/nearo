@@ -12,7 +12,7 @@ path = "src/lib.rs"
 
 [[bin]]
 name = "nearo"
-path = "src/cli.rs"
+path = "src/main.rs"
 
 [dependencies]
 nearo-core = { path = "core" }
@@ -20,3 +20,7 @@ base64 = "0.22"
 libc = "0.2"
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+dirs = "6"
+url = "2"

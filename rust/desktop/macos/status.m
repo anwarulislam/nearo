@@ -1,6 +1,8 @@
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
 extern bool nearo_share_item(const char *device,const char *generation,const char *kind,const char *value);
+extern bool nearo_prepare_quit(void);
+static void installNoticeActions(void);
 
 
 // The status item owns a transient system popover. Both web views use the
@@ -83,8 +85,19 @@ extern bool nearo_share_item(const char *device,const char *generation,const cha
         }
         [self consumeShare];
         self.item.button.image = [msg.body[@"online"] boolValue] ? self.online : self.offline;
+    } else if ([command isEqual:@"browser"]) {
+        NSURLComponents *link=[NSURLComponents componentsWithURL:self.url resolvingAgainstBaseURL:NO]; link.path=@"/";
+        [[NSWorkspace sharedWorkspace] openURL:link.URL];
+        [self.popover performClose:nil];
     } else if ([command isEqual:@"quit"]) {
-        [NSApp terminate:nil];
+        if (nearo_prepare_quit()) {
+            [NSApp terminate:nil];
+        } else {
+            NSAlert *alert = [NSAlert new];
+            alert.messageText = @"The phone drive is busy";
+            alert.informativeText = @"Finish mounting the drive or close its open files, then quit Nearo again.";
+            [alert runModal];
+        }
     } else if ([command isEqual:@"hide"]) {
         [self.popover performClose:nil];
     } else if ([command isEqual:@"workspace"] || [command isEqual:@"settings"]) {
@@ -97,7 +110,11 @@ extern bool nearo_share_item(const char *device,const char *generation,const cha
             NSView *current = queue.lastObject;
             [queue removeLastObject];
             if ([current isKindOfClass:WKWebView.class]) {
-                [(WKWebView *)current evaluateJavaScript:[command isEqual:@"settings"] ? @"navigate('Settings')" : @"navigate('Overview')" completionHandler:nil];
+                NSString *page=[command isEqual:@"settings"] ? @"Settings" : @"Overview";
+                NSString *device=[msg.body[@"device"] isKindOfClass:NSString.class] ? msg.body[@"device"] : @"";
+                NSData *encoded=[NSJSONSerialization dataWithJSONObject:@[page,device] options:0 error:nil];
+                NSString *arguments=[[NSString alloc] initWithData:encoded encoding:NSUTF8StringEncoding];
+                [(WKWebView *)current evaluateJavaScript:[NSString stringWithFormat:@"navigate(...%@)",arguments] completionHandler:nil];
                 break;
             }
             [queue addObjectsFromArray:current.subviews];
@@ -119,6 +136,7 @@ void nearo_install_status(void *window, const char *url, bool shipping) {
     static NearoStatus *status;
     status = [NearoStatus new];
     status.shipping=shipping;
+    if (shipping) installNoticeActions();
     if (shipping) [[NSDistributedNotificationCenter defaultCenter] addObserver:status selector:@selector(shareReady:) name:@"com.anwar.Nearo.shareReady" object:nil];
     status.window = (__bridge NSWindow *)window;
     status.url = [NSURL URLWithString:[NSString stringWithUTF8String:url]];
@@ -145,16 +163,68 @@ void nearo_install_status(void *window, const char *url, bool shipping) {
 
 #import <UserNotifications/UserNotifications.h>
 #import <ApplicationServices/ApplicationServices.h>
-void nearo_notice(const char *identifier,const char *title,const char *message,bool remove) {
+extern void nearo_notice_response(const char *);
+@interface NearoNotices : NSObject <UNUserNotificationCenterDelegate>
+@end
+@implementation NearoNotices
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center willPresentNotification:(UNNotification *)note withCompletionHandler:(void (^)(UNNotificationPresentationOptions))done {
+    done(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList);
+}
+- (void)userNotificationCenter:(UNUserNotificationCenter *)center didReceiveNotificationResponse:(UNNotificationResponse *)reply withCompletionHandler:(void (^)(void))done {
+    NSString *action = reply.actionIdentifier;
+    NSString *context = reply.notification.request.content.userInfo[@"context"];
+    if (![context isKindOfClass:NSString.class] || ![@[@"reply", @"dismiss", @"copyCode"] containsObject:action]) { done(); return; }
+    NSDictionary *fields = [NSJSONSerialization JSONObjectWithData:[context dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+    if (![fields isKindOfClass:NSDictionary.class]) { done(); return; }
+    NSString *message = [reply isKindOfClass:UNTextInputNotificationResponse.class] ? [(UNTextInputNotificationResponse *)reply userText] : @"";
+    NSData *json = [NSJSONSerialization dataWithJSONObject:@{@"context":fields, @"name":action, @"text":message} options:0 error:nil];
+    NSString *response = [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        if (response) nearo_notice_response(response.UTF8String);
+        done();
+    });
+}
+@end
+
+static void installNoticeActions(void) {
+    static NearoNotices *delegate;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        delegate = [NearoNotices new];
+        UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
+        center.delegate = delegate;
+        UNNotificationAction *reply = [UNTextInputNotificationAction actionWithIdentifier:@"reply" title:@"Reply" options:0 textInputButtonTitle:@"Send" textInputPlaceholder:@"Reply"];
+        UNNotificationAction *dismiss = [UNNotificationAction actionWithIdentifier:@"dismiss" title:@"Dismiss on phone" options:0];
+        UNNotificationAction *copy = [UNNotificationAction actionWithIdentifier:@"copyCode" title:@"Copy code" options:0];
+        NSMutableSet *categories = [NSMutableSet set];
+        for (unsigned mask = 1; mask < 8; mask++) {
+            NSMutableArray *actions = [NSMutableArray array];
+            if (mask & 4) [actions addObject:copy];
+            if (mask & 1) [actions addObject:reply];
+            if (mask & 2) [actions addObject:dismiss];
+            [categories addObject:[UNNotificationCategory categoryWithIdentifier:[NSString stringWithFormat:@"phone-%u",mask] actions:actions intentIdentifiers:@[] options:0]];
+        }
+        [center setNotificationCategories:categories];
+    });
+}
+
+void nearo_show_notice(const char *identifier,const char *title,const char *message,bool remove,const char *context,uint8_t flags) {
     if (!NSBundle.mainBundle.bundleIdentifier) return;
     NSString *key=[NSString stringWithUTF8String:identifier];
     UNUserNotificationCenter *center=UNUserNotificationCenter.currentNotificationCenter;
     if (remove) { [center removeDeliveredNotificationsWithIdentifiers:@[key]];return; }
     UNMutableNotificationContent *content=[UNMutableNotificationContent new];
     content.title=[NSString stringWithUTF8String:title];content.body=[NSString stringWithUTF8String:message];
+    if (context && flags) {
+        content.categoryIdentifier = [NSString stringWithFormat:@"phone-%u",flags];
+        content.userInfo = @{@"context":[NSString stringWithUTF8String:context]};
+    }
     [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert completionHandler:^(BOOL granted,NSError *error){
         if (granted && !error) [center addNotificationRequest:[UNNotificationRequest requestWithIdentifier:key content:content trigger:nil] withCompletionHandler:nil];
     }];
+}
+void nearo_notice(const char *identifier,const char *title,const char *message,bool remove) {
+    nearo_show_notice(identifier,title,message,remove,NULL,0);
 }
 void nearo_ring(void) {
     dispatch_async(dispatch_get_main_queue(),^{
@@ -168,34 +238,31 @@ void nearo_ring(void) {
 static void postEvent(CGEventRef event) {
     if(event){CGEventPost(kCGHIDEventTap,event);CFRelease(event);}
 }
-void nearo_input(const char *bytes) {
+void nearo_pointer(double dx, double dy, bool scroll, uint8_t button, uint8_t clicks, bool hold, bool release) {
     if (!AXIsProcessTrusted()) return;
-    NSData *data=[NSData dataWithBytes:bytes length:strlen(bytes)];
-    NSDictionary *body=[NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-    CGEventRef current=CGEventCreate(NULL);if (!current) return;
-    CGPoint pt=CGEventGetLocation(current);CFRelease(current);
-    double dx=[body[@"dx"] doubleValue],dy=[body[@"dy"] doubleValue];
-    if ([body[@"scroll"] boolValue]) postEvent(CGEventCreateScrollWheelEvent(NULL,kCGScrollEventUnitPixel,2,(int)dy,(int)dx));
-    else if (dx!=0 || dy!=0) postEvent(CGEventCreateMouseEvent(NULL,kCGEventMouseMoved,CGPointMake(pt.x+dx,pt.y+dy),kCGMouseButtonLeft));
-    BOOL right=[body[@"rightclick"] boolValue],middle=[body[@"middleclick"] boolValue],twice=[body[@"doubleclick"] boolValue];
-    CGMouseButton b=right?kCGMouseButtonRight:middle?kCGMouseButtonCenter:kCGMouseButtonLeft;
-    CGEventType down=right?kCGEventRightMouseDown:middle?kCGEventOtherMouseDown:kCGEventLeftMouseDown;
-    CGEventType up=right?kCGEventRightMouseUp:middle?kCGEventOtherMouseUp:kCGEventLeftMouseUp;
-    if (right || middle || twice || [body[@"singleclick"] boolValue]) for(int n=1;n<=(twice?2:1);n++){
-        CGEventRef press=CGEventCreateMouseEvent(NULL,down,pt,b),release=CGEventCreateMouseEvent(NULL,up,pt,b);
-        CGEventSetIntegerValueField(press,kCGMouseEventClickState,n);CGEventSetIntegerValueField(release,kCGMouseEventClickState,n);
-        postEvent(press);postEvent(release);
+    CGEventRef current=CGEventCreate(NULL); if (!current) return;
+    CGPoint pt=CGEventGetLocation(current); CFRelease(current);
+    if (scroll) postEvent(CGEventCreateScrollWheelEvent(NULL,kCGScrollEventUnitPixel,2,(int)dy,(int)dx));
+    else if (dx || dy) postEvent(CGEventCreateMouseEvent(NULL,kCGEventMouseMoved,CGPointMake(pt.x+dx,pt.y+dy),kCGMouseButtonLeft));
+    CGMouseButton b = button == 1 ? kCGMouseButtonRight : button == 2 ? kCGMouseButtonCenter : kCGMouseButtonLeft;
+    CGEventType down = button == 1 ? kCGEventRightMouseDown : button == 2 ? kCGEventOtherMouseDown : kCGEventLeftMouseDown;
+    CGEventType up = button == 1 ? kCGEventRightMouseUp : button == 2 ? kCGEventOtherMouseUp : kCGEventLeftMouseUp;
+    for (uint8_t n=1;n<=clicks;n++) {
+        CGEventRef press=CGEventCreateMouseEvent(NULL,down,pt,b), lift=CGEventCreateMouseEvent(NULL,up,pt,b);
+        if (press) CGEventSetIntegerValueField(press,kCGMouseEventClickState,n);
+        if (lift) CGEventSetIntegerValueField(lift,kCGMouseEventClickState,n);
+        postEvent(press); postEvent(lift);
     }
-    if([body[@"singlehold"] boolValue])postEvent(CGEventCreateMouseEvent(NULL,kCGEventLeftMouseDown,pt,kCGMouseButtonLeft));
-    if([body[@"singlerelease"] boolValue])postEvent(CGEventCreateMouseEvent(NULL,kCGEventLeftMouseUp,pt,kCGMouseButtonLeft));
-    NSDictionary *special=@{@1:@51,@2:@48,@3:@36,@4:@123,@5:@126,@6:@124,@7:@125,@8:@116,@9:@121,@10:@115,@11:@119,@12:@36,@13:@117,@14:@53};
-    NSNumber *code=special[body[@"specialKey"] ?: @0];
-    NSString *text=body[@"key"];
-    if (!code && (![text isKindOfClass:NSString.class] || !text.length || text.length>4096)) return;
-    CGEventFlags mods=([body[@"ctrl"] boolValue]?kCGEventFlagMaskControl:0)|([body[@"alt"] boolValue]?kCGEventFlagMaskAlternate:0)|([body[@"shift"] boolValue]?kCGEventFlagMaskShift:0)|([body[@"super"] boolValue]?kCGEventFlagMaskCommand:0);
-    for(int pressed=1;pressed>=0;pressed--){
-        CGEventRef e=CGEventCreateKeyboardEvent(NULL,code.unsignedShortValue,pressed); if(!e)continue;
-        if(!code){unichar chars[4096];[text getCharacters:chars range:NSMakeRange(0,text.length)];CGEventKeyboardSetUnicodeString(e,text.length,chars);}
+    if (hold) postEvent(CGEventCreateMouseEvent(NULL,kCGEventLeftMouseDown,pt,kCGMouseButtonLeft));
+    if (release) postEvent(CGEventCreateMouseEvent(NULL,kCGEventLeftMouseUp,pt,kCGMouseButtonLeft));
+}
+void nearo_key(int32_t code,const char *bytes,uint8_t flags) {
+    if (!AXIsProcessTrusted()) return;
+    NSString *text=[NSString stringWithUTF8String:bytes];
+    CGEventFlags mods=((flags&1)?kCGEventFlagMaskControl:0)|((flags&2)?kCGEventFlagMaskAlternate:0)|((flags&4)?kCGEventFlagMaskShift:0)|((flags&8)?kCGEventFlagMaskCommand:0);
+    for(int pressed=1;pressed>=0;pressed--) {
+        CGEventRef e=CGEventCreateKeyboardEvent(NULL,code<0?0:(CGKeyCode)code,pressed); if(!e) continue;
+        if(code<0){ unichar chars[4096]; if(text.length>4096){CFRelease(e);return;} [text getCharacters:chars range:NSMakeRange(0,text.length)]; CGEventKeyboardSetUnicodeString(e,text.length,chars); }
         CGEventSetFlags(e,mods);postEvent(e);
     }
 }
@@ -204,6 +271,68 @@ void nearo_run_service(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        installNoticeActions();
         [NSApp run];
     }
+}
+
+extern void nearo_mute_call(const char *,const char *,const char *);
+@interface NearoCallPanel : NSObject
+@property(strong) NSPanel *panel;
+@property(copy) NSString *peer;
+@property(copy) NSString *generation;
+@property(copy) NSString *epoch;
+@property(strong) NSTextField *caller;
+@property(strong) NSTextField *phase;
+@property(strong) NSButton *mute;
+@end
+@implementation NearoCallPanel
+- (void)mutePhone:(id)sender { nearo_mute_call(self.peer.UTF8String,self.generation.UTF8String,self.epoch.UTF8String); }
+@end
+void nearo_call_panel(const char *identifier,const char *title,int phase,const char *generation,const char *epoch) {
+    NSString *peer=[NSString stringWithUTF8String:identifier],*caller=[NSString stringWithUTF8String:title],
+        *session=[NSString stringWithUTF8String:generation],*pairing=[NSString stringWithUTF8String:epoch];
+    dispatch_async(dispatch_get_main_queue(),^{
+        static NSMutableDictionary<NSString *,NearoCallPanel *> *panels;
+        if (!panels) panels=[NSMutableDictionary new];
+        NearoCallPanel *card=panels[peer];
+        if (!phase) { if ([card.generation isEqual:session] && [card.epoch isEqual:pairing]) { [card.panel orderOut:nil]; [panels removeObjectForKey:peer]; } return; }
+        if (!card) {
+            card=[NearoCallPanel new]; panels[peer]=card;
+            card.panel=[[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,280,82) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+            card.panel.title=@"Nearo"; card.panel.level=NSFloatingWindowLevel; card.panel.hidesOnDeactivate=NO;
+            card.panel.collectionBehavior=NSWindowCollectionBehaviorCanJoinAllSpaces|NSWindowCollectionBehaviorFullScreenAuxiliary;
+            card.caller=[NSTextField labelWithString:@""]; card.caller.font=[NSFont boldSystemFontOfSize:15]; card.caller.frame=NSMakeRect(14,42,250,24);
+            card.phase=[NSTextField labelWithString:@""]; card.phase.frame=NSMakeRect(14,14,160,22);
+            card.mute=[NSButton buttonWithTitle:@"Silence" target:card action:@selector(mutePhone:)]; card.mute.frame=NSMakeRect(183,7,85,32);
+            for (NSView *view in @[card.caller,card.phase,card.mute]) [card.panel.contentView addSubview:view];
+            NSRect screen=NSScreen.mainScreen.visibleFrame;
+            [card.panel setFrameTopLeftPoint:NSMakePoint(NSMaxX(screen)-300,NSMaxY(screen)-14-(panels.count-1)*112)];
+        }
+        card.peer=peer; card.generation=session; card.epoch=pairing; card.caller.stringValue=caller;
+        card.phase.stringValue=phase==1?@"Incoming call":@"Call in progress"; card.mute.hidden=phase!=1;
+        [card.panel orderFrontRegardless];
+    });
+}
+
+#import <ServiceManagement/ServiceManagement.h>
+int nearo_login_item(int value) {
+    if (!NSBundle.mainBundle.bundleIdentifier) return value<0 ? 0 : -1;
+    SMAppService *item=SMAppService.mainAppService;
+    if (value<0) return item.status==SMAppServiceStatusEnabled;
+    NSError *error=nil;
+    return (value ? [item registerAndReturnError:&error] : [item unregisterAndReturnError:&error]) ? value : -1;
+}
+bool nearo_ax_trusted(void) { return AXIsProcessTrusted(); }
+void nearo_request_permission(int kind) {
+    dispatch_async(dispatch_get_main_queue(),^{
+        if(kind==1) {
+            NSDictionary *opts=@{(__bridge NSString *)kAXTrustedCheckOptionPrompt:@YES};
+            AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)opts);
+        } else if (kind==2 && NSBundle.mainBundle.bundleIdentifier) {
+            [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert|UNAuthorizationOptionSound completionHandler:^(BOOL granted,NSError *error){
+                if(!granted || error) [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.Notifications-Settings.extension"]];
+            }];
+        }
+    });
 }

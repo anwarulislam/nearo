@@ -11,15 +11,14 @@ use tokio::{
 };
 use uuid::Uuid;
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, PartialEq)]
 pub struct Entry {
     pub id: String,
     pub name: String,
     pub command: String,
 }
-pub fn configuration(items: &[Entry]) -> Value {
+pub fn configuration<'a>(items: impl Iterator<Item = &'a Entry>) -> Value {
     let map = items
-        .iter()
         .map(|v| (&v.id, json!({"name":v.name,"command":v.command})))
         .collect::<BTreeMap<_, _>>();
     json!({"commandList":serde_json::to_string(&map).unwrap_or_default(),"canAddCommand":false})
@@ -64,8 +63,19 @@ pub fn edit(ws: &mut Workspace, action: &Value) -> Result<()> {
         }
         _ => return Err("Unsupported local command operation".into()),
     }
-    let config = configuration(&items);
     ws.profile.update(|prefs| prefs.commands = items)?;
+    publish(ws);
+    Ok(())
+}
+
+pub(crate) fn publish(ws: &Workspace) {
+    let config = configuration(
+        ws.profile.prefs.commands.iter().chain(
+            ws.shortcut_names
+                .iter()
+                .filter(|_| ws.profile.prefs.shortcuts),
+        ),
+    );
     for (id, session) in &ws.live {
         if ws.session_matches(id, session.generation) {
             let _ = session
@@ -73,7 +83,43 @@ pub fn edit(ws: &mut Workspace, action: &Value) -> Result<()> {
                 .try_send(packet("kdeconnect.runcommand", config.clone()));
         }
     }
-    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) async fn monitor_shortcuts(state: crate::workspace::Shared) {
+    loop {
+        let enabled = state.lock().unwrap().profile.prefs.shortcuts;
+        let mut list = Vec::new();
+        if enabled {
+            let task = Command::new("/usr/bin/shortcuts")
+                .arg("list")
+                .kill_on_drop(true)
+                .output();
+            if let Ok(Ok(result)) = tokio::time::timeout(Duration::from_secs(10), task).await {
+                if result.status.success() {
+                    list.extend(
+                        String::from_utf8_lossy(&result.stdout)
+                            .lines()
+                            .filter(|name| !name.is_empty() && name.len() < 1024)
+                            .take(4096)
+                            .map(|name| Entry {
+                                id: format!("shortcut:{name}"),
+                                name: name.into(),
+                                command: format!("Shortcut: {name}"),
+                            }),
+                    );
+                }
+            }
+        }
+        {
+            let mut ws = state.lock().unwrap();
+            if ws.shortcut_names != list && ws.profile.prefs.shortcuts == enabled {
+                ws.shortcut_names = list;
+                publish(&ws);
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(10)).await;
+    }
 }
 
 async fn capture(input: impl AsyncRead + Unpin) -> Vec<String> {
@@ -106,9 +152,19 @@ pub async fn run(
     };
     #[cfg(unix)]
     let mut process = {
-        let mut p = Command::new("/bin/sh");
-        p.args(["-c", &command.command]);
-        p
+        #[cfg(target_os = "macos")]
+        let shortcut = command.id.strip_prefix("shortcut:");
+        #[cfg(not(target_os = "macos"))]
+        let shortcut: Option<&str> = None;
+        if let Some(name) = shortcut {
+            let mut p = Command::new("/usr/bin/shortcuts");
+            p.args(["run", name]);
+            p
+        } else {
+            let mut p = Command::new("/bin/sh");
+            p.args(["-c", &command.command]);
+            p
+        }
     };
     let mut child = process
         .stdin(Stdio::null())

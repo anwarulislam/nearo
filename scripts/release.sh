@@ -33,7 +33,7 @@ fi
 # Only local previews and beta packages may use an ad-hoc signature.
 identity=${NEARO_SIGNING_IDENTITY:--}
 if [[ ${1:-} == --publish || ${NEARO_REQUIRE_SIGNING:-0} == 1 ]]; then
-  [[ "$identity" != - ]] || { print -u2 "A stable release needs NEARO_SIGNING_IDENTITY (see docs/signing.md)."; exit 1; }
+  [[ "$identity" != - ]] || { print -u2 "Set NEARO_SIGNING_IDENTITY to the release signing identity."; exit 1; }
 fi
 mkdir -p "$DIST"
 echo "Nearo $VERSION (macOS $MIN_MACOS+)"

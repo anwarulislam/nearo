@@ -139,7 +139,7 @@ pub fn run() -> profile::Result<()> {
         webview_data,
         rt,
         shipping,
-        Box::new(move |op| crate::commands::edit(&mut state.lock().unwrap(), op)),
+        Box::new(move |op| state.lock().unwrap().edit_local(op)),
     )
 }
 fn start(
@@ -166,6 +166,16 @@ fn start(
     #[cfg(not(target_os = "macos"))]
     let profile = profile::Profile::open(dir.clone())?;
     let state = Arc::new(Mutex::new(workspace::Workspace::new(profile)));
+    #[cfg(target_os = "macos")]
+    crate::mac_drive::register_owner(&state, rt.handle());
+    #[cfg(target_os = "macos")]
+    if shipping && !local {
+        crate::mac_notices::register(&state);
+        rt.spawn(crate::mac_system::monitor(state.clone()));
+        crate::mac_call_ui::start(&state);
+        rt.spawn(crate::mac_update::schedule(state.clone()));
+        rt.spawn(crate::commands::monitor_shortcuts(state.clone()));
+    }
     let clip_state = state.clone();
     if !local {
         std::thread::spawn(move || {
@@ -200,10 +210,16 @@ fn start(
     }
     let url = rt.block_on(async {
         let net = network::Network::start(state.clone(), local).await?;
-        let url = web::serve(state.clone(), net.clone()).await?;
+        let (url, _app) = web::serve(state.clone(), net.clone()).await?;
+        #[cfg(target_os = "macos")]
+        if shipping && !local {
+            tokio::spawn(web::auto_mount(_app.clone()));
+        }
+        #[cfg(not(target_os = "macos"))]
+        profile::save(&dir.join("workspace-url.json"), &url)?;
         #[cfg(target_os = "macos")]
         if let Some(listener) = listener {
-            listener.run(state.clone(), net, url.clone(), rt.handle().clone());
+            listener.run(state.clone(), net, _app, url.clone(), rt.handle().clone());
         }
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(url)
     })?;
@@ -220,6 +236,13 @@ fn open_window(
     #[cfg(not(target_os = "macos"))]
     let _ = shipping;
     let event_loop = EventLoopBuilder::<(u64, Option<String>)>::with_user_event().build();
+    #[cfg(target_os = "macos")]
+    let event_loop = {
+        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+        let mut event_loop = event_loop;
+        event_loop.set_activation_policy(ActivationPolicy::Accessory);
+        event_loop
+    };
     let proxy = event_loop.create_proxy();
     let icon = image::load_from_memory(include_bytes!(
         "../../../Nearo/Assets.xcassets/NearoLogo.imageset/NearoLogo.png"
@@ -278,10 +301,26 @@ fn open_window(
                 let _ = proxy.send_event((ticket, launched.err().map(|e| e.to_string())));
                 return;
             }
-            if !matches!(
-                action["name"].as_str(),
-                Some("saveCommand" | "deleteCommand" | "duplicateCommand")
-            ) {
+            let local_setting = action["name"] == "setting"
+                && matches!(
+                    action["id"].as_str(),
+                    Some(
+                        "method"
+                            | "adb"
+                            | "shortcuts"
+                            | "login"
+                            | "awayLock"
+                            | "mount"
+                            | "notificationsPermission"
+                            | "accessibilityPermission"
+                    )
+                );
+            if !local_setting
+                && !matches!(
+                    action["name"].as_str(),
+                    Some("saveCommand" | "deleteCommand" | "duplicateCommand" | "receiveFolder")
+                )
+            {
                 return;
             }
             let error = edit(&action).err().map(|e| e.to_string());

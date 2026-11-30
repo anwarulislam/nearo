@@ -88,7 +88,7 @@ def exercise(a, b):
     link = wait(lambda: cli(a, "web", check=False).stdout.strip())
     assert http(link, "/")[0] == 200 and http(link, "/workspace.js")[0] == 200
     assert http(link, "/api/v1/status", Authorization="")[0] == 401
-    for route in ["/api/image","/api/state"]:
+    for route in ["/api/image","/api/state","/api/v1/files","/api/v1/photos/preview"]:
         assert http(link,route,Authorization="")[0]==401
     assert http(link, "/api/v1/status", Host="other.invalid")[0] == 403
     assert http(link, "/api/v1/command", {"action": "ring", "device": bid}, Origin="http://other.invalid")[0] == 403
@@ -116,6 +116,8 @@ def exercise(a, b):
     for identifier, expected in [(old, 409), (new, 200), (new, 409)]:
         assert http(link, "/api/v1/command", {"action": "accept", "device": bid, "challenge": identifier})[0] == expected
     wait(lambda: any(d["status"] == "Connected" for d in status(b)["devices"]))
+    assert json.loads(cli(a,"state","messages","--device",bid).stdout) == []
+    assert json.loads(cli(a,"state","preferences","--device",bid).stdout)["deviceClipboard"] is True
     cli(a, "ring", "--device", bid)
     cli(a, "clipboard", "--device", bid, text="integration test")
     assert http(link, "/api/v1/command", {"action": "ring", "device": bid})[0] == 200

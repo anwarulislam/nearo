@@ -1,8 +1,17 @@
 # Nearo size and performance
 
-Installer and bundle sizes below were measured on November 30, 2026, from local ad-hoc signed builds of the Rust and WebKit migration. The CPU and memory sample predates the migration.
+## Shared Rust host
 
-## Download and installed sizes
+The November 30, 2026 local release build produced the following ad-hoc-signed artifacts. Each installer is subject to the 5,000,000-byte limit. Each mounted DMG and extracted updater ZIP passed strict code-signature verification. The four Mach-O binaries in each image matched its CPU architecture and had no direct Swift runtime dependencies.
+
+| Architecture | Installer DMG | Installed app | Updater ZIP |
+| --- | ---: | ---: | ---: |
+| Apple Silicon | 4,420,410 bytes | 10,999,140 bytes | 5,390,119 bytes |
+| Intel | 4,438,419 bytes | 11,883,668 bytes | 5,254,016 bytes |
+
+## Before the shared Rust host
+
+The following download, installed-size and idle-process measurements are historical.
 
 | Architecture  | DMG download | App bundle | Updater ZIP |
 | ------------- | -----------: | ---------: | ----------: |
