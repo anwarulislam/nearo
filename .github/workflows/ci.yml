@@ -19,10 +19,17 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Install Rust targets for the Mac builds
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
       - name: Select Xcode
         run: |
           sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
+
+      - name: Test the Rust phone core and CLI
+        if: matrix.arch == 'arm64'
+        run: cargo test --locked
 
       - name: Test the device API without an app host
         if: matrix.arch == 'arm64'

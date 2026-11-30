@@ -6,7 +6,6 @@
 import Foundation
 import Security
 import Darwin
-import CryptoKit
 import os
 
 private func kdeSSLRead(connection: SSLConnectionRef, data: UnsafeMutableRawPointer, dataLength: UnsafeMutablePointer<Int>) -> OSStatus {
@@ -493,9 +492,6 @@ public final class DeviceConnection: @unchecked Sendable {
         }
     }
 
-    /// How far apart the two clocks may be for a pairing request to count, as in
-    /// KDE Connect. A request replayed later carries an old timestamp.
-    private static let allowedPairClockDifference: Int64 = 30 * 60
     /// A pairing request nobody answers is dropped after this long.
     private static let pairingTimeout: TimeInterval = 30
     private var pairingTimeoutWork: DispatchWorkItem?
@@ -504,109 +500,31 @@ public final class DeviceConnection: @unchecked Sendable {
     // don't. Sending a timestamp in an accept makes an already paired peer
     // treat it as a new request and unpair.
     private func handlePairPacket(_ packet: NetworkPacket) {
-        let wantsPair = packet.bool(for: "pair", default: false)
         guard let info = peerDeviceInfo else { return }
-
-        NearoLog("[DeviceConnection] Received pair packet (wantsPair: \(wantsPair), currentState: \(pairState))")
-
-        if wantsPair {
-            switch pairState {
-            case .requested:
-                // We asked and they accepted.
-                cancelPairingTimeout()
-                completePairing()
-            case .requestedByPeer:
-                NearoLog("[DeviceConnection] Ignoring a second pairing request before the first one timed out")
-            case .paired:
-                // A request from a paired device means it forgot this Mac, for
-                // example after KDE Connect was reinstalled. Its certificate was
-                // verified, so this is the real device: start over.
-                guard packet.has("timestamp") else {
-                    NearoLog("[DeviceConnection] Ignoring a pairing accept from a device already paired")
-                    return
-                }
-                NearoLog("[DeviceConnection] \(info.deviceName) asked to pair again; it no longer trusts this Mac")
+        let stamp = packet.int64(for: "timestamp")
+        let fields: [String: Any] = ["state": pairState.rawValue, "pair": packet.bool(for: "pair"),
+            "timestamp": stamp, "now": Int64(Date().timeIntervalSince1970), "mismatch": hasCertificateMismatch]
+        switch PhoneCore.read("pair", fields, as: String.self) {
+        case "complete":
+            cancelPairingTimeout()
+            completePairing()
+        case "challenge", "replace":
+            if pairState == .paired {
                 TrustStore.shared.remove(deviceId: info.deviceId, reason: "the device asked to pair again")
                 pairState = .notPaired
                 delegate?.deviceConnection(self, didUpdatePairState: .notPaired)
-                receivePairingRequest(packet, from: info)
-            case .notPaired:
-                receivePairingRequest(packet, from: info)
             }
-        } else {
-            // Unpair, reject or cancel. Only a verified peer may revoke its own
-            // trust entry, otherwise anyone spoofing the device ID could unpair
-            // the real phone.
+            beginChallenge(state: .requestedByPeer, timestamp: stamp)
+            startPairingTimeout()
+            delegate?.deviceConnection(self, didUpdatePairState: .requestedByPeer)
+        case "unpair", "cancel":
             cancelPairingTimeout()
-            switch pairState {
-            case .notPaired:
-                NearoLog("[DeviceConnection] Ignoring an unpair request from a device that isn't paired")
-                return
-            case .requested:
-                NearoLog("[DeviceConnection] \(info.deviceName) declined pairing")
-            case .requestedByPeer:
-                NearoLog("[DeviceConnection] \(info.deviceName) cancelled its pairing request")
-            case .paired:
-                NearoLog("[DeviceConnection] \(info.deviceName) unpaired from this Mac")
-                TrustStore.shared.remove(deviceId: info.deviceId, reason: "the device unpaired from this Mac")
-            }
-            self.pairState = .notPaired
+            if pairState == .paired { TrustStore.shared.remove(deviceId: info.deviceId, reason: "the device unpaired from this Mac") }
+            pairState = .notPaired
             delegate?.deviceConnection(self, didUpdatePairState: .notPaired)
-            connectionQueue.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-                self?.disconnect()
-            }
+            connectionQueue.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.disconnect() }
+        default: break
         }
-    }
-
-    private static func readASN1Length(data: Data, offset: inout Int) -> Int? {
-        guard offset < data.count else { return nil }
-        let first = data[offset]
-        offset += 1
-        if first & 0x80 == 0 {
-            return Int(first)
-        }
-        let count = Int(first & 0x7f)
-        guard offset + count <= data.count else { return nil }
-        var len = 0
-        for _ in 0..<count {
-            len = (len << 8) | Int(data[offset])
-            offset += 1
-        }
-        return len
-    }
-
-    private static func readASN1Element(data: Data, offset: inout Int) -> (tag: UInt8, range: Range<Int>)? {
-        guard offset < data.count else { return nil }
-        let tag = data[offset]
-        let start = offset
-        offset += 1
-        guard let len = readASN1Length(data: data, offset: &offset) else { return nil }
-        let end = offset + len
-        guard end <= data.count else { return nil }
-        offset = end
-        return (tag, start..<end)
-    }
-
-    private static func extractSPKI(from certDer: Data) -> Data? {
-        var offset = 0
-        guard let root = readASN1Element(data: certDer, offset: &offset), root.tag == 0x30 else { return nil }
-        var tbsOffset = 0
-        tbsOffset += 1
-        _ = readASN1Length(data: certDer, offset: &tbsOffset)
-        guard let tbs = readASN1Element(data: certDer, offset: &tbsOffset), tbs.tag == 0x30 else { return nil }
-        var innerOffset = tbs.range.lowerBound + 1
-        _ = readASN1Length(data: certDer, offset: &innerOffset)
-
-        if innerOffset < certDer.count && certDer[innerOffset] == 0xa0 {
-            _ = readASN1Element(data: certDer, offset: &innerOffset)
-        }
-        _ = readASN1Element(data: certDer, offset: &innerOffset) // serial
-        _ = readASN1Element(data: certDer, offset: &innerOffset) // sig alg
-        _ = readASN1Element(data: certDer, offset: &innerOffset) // issuer
-        _ = readASN1Element(data: certDer, offset: &innerOffset) // validity
-        _ = readASN1Element(data: certDer, offset: &innerOffset) // subject
-        guard let spki = readASN1Element(data: certDer, offset: &innerOffset), spki.tag == 0x30 else { return nil }
-        return certDer.subdata(in: spki.range)
     }
 
     private func computeVerificationKey(timestamp: Int64) -> String? {
@@ -620,40 +538,7 @@ public final class DeviceConnection: @unchecked Sendable {
         let localCertDer = SecCertificateCopyData(localCert) as Data
         let peerCertDer = SecCertificateCopyData(peerCert) as Data
 
-        guard let localSPKI = Self.extractSPKI(from: localCertDer),
-              let peerSPKI = Self.extractSPKI(from: peerCertDer) else { return nil }
-
-        var a = localSPKI
-        var b = peerSPKI
-        if a.lexicographicallyPrecedes(b) {
-            swap(&a, &b)
-        }
-
-        var hasher = SHA256()
-        hasher.update(data: a)
-        hasher.update(data: b)
-        if let tsData = String(timestamp).data(using: .utf8) {
-            hasher.update(data: tsData)
-        }
-        let digest = hasher.finalize()
-        let hex = digest.map { String(format: "%02x", $0) }.joined()
-        return String(hex.prefix(8)).uppercased()
-    }
-
-    private func receivePairingRequest(_ packet: NetworkPacket, from info: DeviceInfo) {
-        let timestamp = packet.int64(for: "timestamp")
-        guard timestamp > 0 else {
-            NearoLog("[DeviceConnection] Ignoring a pairing request without a timestamp from \(info.deviceName)")
-            return
-        }
-        let now = Int64(Date().timeIntervalSince1970)
-        guard abs(timestamp - now) <= Self.allowedPairClockDifference else {
-            NearoLog("[DeviceConnection] Ignoring a pairing request from \(info.deviceName): the clocks differ by \(abs(timestamp - now)) seconds")
-            return
-        }
-        beginChallenge(state: .requestedByPeer, timestamp: timestamp)
-        startPairingTimeout()
-        delegate?.deviceConnection(self, didUpdatePairState: .requestedByPeer)
+        return PhoneCore.read("verification", [localCertDer.base64EncodedString(), peerCertDer.base64EncodedString(), timestamp] as [Any])
     }
 
     private func beginChallenge(state: PairState, timestamp: Int64) {

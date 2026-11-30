@@ -248,7 +248,7 @@ public final class DeviceViewModel: Identifiable, Hashable {
     }
 
     func defaultSIM(for thread: SMSConversation?) -> Int64? {
-        SMSHistory.preferredSIM(for: thread?.threadId, in: smsThreads, activeSIMs: sims.map(\.id))
+        PhoneMessageHistory.preferredSIM(for: thread?.threadId, in: smsThreads, activeSIMs: sims.map(\.id))
     }
 
     /// The thread's people by name where the phone's contacts know them.

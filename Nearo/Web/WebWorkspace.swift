@@ -14,8 +14,8 @@ struct WebWorkspace {
     typealias Object = [String: Any]
     let model: NearoAppModel
     let deviceAccess: any DeviceAccess
-    let domainAddress: URL
-    let ipAddress: URL
+    let domainAddress: URL?
+    let ipAddress: URL?
     private var drives: PhoneFilesController { .shared }
     private var missing: WebFailure { WebFailure("This item is no longer available. Refresh and try again.") }
 
@@ -24,6 +24,8 @@ struct WebWorkspace {
         var result: Object = ["devices": devices.map(summary), "selected": model.selectedDeviceId ?? "",
                               "appearance": UserDefaults.standard.string(forKey: "workspaceAppearance") ?? "system"]
         let theme = WorkspaceTheme.saved
+        result["systemDark"] = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+        result["reduceMotion"] = UserDefaults.standard.bool(forKey: MotionPreference.key)
         result["theme"] = theme.rawValue
         result["themeColors"] = theme.webColors
         let page = query["page"] ?? "Overview"
@@ -47,7 +49,7 @@ struct WebWorkspace {
         ["id": d.id, "name": d.name, "type": d.deviceType.rawValue, "status": d.status.rawValue, "online": d.isConnected,
          "statusLine": d.statusLine, "battery": d.batteryPercent as Any, "charging": d.isCharging, "network": d.networkType ?? "",
          "connection": d.isViaBluetooth ? "Bluetooth" : d.isViaTailscale ? "Tailscale" : "Wi-Fi", "canLock": d.canLock,
-         "canSyncCalls": d.status != .available && d.onSyncCalls != nil,
+         "canInput": d.isConnected && d.onRemoteInput != nil, "canSyncCalls": d.status != .available && d.onSyncCalls != nil,
          "calls": d.status == .available ? 0 : d.calls.count, "contacts": d.contacts.count, "photos": d.photos.count, "commands": d.commands.count, "notifications": d.notifications.count,
          "awaiting": d.isAwaitingPairing, "pairCode": d.pairingVerificationCode ?? ""]
     }
@@ -147,7 +149,8 @@ struct WebWorkspace {
         case .notRunning: network = "Not connected"
         case .running(let ip, let phones): network = ([ip] + phones.map(\.name)).joined(separator: " · ")
         }
-        return ["webDomain": domainAddress.absoluteString, "webIP": ipAddress.absoluteString,
+        return ["webDomain": domainAddress?.absoluteString ?? "", "webIP": ipAddress?.absoluteString ?? "",
+                "webEnabled": model.webAccess.enabled, "apache": model.webAccess.usesApacheAddress,
                 "mac": s.deviceName, "identity": s.deviceId, "fingerprint": s.certificateFingerprint, "port": s.listeningPort,
                 "version": NearoCredits.version, "login": s.launchAtLogin, "reduceMotion": prefs.bool(forKey: MotionPreference.key),
                 "copyCodes": prefs.bool(forKey: OneTimeCode.autoCopyKey), "pauseCalls": prefs.object(forKey: CallMediaPauser.settingKey) as? Bool ?? true,
@@ -158,6 +161,8 @@ struct WebWorkspace {
                 "autoUpdate": UpdateController.shared.checksAutomatically,
                 "paired": s.pairedDevices.map { d -> Object in
                     ["id": d.id, "name": d.deviceName, "clipboard": d.isClipboardSyncEnabled, "notifications": d.isNotificationSyncEnabled,
+                     "receiveFolder": ReceiveFolder.url(for: d.id).path,
+                     "customFolder": prefs.string(forKey: ReceiveFolder.preferenceKey(for: d.id)) != nil,
                      "paired": d.pairedDate.timeIntervalSince1970, "method": drives.method(for: d.id).rawValue,
                      "adb": drives.adbAddress(for: d.id), "driveError": drives.mountError[d.id] ?? drives.adbProblem[d.id] ?? ""]
                 }]

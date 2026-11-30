@@ -50,10 +50,13 @@ public final class DeviceIdentity: @unchecked Sendable {
         var all: [URL] { [p12, cert, key, passphrase] }
     }
 
-    private init() {
+    private let profile: PeerProfile
+
+    init(profile: PeerProfile = .current) {
+        self.profile = profile
         let fm = FileManager.default
         let appSupportRoot = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let paths = Paths(directory: PeerProfile.current.directory)
+        let paths = Paths(directory: profile.directory)
 
         try? fm.createDirectory(at: paths.directory, withIntermediateDirectories: true)
         try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: paths.directory.path)
@@ -69,7 +72,7 @@ public final class DeviceIdentity: @unchecked Sendable {
         let kdeKeyURL = kdePrefDir.appendingPathComponent("privateKey.pem")
         let kdeConfigURL = kdePrefDir.appendingPathComponent("config")
 
-        if PeerProfile.current.importsLegacySettings, !fm.fileExists(atPath: paths.key.path) {
+        if profile.importsLegacySettings, !fm.fileExists(atPath: paths.key.path) {
             if fm.fileExists(atPath: kdeKeyURL.path), fm.fileExists(atPath: kdeCertURL.path) {
                 try? fm.copyItem(at: kdeCertURL, to: paths.cert)
                 try? fm.copyItem(at: kdeKeyURL, to: paths.key)
@@ -87,7 +90,7 @@ public final class DeviceIdentity: @unchecked Sendable {
                         var commonName: CFString?
                         SecCertificateCopyCommonName(cert, &commonName)
                         if let cn = commonName as String?, !cn.isEmpty {
-                            PeerProfile.current.defaults.set(cn, forKey: "nearo_device_id")
+                            profile.defaults.set(cn, forKey: "nearo_device_id")
                         }
                     }
                 }
@@ -98,7 +101,7 @@ public final class DeviceIdentity: @unchecked Sendable {
                         if line.hasPrefix("name=") {
                             let nameVal = String(line.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
                             if !nameVal.isEmpty {
-                                PeerProfile.current.defaults.set(nameVal, forKey: "nearo_device_name")
+                                profile.defaults.set(nameVal, forKey: "nearo_device_name")
                             }
                         }
                     }
@@ -107,33 +110,36 @@ public final class DeviceIdentity: @unchecked Sendable {
                 try? fm.copyItem(at: oldCertURL, to: paths.cert)
                 try? fm.copyItem(at: oldKeyURL, to: paths.key)
                 Self.exportPKCS12(paths: paths, passphrase: Self.storedOrNewPassphrase(paths: paths))
-                if let oldId = PeerProfile.current.defaults.string(forKey: "kdeconnect_device_id") {
-                    PeerProfile.current.defaults.set(oldId, forKey: "nearo_device_id")
+                if let oldId = profile.defaults.string(forKey: "kdeconnect_device_id") {
+                    profile.defaults.set(oldId, forKey: "nearo_device_id")
                 }
             }
         }
 
-        var id = PeerProfile.current.defaults.string(forKey: "nearo_device_id")
-            ?? PeerProfile.current.defaults.string(forKey: "kdeconnect_device_id")
-        let name = PeerProfile.current.defaults.string(forKey: "nearo_device_name")
-            ?? PeerProfile.current.defaults.string(forKey: "kdeconnect_device_name")
-            ?? PeerProfile.current.name.map { "Nearo (\($0))" } ?? Host.current().localizedName ?? "Mac"
-
-        if id == nil || !fm.fileExists(atPath: paths.p12.path) {
-            id = Self.generateIdentity(paths: paths, deviceName: name)
-        }
+        var id = profile.defaults.string(forKey: "nearo_device_id")
+            ?? profile.defaults.string(forKey: "kdeconnect_device_id")
+        let name = profile.defaults.string(forKey: "nearo_device_name")
+            ?? profile.defaults.string(forKey: "kdeconnect_device_name")
+            ?? profile.name.map { "Nearo (\($0))" } ?? Host.current().localizedName ?? "Mac"
 
         // Remove any legacy on-disk keychain that caused password prompts
         try? fm.removeItem(at: paths.directory.appendingPathComponent("nearo.keychain-db"))
 
+        // A settings reset can lose the ID while leaving a valid certificate on disk.
+        // Recover the ID from that certificate before considering a new identity.
+        if !fm.fileExists(atPath: paths.p12.path), fm.fileExists(atPath: paths.key.path), fm.fileExists(atPath: paths.cert.path) {
+            Self.exportPKCS12(paths: paths, passphrase: Self.storedOrNewPassphrase(paths: paths))
+        }
         var identity = Self.importIdentity(paths: paths)
         if identity == nil {
             // The identity on disk is unreadable (corrupt file, lost passphrase).
             // Set it aside and start over rather than crashing on every launch.
             // Peers will see a new device and need to pair again.
-            NearoLog("[DeviceIdentity] Stored identity could not be imported; generating a new one")
-            Self.quarantine(paths: paths)
-            id = Self.generateIdentity(paths: paths, deviceName: name)
+            if paths.all.contains(where: { fm.fileExists(atPath: $0.path) }) {
+                NearoLog("[DeviceIdentity] Stored identity could not be imported; generating a new one")
+                Self.quarantine(paths: paths)
+            }
+            id = Self.generateIdentity(paths: paths, deviceName: name, defaults: profile.defaults)
             identity = Self.importIdentity(paths: paths)
         }
 
@@ -146,6 +152,14 @@ public final class DeviceIdentity: @unchecked Sendable {
             fatalError("Nearo identity has no certificate")
         }
 
+        if id == nil {
+            var cn: CFString?
+            SecCertificateCopyCommonName(certRef, &cn)
+            let commonName = cn as String?
+            let recovered = commonName.flatMap { $0.isEmpty ? nil : $0 } ?? UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+            id = recovered
+            profile.defaults.set(recovered, forKey: "nearo_device_id")
+        }
         self.deviceId = id!
         self.deviceName = name
         self.secIdentity = identity
@@ -209,7 +223,7 @@ public final class DeviceIdentity: @unchecked Sendable {
     }
 
     /// Creates a fresh key, certificate and bundle, and returns the new device ID.
-    private static func generateIdentity(paths: Paths, deviceName: String) -> String {
+    private static func generateIdentity(paths: Paths, deviceName: String, defaults: UserDefaults) -> String {
         let newId = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         let passphrase = newPassphrase()
 
@@ -222,8 +236,8 @@ public final class DeviceIdentity: @unchecked Sendable {
 
         writePassphrase(passphrase, paths: paths)
         restrictPermissions(paths: paths)
-        PeerProfile.current.defaults.set(newId, forKey: "nearo_device_id")
-        PeerProfile.current.defaults.set(deviceName, forKey: "nearo_device_name")
+        defaults.set(newId, forKey: "nearo_device_id")
+        defaults.set(deviceName, forKey: "nearo_device_name")
         return newId
     }
 
@@ -301,8 +315,8 @@ public final class DeviceIdentity: @unchecked Sendable {
             deviceName: deviceName,
             deviceType: .laptop,
             protocolVersion: NetworkPacket.protocolVersion,
-            incomingCapabilities: PeerProfile.current.name == nil ? DeviceInfo.defaultIncomingCapabilities : ["kdeconnect.sftp"],
-            outgoingCapabilities: PeerProfile.current.name == nil ? DeviceInfo.defaultOutgoingCapabilities : ["kdeconnect.findmyphone.request", "kdeconnect.clipboard", "kdeconnect.sftp.request"],
+            incomingCapabilities: profile.name == nil ? DeviceInfo.defaultIncomingCapabilities : ["kdeconnect.sftp"],
+            outgoingCapabilities: profile.name == nil ? DeviceInfo.defaultOutgoingCapabilities : ["kdeconnect.findmyphone.request", "kdeconnect.clipboard", "kdeconnect.sftp.request"],
             tcpPort: tcpPort ?? advertisedTCPPort
         )
     }

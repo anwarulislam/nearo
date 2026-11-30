@@ -132,7 +132,7 @@ trap 'exit 0' INT TERM HUP
 
 # Watch the app and its local runtime package, excluding build products.
 sources() {
-  find Nearo Headless/nearo Nearo.xcodeproj/project.pbxproj Packages/NearoKit/Sources Packages/NearoKit/Package.swift \
+  find Nearo NearoControls NearoWidgets NearoShare rust Cargo.toml Cargo.lock scripts/build-rust.sh Nearo.xcodeproj/project.pbxproj Packages/NearoKit/Sources Packages/NearoKit/Package.swift \
     -type f -not -name '.*' -not -name '*.swp' "$@" 2>/dev/null
 }
 

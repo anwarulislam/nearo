@@ -95,13 +95,11 @@ public final class ContactsPlugin: ObservableObject, NearoPlugin, @unchecked Sen
     private func reconcile(_ packet: NetworkPacket, deviceId: String, connection: DeviceConnection) {
         let uids = packet.stringArray(for: "uids")
         let known = timestamps[deviceId] ?? [:]
-        var changed: [String] = []
-        for uid in uids where known[uid] != packet.int64(for: uid) {
-            changed.append(uid)
-        }
-
-        // Contacts deleted on the phone.
-        let removed = Set(known.keys).subtracting(uids)
+        var current = [String: Int64]()
+        for uid in uids { current[uid] = packet.int64(for: uid) }
+        struct Changes: Decodable { let changed: [String]; let removed: [String] }
+        guard let delta = PhoneCore.read("contacts", [uids, known, current] as [Any], as: Changes.self) else { return }
+        let changed = delta.changed, removed = delta.removed
         for uid in removed {
             working[deviceId, default: ContactBook()].set(nil, for: uid)
             timestamps[deviceId]?[uid] = nil
@@ -109,7 +107,7 @@ public final class ContactsPlugin: ObservableObject, NearoPlugin, @unchecked Sen
         }
         // Remember the phone's timestamps now; a vCard that never arrives is
         // fetched again next time because its file is missing.
-        for uid in changed { timestamps[deviceId, default: [:]][uid] = packet.int64(for: uid) }
+        for uid in changed { timestamps[deviceId, default: [:]][uid] = current[uid] }
         saveIndex(deviceId)
 
         NearoLog("[Contacts] \(uids.count) contact(s) on the phone, \(changed.count) to fetch, \(removed.count) removed")

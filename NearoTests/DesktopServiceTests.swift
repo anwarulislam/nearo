@@ -10,7 +10,7 @@ final class DesktopServiceTests: XCTestCase {
         let endpoint = try Endpoint(profile: profile)
         let bytes = Data(repeating: 0xDA, count: 33 * 1024 * 1024)
         let version = UUID()
-        let server = try ControlListener(endpoint: endpoint) { _ in
+        let server = try RustService(endpoint: endpoint) { _ in
             var reply = ControlReply()
             reply.content = bytes
             reply.revision = version

@@ -31,7 +31,7 @@ final class DesktopHost: NSObject, NSApplicationDelegate {
 
     static let serving = CommandLine.arguments.contains("--serve")
     static weak var current: DesktopHost?
-    private var listener: ControlListener?
+    private var listener: RustService?
     private var model: NearoAppModel?
     private var widgets: DeviceWidgetPublisher?
     private var signals: [DispatchSourceSignal] = []
@@ -57,7 +57,7 @@ final class DesktopHost: NSObject, NSApplicationDelegate {
                 throw ControlError("Quit the previous Nearo app before starting the desktop service.")
             }
         }
-        listener = try ControlListener(endpoint: endpoint) { [weak self] request in
+        listener = try RustService(endpoint: endpoint) { [weak self] request in
             guard let self else { return ControlReply(error: "The service has stopped.") }
             do { return try await handle(request) }
             catch { return ControlReply(error: error.localizedDescription) }
@@ -147,6 +147,12 @@ final class DesktopHost: NSObject, NSApplicationDelegate {
                 }
             }
         case .snapshot: return try snapshot(request, model: model)
+        case .workspace where request.section == "webState" || request.section == "webImage":
+            let web = model.webAccess
+            let api = WebWorkspace(model: model, deviceAccess: model.deviceAccess, domainAddress: web.domainAddress, ipAddress: web.ipAddress)
+            let query = request.query ?? [:]
+            let response = request.section == "webState" ? try api.state(query) : try await api.image(query)
+            reply.content = response.data
         case .workspace:
             guard request.device == nil || device != nil else { throw DeviceActionError.unavailable }
             reply.content = try WorkspaceQueries(model: model).read(request.section ?? "Overview",

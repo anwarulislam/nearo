@@ -76,7 +76,19 @@ struct NearoTests {
     }
 
     @Test func testDeviceIdentity() throws {
-        let identity = DeviceIdentity.shared
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let profile = PeerProfile(directory: directory, defaults: defaults, importsLegacySettings: false, name: suite)
+        let identity = DeviceIdentity(profile: profile)
+        defaults.removeObject(forKey: "nearo_device_id")
+        let restored = DeviceIdentity(profile: profile)
+        #expect(restored.deviceId == identity.deviceId)
+        #expect(restored.certificateFingerprint == identity.certificateFingerprint)
         #expect(!identity.deviceId.isEmpty)
         // Imported KDE Connect identities retain their certificate's original device ID.
         var commonName: CFString?

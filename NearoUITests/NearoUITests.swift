@@ -255,9 +255,12 @@ final class NearoUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-NearoDemoData"]
         app.launch()
-        app.typeKey(",", modifierFlags: .command)
         let window = app.windows.firstMatch
-        window.buttons["Themes"].click()
+        XCTAssertTrue(window.buttons["Device Settings…"].waitForExistence(timeout: 8))
+        app.typeKey(",", modifierFlags: .command)
+        let themes = window.buttons["Themes"]
+        XCTAssertTrue(themes.waitForExistence(timeout: 4))
+        themes.click()
         let choices = window.radioButtons
         let original = try XCTUnwrap(choices.allElementsBoundByIndex.first {
             ($0.value as? NSNumber)?.boolValue == true || $0.value as? String == "1"

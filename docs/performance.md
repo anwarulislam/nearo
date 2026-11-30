@@ -1,15 +1,15 @@
 # Nearo size and performance
 
-Measured on November 26, 2026, using prelaunch Nearo 1.9.1 (build 15), the launch-candidate source with the architecture walk fixtures, and Xcode 27.2 (27B52). These are local release-candidate measurements.
+Installer and bundle sizes below were measured on November 30, 2026, from local ad-hoc signed builds of the Rust and WebKit migration. The CPU and memory sample predates the migration.
 
 ## Download and installed sizes
 
 | Architecture  | DMG download | App bundle | Updater ZIP |
 | ------------- | -----------: | ---------: | ----------: |
-| Apple Silicon |      4.87 MB |    7.96 MB |     4.73 MB |
-| Intel         |      5.07 MB |    8.06 MB |     4.92 MB |
+| Apple Silicon | 3.67 MB | 9.49 MB | 4.68 MB |
+| Intel | 4.13 MB | 9.66 MB | 4.97 MB |
 
-MB uses 1,000,000 bytes. The Apple Silicon DMG contains 4,865,218 bytes and the Intel DMG contains 5,067,641. The app column sums regular-file lengths inside the signed bundle, including bundled extensions, resources and frameworks. It excludes directory metadata, symlinks and filesystem allocation overhead. The exact totals are 7,964,354 and 8,062,914 bytes respectively.
+MB uses 1,000,000 bytes. The Apple Silicon installer contains 3,665,347 bytes and the Intel installer contains 4,134,356. The installed sizes sum regular files inside each signed app, including extensions, frameworks and resources.
 
 To repeat, run `scripts/release.sh` in a clean working copy, using its default local packaging mode. Read each DMG and ZIP length with `stat -f '%z' dist/Nearo-*.{dmg,zip}`. Extract the corresponding updater ZIP with `ditto -x -k` into an empty directory, then run this from that directory.
 
@@ -21,7 +21,9 @@ codesign --verify --deep --strict Nearo.app
 
 Both packaged executables matched their labeled architecture. Disk-image verification, SHA-256 checks and bundle signature verification passed for both builds.
 
-## Idle app, Apple Silicon
+## Idle app before the migration, Apple Silicon
+
+Measured on November 26, 2026, using prelaunch Nearo 1.9.1 (build 15) and Xcode 27.2 (27B52).
 
 | Measurement                        |        Result |
 | ---------------------------------- | ------------: |
