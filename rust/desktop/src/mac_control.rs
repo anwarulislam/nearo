@@ -151,7 +151,15 @@ fn handle(state: &Shared, net: &Arc<Network>, rt: &Handle, url: &str, a: &Value)
                     return Err("Phone session changed".into());
                 }
             }
-            ws.action(op)?;
+            let _enter = rt.enter();
+            if matches!(
+                op["name"].as_str(),
+                Some("saveCommand" | "deleteCommand" | "duplicateCommand")
+            ) {
+                crate::commands::edit(&mut ws, op)?;
+            } else {
+                ws.action(op)?;
+            }
         }
         "pair" | "ring" | "clipboard" => state
             .lock()

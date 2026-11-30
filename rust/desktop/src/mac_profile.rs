@@ -107,6 +107,10 @@ fn imported_preferences(defaults: &Dictionary) -> Result<Preferences> {
             .map(str::to_owned)
     };
     let mut prefs = Preferences {
+        tailscale: defaults
+            .get("nearo_tailscale_discovery")
+            .and_then(plist::Value::as_boolean)
+            .unwrap_or(true),
         theme: string("workspaceTheme"),
         appearance: string("workspaceAppearance"),
         name: string("nearo_device_name").or_else(|| string("kdeconnect_device_name")),
@@ -116,11 +120,38 @@ fn imported_preferences(defaults: &Dictionary) -> Result<Preferences> {
             .unwrap_or(false),
         ..Default::default()
     };
-    if let Some(hosts)=defaults.get("nearo_host_owners").and_then(plist::Value::as_dictionary) {
-        prefs.known_hosts.extend(hosts.keys().filter_map(|host|host.parse::<std::net::Ipv4Addr>().ok()).take(128));
+    if let Some(hosts) = defaults
+        .get("nearo_host_owners")
+        .and_then(plist::Value::as_dictionary)
+    {
+        prefs.known_hosts.extend(
+            hosts
+                .keys()
+                .filter_map(|host| host.parse::<std::net::Ipv4Addr>().ok())
+                .take(128),
+        );
     }
-    if let Some(ip)=string("nearo_last_peer_ip").and_then(|s|s.parse().ok()) {
-        if !prefs.known_hosts.contains(&ip){prefs.known_hosts.push(ip);}
+    if let Some(ip) = string("nearo_last_peer_ip").and_then(|s| s.parse().ok()) {
+        if !prefs.known_hosts.contains(&ip) {
+            prefs.known_hosts.push(ip);
+        }
+    }
+    if let Some(manual) = defaults
+        .get("nearo_manual_peer_ips")
+        .and_then(plist::Value::as_array)
+    {
+        prefs.known_hosts.extend(
+            manual
+                .iter()
+                .filter_map(|v| v.as_string()?.parse::<std::net::Ipv4Addr>().ok())
+                .take(128),
+        );
+    }
+    if let Some(data) = defaults
+        .get("nearo_remote_commands")
+        .and_then(plist::Value::as_data)
+    {
+        prefs.commands = serde_json::from_slice(data).unwrap_or_default();
     }
     // A saved empty array is authoritative, including after forgetting the last phone.
     if let Some(raw) = defaults
@@ -284,9 +315,19 @@ mod tests {
         let cert = root.join("certificate.pem");
         let pkcs = root.join("identity.p12");
         // Match the two OpenSSL steps used by DeviceIdentity in shipping releases.
-        fs::write(&key, openssl(&["ecparam","-name","prime256v1","-genkey","-noout"],b"")?)?;
-        let result=Command::new("/usr/bin/openssl").args(["req","-new","-x509","-key"]).arg(&key)
-            .args(["-subj","/CN=old-mac","-days","10","-out"]).arg(&cert).output()?;
+        fs::write(
+            &key,
+            openssl(
+                &["ecparam", "-name", "prime256v1", "-genkey", "-noout"],
+                b"",
+            )?,
+        )?;
+        let result = Command::new("/usr/bin/openssl")
+            .args(["req", "-new", "-x509", "-key"])
+            .arg(&key)
+            .args(["-subj", "/CN=old-mac", "-days", "10", "-out"])
+            .arg(&cert)
+            .output()?;
         assert!(result.status.success());
         assert!(Command::new("/usr/bin/openssl")
             .args(["pkcs12", "-export", "-inkey"])

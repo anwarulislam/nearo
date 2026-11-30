@@ -91,10 +91,12 @@ impl Endpoint {
         self.check_directory(false)?;
         let mut socket = UnixStream::connect(self.path())
             .map_err(|_| format!("Cannot reach nearod for profile '{}'.", self.name))?;
-        let long = matches!(
-            request["action"].as_str(),
-            Some("listFiles" | "photoPreview")
-        ) || request["operation"]["name"] == "savePhoto";
+        let long = request["operation"]["name"] == "sendFiles"
+            || matches!(
+                request["action"].as_str(),
+                Some("listFiles" | "photoPreview")
+            )
+            || request["operation"]["name"] == "savePhoto";
         configure(&socket, if long { 120 } else { 5 })?;
         write_frame(&mut socket, request, REQUEST_LIMIT)?;
         let mut stream = BufReader::new(socket);

@@ -46,6 +46,8 @@ pub struct Preferences {
     pub appearance: Option<String>,
     pub name: Option<String>,
     pub reduce_motion: bool,
+    pub tailscale: bool,
+    pub commands: Vec<crate::commands::Entry>,
     pub known_hosts: Vec<std::net::Ipv4Addr>,
 }
 

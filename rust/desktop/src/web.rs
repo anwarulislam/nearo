@@ -155,8 +155,125 @@ async fn api(
     let Ok(a) = serde_json::from_slice::<Value>(&bytes) else {
         return error(StatusCode::BAD_REQUEST, "Invalid action");
     };
+    #[cfg(target_os = "macos")]
+    if matches!(a["name"].as_str(), Some("checkUpdate" | "installUpdate")) {
+        let result = tokio::task::spawn_blocking(move || {
+            if a["name"] == "checkUpdate" {
+                crate::mac_update::check()
+            } else {
+                crate::mac_update::install(a["value"].as_str().unwrap_or(""))?;
+                Ok(json!({}))
+            }
+        })
+        .await;
+        return match result {
+            Ok(Ok(v)) => Json(v).into_response(),
+            Ok(Err(e)) => error(StatusCode::BAD_REQUEST, &e.to_string()),
+            Err(_) => error(StatusCode::INTERNAL_SERVER_ERROR, "Update worker stopped"),
+        };
+    }
     let result: Result<()> = async {
         match a["name"].as_str() {
+            #[cfg(target_os = "macos")]
+            Some("syncCalls") => {
+                let id = a["device"].as_str().ok_or("Choose a phone")?.to_owned();
+                let (generation, epoch, name) = {
+                    let ws = app.shared.lock().unwrap();
+                    let s = ws.live.get(&id).ok_or("Phone disconnected")?;
+                    if !ws.session_matches(&id, s.generation) {
+                        return Err("Pair the phone first".into());
+                    }
+                    (
+                        s.generation,
+                        s.tx.epoch,
+                        ws.profile.prefs.paired[&id].name.clone(),
+                    )
+                };
+                let entries =
+                    tokio::task::spawn_blocking(move || crate::mac_calls::fetch(&name)).await??;
+                app.shared
+                    .lock()
+                    .unwrap()
+                    .import_calls(&id, generation, epoch, entries)
+            }
+            #[cfg(target_os = "macos")]
+            Some("mount" | "finder" | "eject") => {
+                let id = a["device"].as_str().ok_or("Choose a phone")?.to_owned();
+                if a["name"] == "mount" {
+                    let generation = {
+                        let mut ws = app.shared.lock().unwrap();
+                        let s = ws.live.get(&id).ok_or("Phone offline")?;
+                        if !ws.session_matches(&id, s.generation) || s.mounting || s.mount.is_some()
+                        {
+                            return Err("Phone drive unavailable".into());
+                        }
+                        let generation = s.generation;
+                        ws.action(&json!({"name":"refreshPhotos","device":id}))?;
+                        ws.live.get_mut(&id).unwrap().mounting = true;
+                        generation
+                    };
+                    let result = async {
+                        let deadline =
+                            tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+                        loop {
+                            let lib = {
+                                let ws = app.shared.lock().unwrap();
+                                if !ws.session_matches(&id, generation) {
+                                    return Err("Phone disconnected".into());
+                                }
+                                let s = &ws.live[&id];
+                                if let Some(err) = &s.photo_error {
+                                    return Err(err.clone().into());
+                                }
+                                s.photos.clone()
+                            };
+                            if let Some(lib) = lib {
+                                break crate::mac_drive::mount(
+                                    app.shared.clone(),
+                                    id.clone(),
+                                    lib,
+                                    generation,
+                                )
+                                .await;
+                            }
+                            if tokio::time::Instant::now() >= deadline {
+                                return Err("The phone did not grant storage access".into());
+                            }
+                            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                        }
+                    }
+                    .await;
+                    if let Some(s) = app
+                        .shared
+                        .lock()
+                        .unwrap()
+                        .live
+                        .get_mut(&id)
+                        .filter(|s| s.generation == generation)
+                    {
+                        s.mounting = false;
+                    }
+                    result
+                } else {
+                    let path = {
+                        let mut ws = app.shared.lock().unwrap();
+                        let s = ws.live.get_mut(&id).ok_or("Phone offline")?;
+                        if a["name"] == "eject" {
+                            s.mount.take()
+                        } else {
+                            s.mount.clone()
+                        }
+                        .ok_or("Drive is not mounted")?
+                    };
+                    if a["name"] == "finder" {
+                        tokio::process::Command::new("/usr/bin/open")
+                            .arg(path)
+                            .status()
+                            .await?;
+                    }
+                    Ok(())
+                }
+            }
             Some("sendClipboard") => {
                 let text = arboard::Clipboard::new()?.get_text()?;
                 app.shared
@@ -195,7 +312,17 @@ async fn api(
                     .await?
                     .find(|a| a.is_ipv4())
                     .ok_or("No IPv4 address for this host")?;
-                app.network.announce(dest).await
+                app.network.announce(dest).await?;
+                if let std::net::IpAddr::V4(ip) = dest.ip() {
+                    let mut ws = app.shared.lock().unwrap();
+                    if !ws.profile.prefs.known_hosts.contains(&ip) {
+                        ws.profile.update(|p| {
+                            p.known_hosts.insert(0, ip);
+                            p.known_hosts.truncate(128)
+                        })?;
+                    }
+                }
+                Ok(())
             }
             _ => app.shared.lock().unwrap().action(&a),
         }

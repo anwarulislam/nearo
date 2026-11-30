@@ -153,7 +153,7 @@ void nearo_notice(const char *identifier,const char *title,const char *message,b
     UNMutableNotificationContent *content=[UNMutableNotificationContent new];
     content.title=[NSString stringWithUTF8String:title];content.body=[NSString stringWithUTF8String:message];
     [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert completionHandler:^(BOOL granted,NSError *error){
-        if (granted) [center addNotificationRequest:[UNNotificationRequest requestWithIdentifier:key content:content trigger:nil] withCompletionHandler:nil];
+        if (granted && !error) [center addNotificationRequest:[UNNotificationRequest requestWithIdentifier:key content:content trigger:nil] withCompletionHandler:nil];
     }];
 }
 void nearo_ring(void) {
@@ -197,5 +197,13 @@ void nearo_input(const char *bytes) {
         CGEventRef e=CGEventCreateKeyboardEvent(NULL,code.unsignedShortValue,pressed); if(!e)continue;
         if(!code){unichar chars[4096];[text getCharacters:chars range:NSMakeRange(0,text.length)];CGEventKeyboardSetUnicodeString(e,text.length,chars);}
         CGEventSetFlags(e,mods);postEvent(e);
+    }
+}
+
+void nearo_run_service(void) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        [NSApp run];
     }
 }

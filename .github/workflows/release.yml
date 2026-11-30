@@ -76,7 +76,9 @@ jobs:
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
 
       - name: Test existing pairing upgrades
-        run: cargo test -p nearo-desktop --locked mac_profile
+        run: |
+          cargo test -p nearo-desktop --locked mac_profile
+          scripts/test-updater.sh
 
       - name: Import the release identity
         env:
