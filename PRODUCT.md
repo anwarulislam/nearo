@@ -30,7 +30,7 @@ Nearo brings Android messages, phone storage and remote input into native macOS 
 
 - Target is **macOS** (macOS 15 Sequoia or newer, universal for Apple Silicon and Intel), not iOS. `ios` is recorded above only so Apple-native guidance loads; apply the macOS Human Interface Guidelines and native AppKit/SwiftUI conventions, not iPhone patterns.
 - Must stay compatible with the stock KDE Connect Android app (protocol v8). No custom phone app; features are bounded by what that protocol and app support.
-- Pure Swift and SwiftUI on Apple frameworks; no third-party dependencies or runtimes. Keep the app small and idle-cheap.
+- Rust owns portable phone logic and the CLI. The desktop and browser share a bundled HTML/CSS/JavaScript workspace. Swift and Apple frameworks provide native Mac controls, widgets, permissions, and platform services. Each architecture-specific installer DMG must fit within 5,000,000 bytes.
 - Local-only: peer-to-peer TLS on the local network, devices pinned by certificate fingerprint. No cloud, accounts, relays or telemetry.
 - Terminology: devices are "paired" (trusted) or "nearby" (discovered, unpaired); "Find Phone" rings the phone; "Commands" are user-defined Mac shell commands the phone can trigger.
 - Undecided: code signing and notarization; any platform beyond macOS.

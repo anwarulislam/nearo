@@ -3293,3 +3293,22 @@ body.light .sample-dark, body:not(.light) .sample-light {
   .topbar:has(.search) { flex-wrap: wrap; height: auto; padding-block: 5px; }
   .topbar:has(.search) .top-actions { flex-wrap: wrap; }
 }
+
+body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after {
+  animation-duration: 0s !important;
+  transition-duration: 0s !important;
+}
+
+.mac-window .topbar { display: none; }
+@media (min-width: 801px) and (max-width: 1100px) {
+  .mac-window .app:not(.sidebar-collapsed) { grid-template-columns: 210px minmax(0, 1fr); }
+}
+
+.appearance-choices { display: flex; flex-wrap: wrap; gap: 12px; }
+.appearance-choices label { display: inline-flex; align-items: center; gap: 4px; }
+.appearance-choices input { accent-color: var(--blue); }
+
+.list-top .list-title { margin-right: auto; font-weight: 600; }
+.list-top:has(.list-title) { padding-left: 16px; }
+
+.mac-window .app, .mac-window .sidebar { transition: none; }

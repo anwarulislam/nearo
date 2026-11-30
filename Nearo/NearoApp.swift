@@ -176,7 +176,7 @@ struct NearoApp: App {
         // The AppKit status panel uses the same SwiftUI scene even after its last window closes.
         delegate.mainWindowAction = openWindow
         return Window("Nearo", id: "main") {
-            MainWindowView(appModel: appModel, initialSection: Self.demoSection ?? .overview)
+            DesktopWorkspaceWindow(model: appModel, initialPage: (Self.demoSection ?? .overview).rawValue.capitalized)
                 .nearoMotionPreference()
         }
         .defaultSize(width: 1040, height: 700)

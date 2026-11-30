@@ -17,12 +17,13 @@ const esc = (value) =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
   );
 const icon = (name) => `<svg aria-hidden="true" viewBox="0 0 24 24"><use href="#i-${esc(name)}"></use></svg>`;
-const initialToken = location.hash.slice(1);
+const desktop = location.protocol === "nearo:" && window.webkit?.messageHandlers.workspace;
+const initialToken = desktop ? "" : location.hash.slice(1);
 if (initialToken) {
   localStorage.setItem("nearo.session", initialToken);
   history.replaceState(null, "", location.pathname);
 }
-const token = localStorage.getItem("nearo.session") || "";
+const token = desktop ? "" : localStorage.getItem("nearo.session") || "";
 const state = {
   page: "Overview",
   device: "",
@@ -43,8 +44,10 @@ let snapshot = {},
   openedThread = "";
 const theme = matchMedia("(prefers-color-scheme: light)");
 function appearance() {
-  const light = snapshot.appearance === "light" || (snapshot.appearance !== "dark" && theme.matches);
+  const systemLight = desktop && typeof snapshot.systemDark === "boolean" ? !snapshot.systemDark : theme.matches;
+  const light = snapshot.appearance === "light" || (snapshot.appearance !== "dark" && systemLight);
   document.body.classList.toggle("light", light);
+  document.body.classList.toggle("reduce-motion", snapshot.reduceMotion === true);
   const colors = snapshot.themeColors?.[light ? "light" : "dark"];
   if (colors) {
     for (const [property, value] of Object.entries(colors)) {
@@ -117,6 +120,15 @@ const available = (page) =>
   d.online || page === "Overview" || (page === "Calls" && (d.calls || d.canSyncCalls)) || (page === "Contacts" && d.contacts) || (page === "Photos" && d.photos);
 
 async function api(path, options = {}) {
+  if (desktop) {
+    const url = new URL(path, location.href);
+    const result = await desktop.postMessage({path: url.pathname, query: Object.fromEntries(url.searchParams), body: options.body ?? ""});
+    if (url.pathname === "/api/image") {
+      const bytes = Uint8Array.from(atob(result), c => c.charCodeAt(0));
+      return new Response(bytes, {headers: {"Content-Type": bytes[0] === 137 ? "image/png" : "image/jpeg"}});
+    }
+    return new Response(result, {headers: {"Content-Type": "application/json"}});
+  }
   const res = await fetch(path, {
     ...options,
     cache: "no-store",
@@ -162,7 +174,10 @@ function resetSelection() {
   state.limit = 100;
   openedThread = "";
 }
-function navigate(page, device = state.device) {
+function navigate(page, device = state.device, notifyMac = true) {
+  if (desktop && notifyMac) {
+    act("desktopSelection", {device, value: page, id: page === "Settings" ? state.tab.toLowerCase() : ""}).catch(error => toast(error.message));
+  }
   if (device !== state.device) resetSelection();
   state.page = page;
   state.device = device;
@@ -221,7 +236,7 @@ function sidebar() {
 const searchPrompts = { Contacts: "Search contacts", Messages: "Search conversations", Photos: "Search photos", Calls: "Search calls" };
 function toolbar() {
   const prompt = d.id && available(state.page) && searchPrompts[state.page];
-  return `<div class="crumb"><button class="iconbtn mobile-toggle" data-action="sidebar" aria-label="Show sidebar">${icon(
+  return `<div class="crumb">${state.page === "Settings" ? ib("Back", "chevron", "back") : ""}<button class="iconbtn mobile-toggle" data-action="sidebar" aria-label="Show sidebar">${icon(
     "sidebar"
   )}</button><button class="iconbtn expand-sidebar" data-action="collapse" aria-label="Show sidebar">${icon(
     "sidebar"
@@ -270,6 +285,7 @@ function overview() {
     ["Clipboard", "clipboard", "clipboard"],
     ["Send Files", "send", "sendFiles"],
     ["Phone Drive", "drive", info.drive === "Mounted" ? "finder" : "files"],
+    ...(desktop && d.canInput ? [["Remote Input", "phone", "remoteWindow"]] : []),
   ];
   return `<div class="overview-native"><section class="device-summary"><div class="device-art" aria-hidden="true"><div class="mac-phone"><div class="mac-screen"><span class="camera-dot"></span><span class="phone-time"></span><div class="wallpaper-shape one"></div><div class="wallpaper-shape two"></div>${info.wallpaper ? img(imagePath("wallpaper", "", info.wallpaper)) : ""}<div class="phone-home"></div></div></div></div>
         <div class="device-description"><div class="hero-kicker">${dot(d.online)}${esc(
@@ -394,7 +410,7 @@ function messages() {
   const t = threads.find((t) => t.id === info.thread);
   const list = threads.filter((t) => match(t.name, t.snippet, ...t.addresses));
   const sims = info.sims || [];
-  return `<div class="split"><div class="listpane"><div class="list-top">${ib("New message", "edit", "newSMS")}${ib(
+  return `<div class="split"><div class="listpane"><div class="list-top"><span class="list-title">Conversations</span>${ib("New message", "edit", "newSMS")}${ib(
     "Sync messages",
     "refresh",
     "refreshMessages"
@@ -453,7 +469,7 @@ function calls() {
 function contacts() {
   const list = (info.contacts || []).filter((c) => match(c.name, ...c.numbers, ...c.emails));
   const c = list.find((c) => c.id === state.contact) || list[0];
-  return `<div class="split"><div class="listpane"><div class="list-top">${ib(
+  return `<div class="split"><div class="listpane"><div class="list-top"><span class="list-title" aria-live="polite">${state.search ? list.length + (list.length === 1 ? " match" : " matches") : "Contacts"}</span>${ib(
     "Sync contacts",
     "refresh",
     "refreshContacts",
@@ -673,7 +689,9 @@ function settings() {
         const selected = name === snapshot.theme;
         return `<button class="theme-choice" data-action="theme" data-id="${esc(name)}" aria-pressed="${selected}">${swatches}<span>${esc(name)}${selected ? icon("check") : ""}</span></button>`;
       }).join("");
-      body = group("Appearance", selectPref("Appearance", "appearance", snapshot.appearance, ["system", "light", "dark"])) +
+      body = group("Appearance", pref("Appearance", `<div class="appearance-choices" role="radiogroup" aria-label="Appearance">${["system", "light", "dark"].map(value =>
+          `<label><input type="radio" name="appearance" data-pref="appearance" value="${value}" ${snapshot.appearance === value ? "checked" : ""}>${value[0].toUpperCase() + value.slice(1)}</label>`
+        ).join("")}</div>`)) +
         `<div class="theme-gallery">${tiles}</div>`;
       break;
     }
@@ -685,6 +703,8 @@ function settings() {
               p.name,
               toggle("Share clipboard", "deviceClipboard", p.clipboard, p.id) +
                 toggle("Show phone notifications", "deviceNotifications", p.notifications, p.id) +
+                (desktop ? pref("Receive files in", esc(p.receiveFolder) + button("Choose folder…", "folder", "receiveFolder", p.id) +
+                  (p.customFolder ? button("Reset", null, "resetFolder", p.id) : "")) : "") +
                 pref("Paired", esc(date(p.paired))) +
                 pref("Pairing", button("Unpair…", "link", "unpair", p.id))
             )
@@ -756,9 +776,12 @@ function settings() {
         ) +
         group(
           "Web access",
-          pref("Domain", esc(s.webDomain)) +
-            pref("Loopback IP", esc(s.webIP)) +
-            pref("Available on this Mac", button("Turn off web access", null, "stopWeb"))
+          desktop
+            ? toggle("Enable browser access", "web", s.webEnabled) +
+              (s.webEnabled ? pref("Private browser workspace", button("Open in browser", "link", "openBrowser")) +
+                toggle("Use Apache address", "apache", s.apache) : "")
+            : pref("Domain", esc(s.webDomain)) + pref("Loopback IP", esc(s.webIP)) +
+              pref("Available on this Mac", button("Turn off web access", null, "stopWeb"))
         ) +
         group(
           "Connections",
@@ -779,7 +802,7 @@ function settings() {
       ([tab, glyph]) =>
         `<button class="filter ${
           tab === state.tab ? "active" : ""
-        }" data-action="tab" aria-pressed="${tab === state.tab}" data-id="${tab}">${icon(glyph)}${tab}</button>`
+        }" data-action="tab" aria-current="${tab === state.tab ? "page" : "false"}" data-id="${tab}">${icon(glyph)}${tab}</button>`
     )
     .join("")}</div><div class="page-list">${body}</div></section>`;
 }
@@ -869,7 +892,7 @@ function disconnected(message) {
   $("modal").close();
   replace($("sidebar"), "");
   replace($("topbar"), "");
-  replace($("content"), head("Nearo web access", message));
+  replace($("content"), head(desktop ? "Nearo" : "Nearo web access", message));
   snapshot = {};
   d = {};
   info = {};
@@ -878,7 +901,7 @@ function disconnected(message) {
   clearImages();
 }
 async function refresh() {
-  if (!token) {
+  if (!desktop && !token) {
     disconnected("Choose “Open Nearo on Web” in the Nearo menu bar to connect this browser.");
     return;
   }
@@ -923,7 +946,7 @@ async function refresh() {
   } catch (error) {
     if (mine !== revision) return;
     disconnected(
-      error.status === 401
+      desktop ? "Waiting for the Nearo service…" : error.status === 401
         ? "This link has expired. Choose “Open Nearo on Web” in the Nearo menu bar to reconnect."
         : "Nearo is unavailable. Check that the app is running and web access is on."
     );
@@ -1057,6 +1080,17 @@ async function action(name, id, el) {
   const device = d.id;
   const setting = (key, value, extra = {}) => run("setting", { id: key, value, ...extra });
   switch (name) {
+    case "receiveFolder":
+    case "resetFolder":
+      if (desktop) await run(name, {device: id});
+      return;
+    case "remoteWindow":
+    case "openBrowser":
+      if (desktop) await act(name);
+      return;
+    case "back":
+      navigate("Overview");
+      return;
     case "collapse":
       if (matchMedia("(max-width:800px)").matches) $("sidebar").classList.remove("open");
       else document.querySelector(".app").classList.toggle("sidebar-collapsed");
@@ -1082,6 +1116,7 @@ async function action(name, id, el) {
       return;
     case "tab":
       state.tab = id;
+      if (desktop) await act("desktopSelection", {id: state.tab.toLowerCase()});
       render();
       return;
     case "more":
@@ -1112,7 +1147,7 @@ async function action(name, id, el) {
     case "saveSelection": {
       let count = 0;
       for (const photo of [...state.selection]) {
-        await act("savePhoto", { device, id: photo });
+        await act("savePhoto", { device, id: photo, value: info.photos?.find(p => p.id === photo)?.revision });
         state.selection.delete(photo);
         count++;
         render();
@@ -1121,10 +1156,12 @@ async function action(name, id, el) {
       return;
     }
     case "savePhoto":
-      await run("savePhoto", { device, id }, "Saved to Downloads");
+      await run("savePhoto", { device, id, value: info.photos?.find(p => p.id === id)?.revision }, "Saved to Downloads");
       return;
     case "copy":
-      if (navigator.clipboard) {
+      if (desktop) {
+        await act("copyText", { text: id });
+      } else if (navigator.clipboard) {
         await navigator.clipboard.writeText(id);
       } else {
         const field = document.createElement("textarea");
@@ -1137,10 +1174,10 @@ async function action(name, id, el) {
       }
       toast("Copied");
       return;
-    case "newSMS":
+    case "newSMS": {
       dialog(
         "New message",
-        field("Recipient phone number", "number", id) +
+        `<label for="field-number">Name or phone number</label><input id="field-number" name="number" list="recipient-contacts" value="${esc(id)}" required><datalist id="recipient-contacts"></datalist>` +
           field("Message", "text", "", true) +
           ((info.sims || []).length > 1
             ? `<label for="new-sim">SIM</label><select id="new-sim" name="sim">${info.sims
@@ -1156,7 +1193,16 @@ async function action(name, id, el) {
           );
         }
       );
+      const contacts = $("recipient-contacts");
+      const query = new URLSearchParams({ page: "Contacts", device });
+      const result = await (await api("/api/state?" + query)).json();
+      if (result.device === device && contacts.isConnected) {
+        contacts.innerHTML = (result.detail?.contacts || []).flatMap(person =>
+          person.numbers.map(number => `<option value="${esc(number)}" label="${esc(person.name)}"></option>`)
+        ).join("");
+      }
       return;
+    }
     case "clipboard":
       dialog("Share clipboard", field("Text to send to " + d.name, "text", "", true), "Send to phone", (v) =>
         run("clipboard", { device, text: v.text }, "Clipboard shared")
@@ -1320,6 +1366,10 @@ document.addEventListener("input", (e) => {
 });
 document.addEventListener("change", async (e) => {
   try {
+    if (e.target.dataset.pref === "appearance") {
+      snapshot.appearance = e.target.value;
+      appearance();
+    }
     if (e.target.dataset.pref)
       await run("setting", {
         id: e.target.dataset.pref,

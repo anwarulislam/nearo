@@ -282,7 +282,7 @@ final class WebAccess {
         }
     }
 
-    private static let logoPNG: Data? = {
+    static let logoPNG: Data? = {
         guard let image = NSImage(named: "NearoLogo")?.tiffRepresentation,
               let bitmap = NSBitmapImageRep(data: image) else { return nil }
         return bitmap.representation(using: .png, properties: [:])

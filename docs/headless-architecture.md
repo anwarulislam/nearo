@@ -48,12 +48,13 @@ Actions return a nonzero exit status on rejection. Acknowledgement for a transfe
 
 | Location | Responsibilities |
 | --- | --- |
-| `Packages/NearoKit/Sources/NearoAPI` and `NearoCore` | Shared device types and operations, message history, storage and photo contracts. |
-| `Packages/NearoKit/Sources/LocalControl` | Versioned workspace snapshots by revision, framed requests and replies, socket ownership, and service startup. |
+| `Packages/NearoKit/Sources/NearoAPI` and `NearoCore` | Shared Swift device types and operations, the Swift SDK’s message-history API, storage and photo contracts. |
+| `Packages/NearoKit/Sources/LocalControl` | Versioned workspace snapshots, Swift clients for framed requests and replies, and service startup. |
 | `Nearo/Runtime` | Desktop service lifecycle, workspace commands and queries, state projection for native clients, and macOS presentation events. |
 | `Nearo/Network`, `Plugins`, `Services`, and `Files` | Protocol and macOS integrations used by the service. |
-| `Nearo/Views` and `Nearo/Web` | Native and browser presentation. Browser actions and CLI actions share the workspace command handler. |
-| `Headless/nearo` | Bundled CLI and SwiftPM executable. |
+| `Nearo/Views` and `Nearo/Web` | Shared HTML, CSS and JavaScript workspace, a local WebKit host, and native Mac presentation. The desktop window uses a private bridge even when browser access is disabled. Browser actions and CLI actions share the workspace command handler. |
+| `rust/src/control.rs`, `service.rs`, and `cli.rs` | Rust CLI, private IPC listener, peer ownership checks and framed responses. The SwiftPM CLI entry delegates to the same Rust executable. |
+| `rust/src/phone.rs`, `sms.rs`, `contacts.rs`, and `clipboard.rs` | Discovery sockets and target selection, identity decoding, pairing decisions and codes, SMS history, attachment and SIM routing, vCard reconciliation, and clipboard echo and timestamp handling. |
 
 The native client and the service run as separate processes from the same signed executable. The `--serve` entry point starts a macOS event loop without starting SwiftUI. Both processes currently link the macOS frameworks and share some observable model types. The local Unix socket accepts only the same user, in a private directory, and allows a single owner per profile. The native client sends commands to that socket and reads snapshots. It owns UI selection, drafts, windows, and file pickers. The optional browser listener stays on loopback.
 
@@ -62,6 +63,7 @@ The native client and the service run as separate processes from the same signed
 The source-built `nearod` starts the full service by default. A named development profile runs the smaller protocol harness with a separate identity and store. Its loopback mode lets two real peers exercise the wire protocol on one Mac.
 
 ```sh
+cargo fetch --locked
 swift run --scratch-path .build/headless nearod --profile development --local-only
 swift run --scratch-path .build/headless nearo --profile development status
 swift test --package-path Packages/NearoKit

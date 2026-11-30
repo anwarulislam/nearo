@@ -5,7 +5,7 @@ let kit: Target.Dependency = .product(name: "NearoKit", package: "NearoKit")
 let control: Target.Dependency = .product(name: "LocalControl", package: "NearoKit")
 let appPlugins = [
     "BatteryPlugin", "ClipboardPlugin", "ConnectivityReportPlugin", "ContactsPlugin",
-    "FindMyPhonePlugin", "LockDevicePlugin", "MacMediaPlugin", "MacVolumePlugin",
+    "PhoneMessageHistory", "FindMyPhonePlugin", "LockDevicePlugin", "MacMediaPlugin", "MacVolumePlugin",
     "MediaControlPlugin", "MousepadPlugin", "NativeNotificationFilter", "NotificationImages",
     "NotificationPlugin", "PingPlugin", "PresenterPlugin", "RemoteVolumePlugin",
     "RunCommandPlugin", "SMSPlugin", "SharePlugin", "TelephonyPlugin"
@@ -34,12 +34,13 @@ let package = Package(
                           "Files/PhoneFileTransport.swift", "Files/PeerFileSession.swift", "Plugins/PluginProtocol.swift",
                           "Plugins/SftpPlugin.swift", "Services/PhotoSource.swift", "Services/PhotoThumbnailService.swift",
                           "Services/PhotosScanner.swift"],
-                swiftSettings: [.define("NEARO_FOREGROUND"), .swiftLanguageMode(.v5)]),
+                swiftSettings: [.define("NEARO_FOREGROUND"), .swiftLanguageMode(.v5)], plugins: ["BuildPhoneCore"]),
         .target(name: "HTTPWire", path: "Nearo/Web",
-                exclude: ["ApacheSetup.swift", "WebAccess.swift", "WebWorkspace.swift", "NearoWeb.html", "NearoWeb.js", "NearoWeb.css"],
+                exclude: ["DesktopWorkspace.swift", "ApacheSetup.swift", "WebAccess.swift", "WebWorkspace.swift", "NearoWeb.html", "NearoWeb.js", "NearoWeb.css"],
                 sources: ["HTTPWire.swift"]),
         .executableTarget(name: "nearod", dependencies: ["NearoPeer", control, "HTTPWire", kit],
                           path: "Headless/nearod", resources: [.copy("Console")]),
-        .executableTarget(name: "nearo", dependencies: [control], path: "Headless/nearo")
+        .executableTarget(name: "nearo", path: "Headless/nearo"),
+        .plugin(name: "BuildPhoneCore", capability: .buildTool())
     ]
 )

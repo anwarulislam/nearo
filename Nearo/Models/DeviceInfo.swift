@@ -193,27 +193,8 @@ public struct DeviceInfo: Codable, Sendable, Identifiable {
 
     // Parse from packet
     public static func from(packet: NetworkPacket) -> DeviceInfo? {
-        guard packet.type == "kdeconnect.identity",
-              let deviceId = packet.string(for: "deviceId") else {
-            return nil
-        }
-
-        let name = packet.string(for: "deviceName") ?? "Unknown Device"
-        let rawType = packet.string(for: "deviceType") ?? "unknown"
-        let type = DeviceType.from(string: rawType)
-        let version = packet.int(for: "protocolVersion", default: NetworkPacket.protocolVersion)
-        let incoming = Set(packet.stringArray(for: "incomingCapabilities"))
-        let outgoing = Set(packet.stringArray(for: "outgoingCapabilities"))
-        let port = packet.body["tcpPort"] != nil ? packet.int(for: "tcpPort") : nil
-
-        return DeviceInfo(
-            deviceId: deviceId,
-            deviceName: name,
-            deviceType: type,
-            protocolVersion: version,
-            incomingCapabilities: incoming,
-            outgoingCapabilities: outgoing,
-            tcpPort: port
-        )
+        guard let bytes = try? JSONEncoder().encode(packet),
+              let result = PhoneCore.data("identity", bytes) else { return nil }
+        return try? JSONDecoder().decode(Self.self, from: result)
     }
 }

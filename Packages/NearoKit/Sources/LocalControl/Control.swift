@@ -20,6 +20,7 @@ public struct ControlRequest: Codable, Sendable {
     public var text: String?
     public var operation: WorkspaceCommand?
     public var expectedPairing: Date?
+    public var query: [String: String]?
     public var section: String?
     public var revision: UUID?
     public var host: String?

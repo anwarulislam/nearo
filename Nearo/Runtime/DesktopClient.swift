@@ -162,6 +162,22 @@ final class DesktopClient: DeviceAccess {
         return request
     }
 
+    func workspaceContent(_ section: String, query: [String: String]) async throws -> Data {
+        var request = ControlRequest(.workspace)
+        request.section = section
+        request.query = query
+        return try await Task.detached { [endpoint, request] in
+            guard let bytes = try DesktopService.request(request, to: endpoint).content else { throw ControlError("Empty workspace reply.") }
+            return bytes
+        }.value
+    }
+
+    func performWorkspaceCommand(_ command: WorkspaceCommand, pairing: Date?) async throws {
+        var request = envelope(command)
+        request.expectedPairing = pairing
+        _ = try await Task.detached { [endpoint, request] in try DesktopService.request(request, to: endpoint) }.value
+    }
+
     private func acknowledged(_ command: WorkspaceCommand) throws {
         _ = try DesktopService.request(envelope(command), to: endpoint)
     }

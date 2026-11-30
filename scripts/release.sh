@@ -16,7 +16,7 @@ TRAPZERR() { print -u2 -- "Release packaging failed at ${funcfiletrace[1]} (stat
 
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-DIST="$ROOT/dist"
+DIST="${NEARO_DIST_DIR:-$ROOT/dist}"
 BUILD="$(mktemp -d)"
 trap 'rm -rf "$BUILD"' EXIT
 
@@ -103,8 +103,13 @@ for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
   rm -f "$dmg"
   echo "Creating $(basename "$dmg")"
   run_hdiutil create -ov -volname "Nearo $VERSION" -srcfolder "$staging" \
-    -format UDZO -imagekey zlib-level=9 "$dmg"
+    -format ULMO "$dmg"
   run_hdiutil verify "$dmg"
+  dmg_bytes=$(stat -f %z "$dmg")
+  if (( dmg_bytes > 5000000 )); then
+    print -u2 "Installer exceeds the 5 MB limit for $label: $dmg_bytes bytes."
+    exit 1
+  fi
   echo "    $(basename "$dmg")  $(du -h "$dmg" | cut -f1 | xargs)"
   echo "    $(basename "$zip")  $(du -h "$zip" | cut -f1 | xargs)"
 done

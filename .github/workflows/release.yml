@@ -20,6 +20,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Install Rust targets for the Mac builds
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
       - name: Select the tagged source for a release retry
         env:
           REQUESTED_TAG: ${{ inputs.version }}

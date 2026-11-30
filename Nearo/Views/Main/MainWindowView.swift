@@ -38,7 +38,7 @@ enum DeviceSection: String, CaseIterable, Identifiable {
     }
 }
 
-@Observable private final class WorkspaceNavigation {
+@Observable final class WorkspaceNavigation {
     var section: DeviceSection
     var searchText = ""
 
@@ -302,7 +302,7 @@ public struct MainWindowView: View {
 
 // Keep the toolbar declaration independent of the current section. The title and
 // search field observe navigation inside their existing toolbar items.
-private struct WorkspaceWindowControls: ToolbarContent {
+struct WorkspaceWindowControls: ToolbarContent {
     let appModel: NearoAppModel
     let navigation: WorkspaceNavigation
     let showsSidebar: Bool

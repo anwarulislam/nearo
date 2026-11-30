@@ -121,38 +121,9 @@ public final class UDPDiscoveryService: @unchecked Sendable {
     }
 
     private func setupSocket(port: UInt16) {
-        let fd = socket(AF_INET, SOCK_DGRAM, 0)
+        let fd = PhoneCore.openSocket(port, true, false)
         guard fd >= 0 else {
-            NearoLog("[UDPDiscovery] Failed to create UDP socket: \(errno)")
-            return
-        }
-
-        // Behind a socket content filter a blocking send can sleep forever, and this
-        // queue also receives, so sends must never block.
-        let fileFlags = fcntl(fd, F_GETFL)
-        _ = fcntl(fd, F_SETFL, fileFlags | O_NONBLOCK)
-
-        var reuse: Int32 = 1
-        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
-        setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &reuse, socklen_t(MemoryLayout<Int32>.size))
-
-        var broadcast: Int32 = 1
-        setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &broadcast, socklen_t(MemoryLayout<Int32>.size))
-
-        var addr = sockaddr_in()
-        addr.sin_family = sa_family_t(AF_INET)
-        addr.sin_port = in_port_t(port).bigEndian
-        addr.sin_addr.s_addr = in_addr_t(INADDR_ANY)
-
-        let bindResult = withUnsafePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-            }
-        }
-
-        if bindResult < 0 {
-            NearoLog("[UDPDiscovery] Failed to bind UDP socket on port \(port): \(errno)")
-            close(fd)
+            NearoLog("[UDPDiscovery] Could not open discovery socket on port \(port)")
             return
         }
 
@@ -375,8 +346,7 @@ public final class UDPDiscoveryService: @unchecked Sendable {
 
     /// Every host address on each local broadcast subnet up to /22, except our own.
     private func getLocalSubnetSweepTargets() -> [String] {
-        var targets: [String] = []
-        var seen = Set<UInt32>()
+        var interfaces = [[UInt32]]()
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifaddr) == 0, let firstAddr = ifaddr else { return [] }
         defer { freeifaddrs(ifaddr) }
@@ -390,17 +360,9 @@ public final class UDPDiscoveryService: @unchecked Sendable {
 
             let own = UInt32(bigEndian: addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr.s_addr })
             let mask = UInt32(bigEndian: netmask.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr.s_addr })
-            let hostBits = ~mask
-            guard hostBits >= 3, hostBits <= 1023 else { continue }
-
-            let network = own & mask
-            for host in 1..<hostBits {
-                let address = network | host
-                guard address != own, seen.insert(address).inserted else { continue }
-                targets.append("\(address >> 24).\(address >> 16 & 255).\(address >> 8 & 255).\(address & 255)")
-            }
+            interfaces.append([own, mask])
         }
-        return targets
+        return PhoneCore.read("subnets", interfaces) ?? []
     }
 
     @discardableResult
@@ -408,25 +370,11 @@ public final class UDPDiscoveryService: @unchecked Sendable {
         guard socketFD >= 0 else { return [] }
         let connected = delegate?.connectedHosts() ?? []
 
-        // 1. Known past & manual target IPs and tailnet phones, first in case the round is cut short.
-        var targets = Array(knownTargetIPs.union(tailscaleTargetIPs))
-
-        // 2. A broadcast reaches connected phones too, so a routine announcement
-        // only broadcasts while nothing is connected.
-        if !routine || connected.isEmpty {
-            for ip in getBroadcastAddresses() where !targets.contains(ip) {
-                targets.append(ip)
-            }
-        }
-
-        // 3. Active ARP neighbors from the kernel routing cache
-        for ip in getKernelARPAddresses() where !targets.contains(ip) {
-            targets.append(ip)
-        }
-
-        if routine {
-            targets.removeAll { belongsToConnectedDevice($0, connectedHosts: connected) }
-        }
+        let connectedDevices = Set(hostOwners.values.filter { delegate?.isDeviceConnected(deviceId: $0) == true })
+        let inputs: [String: Any] = ["known": Array(knownTargetIPs.union(tailscaleTargetIPs)),
+            "broadcasts": getBroadcastAddresses(), "neighbors": getKernelARPAddresses(), "connected": Array(connected),
+            "owners": hostOwners, "devices": Array(connectedDevices), "routine": routine]
+        let targets: [String] = PhoneCore.read("discovery", inputs) ?? []
         guard !targets.isEmpty else { return [] }
 
         if Set(targets) != lastLoggedBroadcastTargets {

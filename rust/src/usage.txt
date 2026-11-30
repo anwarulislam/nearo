@@ -1,0 +1,37 @@
+Usage: nearo [--profile NAME] COMMAND [--json]
+
+  status                             Show local ID, port, devices and pairing codes
+  devices                            List known devices
+  connect --device ID --host IP --port PORT
+  pair --device ID                    Request pairing and compare codes on both peers
+  accept|decline --device ID --challenge UUID
+  ring --device ID
+  clipboard --device ID               Read the text to send from standard input
+  files list --device ID [FOLDER]     List shared storage (e.g. DCIM/Camera)
+  photos preview --device ID PATH [--thumbnail] [--output FILE]
+                                     Write JPEG bytes to FILE or standard output
+  web                                Print the private browser URL
+
+  service start [--app PATH]          Start the installed runtime without opening the UI
+  service run [--app PATH]            Run the full service in the foreground
+  service stop                        Drain phone mounts and stop the runtime
+  state SECTION [--device ID] [--thread ID]
+                                     Overview, Messages, Contacts, Calls, Media,
+                                     Notifications, Files, Photos, Commands, SIMs, Drives,
+                                     Web, Updates, Call, Settings, Preferences
+  send-files --device ID FILE...      Send local files without a file picker
+  setting KEY VALUE [--device ID] [--sim ID]     Set a workspace or per-device preference
+  action NAME [--device ID] [--id ID] [--text TEXT] [--value VALUE]
+              [--sim ID] [--to ADDRESS]...
+  Action names
+    discover, connect, selectDevice, pair, unpair, ping, lock, refreshHandset,
+    refreshContacts, refreshMessages, refreshSettings,
+    openThread, earlier, sms, syncCalls, loadCalls, refreshPhotos, savePhoto, mount, eject,
+    playPause, next, previous, volume, seek, refreshMedia, remoteInput,
+    reply, dismiss, clear, run, saveCommand, duplicateCommand, deleteCommand,
+    shareText, shareURL, stopRinging, muteCall, checkUpdate, installUpdate, cancelUpdate, skipUpdate
+  Preferences
+    mac, bluetooth, tailscale, login, mount, method, adb, receiveFolder,
+    deviceClipboard, deviceNotifications, simName, web, apache, appearance, theme,
+    reduceMotion, copyCodes, pauseCalls, callCard, shortcuts, awayLock, autoUpdate,
+    notificationsPermission, accessibilityPermission

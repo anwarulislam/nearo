@@ -1,6 +1,6 @@
 # Nearo
 
-**Your Android, on your Mac.** Read a conversation, bring a photo into Finder, or use your Mac’s trackpad to scroll on your phone. Nearo is a native Swift and SwiftUI app for macOS 15 and later, with separate builds for Apple Silicon and Intel.
+**Your Android, on your Mac.** Read a conversation, bring a photo into Finder, or use your Mac’s trackpad to scroll on your phone. Nearo uses Rust for phone discovery, pairing, and sync. Its native macOS menu bar and widgets sit alongside an HTML and CSS workspace shared with the browser. The app runs on macOS 15 and later on Apple Silicon and Intel.
 
 ![Nearo Overview with a paired Pixel, recent conversations, phone status and transfers](docs/screenshots/overview.jpg)
 
@@ -32,14 +32,14 @@ Nearo’s first public version is **1.0.0**. It checks daily for stable updates.
 
 ## Size and performance
 
-| Prelaunch measurement | Download (DMG) | Installed app¹ |
+| Architecture | Download (DMG) | Installed app¹ |
 | --- | ---: | ---: |
-| Apple Silicon | 4.87 MB | 7.96 MB |
-| Intel | 5.07 MB | 8.06 MB |
+| Apple Silicon | 3.67 MB | 9.49 MB |
+| Intel | 4.13 MB | 9.66 MB |
 
-¹ Sum of regular-file sizes in the signed app bundle, in decimal MB.
+¹ Local ad-hoc signed builds. Installed size sums regular files in the app bundle. Each installer has a 5,000,000-byte release limit.
 
-On an M1 Pro running macOS 27.0.1, the Release app averaged **0.80% of one CPU core** and **39.0 MiB median resident memory** over a 60-second offline idle sample. The app was unpaired, its main window was open, and networking was isolated. [Machine, conditions, and measurement method](docs/performance.md)
+Before the Rust and WebKit migration, the app on an M1 Pro running macOS 27.0.1 averaged **0.80% of one CPU core** and **39.0 MiB median resident memory** over a 60-second offline idle sample. The app was unpaired, its main window was open, and networking was isolated. [Machine, conditions, and measurement method](docs/performance.md)
 
 ## Connections and permissions
 
@@ -51,14 +51,15 @@ Local clients can list devices with `GET /api/v1/devices` on the domain and port
 
 ## Build from source
 
-Open `Nearo.xcodeproj` in Xcode 26 or later, or run these commands from the checkout on a Mac:
+Install Xcode 26 or later and a current stable Rust toolchain. For local development and both installer architectures, run the following from the checkout.
 
 ```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
 scripts/dev.sh --build-only
 scripts/dev.sh
 ```
 
-The first command builds and verifies the Debug bundle. The second launches the app. Use `scripts/dev.sh -NearoDemoData` for a sample-data session.
+The build-only command verifies the Debug bundle signature. The last command launches the app. Use `scripts/dev.sh -NearoDemoData` for a sample-data session.
 
 ## Run without the native UI
 

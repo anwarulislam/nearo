@@ -21,7 +21,7 @@ public final class SMSPlugin: ObservableObject, NearoPlugin {
         let send: (NetworkPacket) -> Void
     }
 
-    @Published private var history = SMSHistory()
+    private let history = PhoneMessageHistory()
     private var pairings: [DeviceID: Date] = [:]
     private let attachmentRoot: URL
     private let resolveSession: (DeviceConnection) -> Session?
@@ -57,8 +57,11 @@ public final class SMSPlugin: ObservableObject, NearoPlugin {
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
         guard packet.type == Self.messagesType, let session = session(for: connection) else { return }
-        let messages = packet.objectArray(for: "messages").compactMap(SMSMessage.from(dictionary:))
-        if !messages.isEmpty { history.receive(messages, from: session.device) }
+        let messages = packet.objectArray(for: "messages")
+        if !messages.isEmpty {
+            objectWillChange.send()
+            history.receive(messages, from: session.device)
+        }
     }
 
     private func directory(for device: DeviceID) -> URL {
@@ -84,6 +87,7 @@ public final class SMSPlugin: ObservableObject, NearoPlugin {
             } else {
                 try fm.moveItem(at: payloadURL, to: destination)
             }
+            objectWillChange.send()
             history.storeAttachment(at: destination, identifier: filename, threadID: threadID, on: session.device)
         } catch {
             NearoLog("[SMSPlugin] Could not save attachment: \(error.localizedDescription)")
@@ -91,6 +95,7 @@ public final class SMSPlugin: ObservableObject, NearoPlugin {
     }
 
     func forget(_ device: DeviceID) {
+        objectWillChange.send()
         history.forget(device)
         pairings[device] = nil
         do {
@@ -144,6 +149,7 @@ public final class SMSPlugin: ObservableObject, NearoPlugin {
         if let threadId {
             let message = SMSMessage(body: text, addresses: destination.addresses, date: .now, type: 2,
                                      threadId: threadId, read: true, subId: destination.sim)
+            objectWillChange.send()
             history.recordSent(message, on: session.device)
         }
         return true

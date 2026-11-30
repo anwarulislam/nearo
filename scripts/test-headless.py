@@ -16,6 +16,9 @@ from uuid import uuid4
 root = Path(__file__).resolve().parents[1]
 scratch = root / ".build/headless"
 build = ["swift", "build", "--package-path", str(root), "--scratch-path", str(scratch)]
+rust_output = root / ".build/headless-rust"
+subprocess.run(["cargo", "build", "--locked", "--release", "--bin", "nearo", "--target-dir", str(rust_output)], cwd=root, check=True)
+cli_binary = rust_output / "release/nearo"
 subprocess.run(build, check=True)
 binaries = Path(subprocess.check_output(build + ["--show-bin-path"], text=True).strip())
 profiles = ["test-" + uuid4().hex[:20] for _ in range(2)]
@@ -24,7 +27,7 @@ logs = {}
 
 
 def cli(profile, *args, text=None, check=True):
-    return subprocess.run([binaries / "nearo", "--profile", profile, *args], input=text,
+    return subprocess.run([cli_binary, "--profile", profile, *args], input=text,
                           text=True, capture_output=True, check=check, timeout=8)
 
 
