@@ -13,6 +13,7 @@ dmg_staging/
 build_release/
 dmg_staging*/
 dist/
+target/
 
 # Local design and marketing work, kept out of the repository
 Design/
