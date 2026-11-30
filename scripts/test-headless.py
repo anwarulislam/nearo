@@ -17,8 +17,11 @@ root = Path(__file__).resolve().parents[1]
 scratch = root / ".build/headless"
 build = ["swift", "build", "--package-path", str(root), "--scratch-path", str(scratch)]
 rust_output = root / ".build/headless-rust"
-subprocess.run(["cargo", "build", "--locked", "--release", "--bin", "nearo", "--target-dir", str(rust_output)], cwd=root, check=True)
+subprocess.run(["cargo", "build", "-p", "nearo", "--locked", "--release", "--bin", "nearo", "--target-dir", str(rust_output)], cwd=root, check=True)
 cli_binary = rust_output / "release/nearo"
+subprocess.run(["cargo", "build", "-p", "nearo-desktop", "--locked"], cwd=root, check=True)
+metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--format-version", "1", "--no-deps"], cwd=root))
+desktop = Path(metadata["target_directory"]) / "debug/nearo-desktop"
 subprocess.run(build, check=True)
 binaries = Path(subprocess.check_output(build + ["--show-bin-path"], text=True).strip())
 profiles = ["test-" + uuid4().hex[:20] for _ in range(2)]
@@ -143,11 +146,46 @@ def exercise(a, b):
           "targeted packets, disconnect and trusted restart")
 
 
+def standalone_interop(profile, directory):
+    # This peer presents the X.509 v1 identity used by existing Mac profiles.
+    process = subprocess.Popen([desktop, "--browser", "--local-only", "--profile-dir", directory],
+                               stdout=subprocess.PIPE, text=True)
+    try:
+        link = process.stdout.readline().strip()
+        def snapshot(page="Overview"):
+            code, data = http(link, "/api/state?page=" + page)
+            assert code == 200
+            return json.loads(data)
+        native_id = status(profile)["identity"]
+        settings = snapshot("Settings")["settings"]
+        desktop_id = settings["identity"]
+        cli(profile, "connect", "--device", desktop_id, "--host", "127.0.0.1", "--port", str(settings["port"]))
+        wait(lambda: snapshot()["devices"])
+        cli(profile, "pair", "--device", desktop_id)
+        challenge = wait(lambda: snapshot().get("request"))
+        assert challenge["code"] == status(profile)["challenges"][0]["code"]
+        assert http(link, "/api/action", {"name": "acceptPair", "device": native_id, "id": native_id,
+                                          "text": challenge["code"], "value": challenge["fingerprint"]})[0] == 200
+        wait(lambda: snapshot()["devices"][0]["online"])
+        log = Path(logs[profile].name)
+        count = lambda: log.read_text().count("Received kdeconnect.findmyphone.request from paired peer")
+        previous = count()
+        assert http(link, "/api/action", {"name": "ring", "device": native_id})[0] == 200
+        wait(lambda: count() > previous)
+        assert http(link, "/api/state", Authorization="")[0] == 401
+        assert len(snapshot("Settings")["themeOptions"]) == 13
+        print("PASS: native and Rust desktop peers agree on pairing codes and exchange paired packets")
+    finally:
+        process.terminate()
+        process.wait(timeout=8)
+
+
 with tempfile.TemporaryDirectory() as temporary:
     try:
         for name in profiles:
             logs[name] = open(Path(temporary) / name, "a")
         exercise(*profiles)
+        standalone_interop(profiles[0], Path(temporary) / "desktop")
     finally:
         for name, process in list(processes.items()):
             if process.poll() is None:

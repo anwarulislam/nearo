@@ -1,5 +1,6 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 fn quoted_printable(text: &str) -> String {
     let bytes = text.as_bytes();
@@ -114,4 +115,23 @@ pub fn vcard(text: &str) -> Option<Value> {
         .into_iter()
         .find(|s| !s.is_empty())?;
     Some(json!({"name":display,"numbers":numbers,"emails":emails,"photo":photo}))
+}
+
+/// Compare the phone's UID/timestamp response with the saved address book.
+pub fn changes(
+    uids: &[String],
+    known: &HashMap<String, i64>,
+    current: &HashMap<String, i64>,
+) -> (Vec<String>, Vec<String>) {
+    let changed = uids
+        .iter()
+        .filter(|id| known.get(*id) != current.get(*id))
+        .cloned()
+        .collect();
+    let removed = known
+        .keys()
+        .filter(|id| !current.contains_key(*id))
+        .cloned()
+        .collect();
+    (changed, removed)
 }

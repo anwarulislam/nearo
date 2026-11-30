@@ -219,31 +219,29 @@ public final class NotificationPlugin: NSObject, ObservableObject, NearoPlugin, 
             return
         }
 
-        let isCancel = packet.bool(for: "isCancel")
-        guard let notifId = packet.string(for: "id") else { return }
-
-        if isCancel {
+        struct Notice: Decodable {
+            let id: String, app: String, title: String, body: String
+            let date: Double
+            let silent: Bool, cancel: Bool, dismiss: Bool
+            let replyId: String?, code: String?
+        }
+        struct Input: Encodable {
+            let body: [String: AnyCodable]
+            let now: Double
+        }
+        guard let input = try? JSONEncoder().encode(Input(body: packet.body, now: Date().timeIntervalSince1970)),
+              let data = PhoneCore.data("notification", input),
+              let notice = try? JSONDecoder().decode(Notice.self, from: data) else { return }
+        let notifId = notice.id
+        if notice.cancel {
             removeLocally(id: notifId, deviceId: deviceId)
             return
         }
-
-        let appName = packet.string(for: "appName") ?? "Notification"
-        let title = packet.string(for: "title") ?? ""
-        let text = packet.string(for: "text") ?? (packet.string(for: "ticker") ?? "")
-        let silent = packet.bool(for: "silent")
-        let replyId = packet.string(for: "requestReplyId").flatMap { $0.isEmpty ? nil : $0 }
-        let timeMillis = packet.int64(for: "time")
-
+        let silent = notice.silent
         let item = PhoneNotification(
-            id: notifId,
-            deviceId: deviceId,
-            appName: appName,
-            title: title,
-            text: text,
-            date: timeMillis > 0 ? Date(timeIntervalSince1970: TimeInterval(timeMillis) / 1000) : Date(),
-            replyId: replyId,
-            isDismissable: packet.bool(for: "isClearable", default: true),
-            code: OneTimeCode.find(in: title + "\n" + text),
+            id: notifId, deviceId: deviceId, appName: notice.app, title: notice.title, text: notice.body,
+            date: Date(timeIntervalSince1970: notice.date), replyId: notice.replyId,
+            isDismissable: notice.dismiss, code: notice.code,
             imageData: images.image(deviceId: deviceId, hash: packet.string(for: "payloadHash"))
         )
         var list = notifications[deviceId] ?? []
@@ -263,7 +261,7 @@ public final class NotificationPlugin: NSObject, ObservableObject, NearoPlugin, 
 
         if let code = item.code, UserDefaults.standard.bool(forKey: OneTimeCode.autoCopyKey) {
             Self.copyToPasteboard(code)
-            NearoLog("[NotificationPlugin] Copied a verification code from \(appName)")
+            NearoLog("[NotificationPlugin] Copied a verification code from \(item.appName)")
         }
 
         if waitForImage {

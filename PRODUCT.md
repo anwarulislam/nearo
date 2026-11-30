@@ -4,7 +4,7 @@
 
 ## Platform
 
-ios
+macOS, Windows, Linux and the browser.
 
 ## Users
 
@@ -12,7 +12,7 @@ People who own an Android phone and use a Mac day to day, and want the two to wo
 
 ## Product Purpose
 
-Nearo is a native macOS companion for Android phones, built on the KDE Connect protocol. It mirrors notifications (with inline replies), syncs SMS conversations, shares files and the clipboard both ways, controls phone media and volume, rings the phone, lets the phone act as a trackpad and presentation remote, and runs Mac shell commands the user has set up, triggered from the phone. Success is the phone feeling like part of the Mac: connected without thought, quick to act on, and invisible when idle.
+Nearo is a desktop companion for Android phones, built on the KDE Connect protocol. It mirrors notifications (with inline replies), syncs SMS conversations, shares files and the clipboard both ways, controls phone media and volume, rings the phone, lets the phone act as a trackpad and presentation remote, and runs Mac shell commands the user has set up, triggered from the phone. Success is the phone feeling like part of the Mac: connected without thought, quick to act on, and invisible when idle.
 
 ## Positioning
 
@@ -28,16 +28,16 @@ Nearo brings Android messages, phone storage and remote input into native macOS 
 
 ## Capabilities and Constraints
 
-- Target is **macOS** (macOS 15 Sequoia or newer, universal for Apple Silicon and Intel), not iOS. `ios` is recorded above only so Apple-native guidance loads; apply the macOS Human Interface Guidelines and native AppKit/SwiftUI conventions, not iPhone patterns.
+- The Mac edition targets macOS 15 Sequoia or newer on Apple Silicon and Intel. Its native surfaces follow macOS Human Interface Guidelines. The standalone desktop host targets macOS, Windows and Linux and serves the same workspace to a local browser.
 - Must stay compatible with the stock KDE Connect Android app (protocol v8). No custom phone app; features are bounded by what that protocol and app support.
 - Rust owns portable phone logic and the CLI. The desktop and browser share a bundled HTML/CSS/JavaScript workspace. Swift and Apple frameworks provide native Mac controls, widgets, permissions, and platform services. Each architecture-specific installer DMG must fit within 5,000,000 bytes.
 - Local-only: peer-to-peer TLS on the local network, devices pinned by certificate fingerprint. No cloud, accounts, relays or telemetry.
 - Terminology: devices are "paired" (trusted) or "nearby" (discovered, unpaired); "Find Phone" rings the phone; "Commands" are user-defined Mac shell commands the phone can trigger.
-- Undecided: code signing and notarization; any platform beyond macOS.
+- Developer ID signing and notarization are pending.
 
 ## Main window design
 
-The device sidebar and its seven sections follow the Nearo HTML draft. Settings opens in the main window, and Device Settings opens its Devices tab. New sections should use the adaptive colors, original outline icons and shared controls in `Nearo/Views/Components/WorkspaceDesign.swift`. Use grouped surfaces for content and native Liquid Glass for floating actions, with the material fallback on macOS 15.
+The device sidebar and its seven sections follow the Nearo HTML draft. Settings opens in the main window, and Device Settings opens its Devices tab. New sections should use the adaptive colors, original outline icons and shared controls in `Nearo/Web`. Use grouped surfaces for content and native Liquid Glass for floating actions, with the material fallback on macOS 15.
 
 ## Brand Commitments
 

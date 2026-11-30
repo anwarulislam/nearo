@@ -11,6 +11,7 @@
 import Testing
 import SwiftUI
 import AppKit
+import WebKit
 import ScreenCaptureKit
 @testable import Nearo
 
@@ -28,45 +29,42 @@ import ScreenCaptureKit
         for dark in [false, true] {
             let suffix = dark ? "dark" : "light"
             for section in DeviceSection.allCases {
-                try await render(MainWindowView(appModel: .mock(), initialSection: section),
+                try await render(DesktopWorkspaceWindow(model: .mock(), initialPage: section.title),
                                  size: windowSize, dark: dark, to: dir.appendingPathComponent("main-\(section.rawValue)-\(suffix).png"))
             }
             let settings = NearoAppModel.mock()
             settings.settingsTab = .themes
-            try await render(MainWindowView(appModel: settings), size: windowSize, dark: dark,
+            try await render(DesktopWorkspaceWindow(model: settings), size: windowSize, dark: dark,
                              to: dir.appendingPathComponent("settings-themes-\(suffix).png"))
-            if let phone = NearoAppModel.mock().connectedDevices.first(where: { $0.id == "mock_phone" }) {
-                try await render(MessagesPane(device: phone, startsComposing: true), size: CGSize(width: 820, height: 560),
-                                 dark: dark, to: dir.appendingPathComponent("messages-compose-\(suffix).png"))
-            }
+            try await render(DesktopWorkspaceWindow(model: .mock(), initialPage: "Messages"), size: windowSize,
+                             dark: dark, action: "newSMS", to: dir.appendingPathComponent("messages-compose-\(suffix).png"))
             try await render(MenuBarView(appModel: .mock()), size: CGSize(width: 320, height: 480), dark: dark,
                              titled: false, to: dir.appendingPathComponent("menubar-\(suffix).png"))
         }
 
-        try await render(MainWindowView(appModel: .mockEmpty()), size: windowSize, dark: false,
+        try await render(DesktopWorkspaceWindow(model: .mockEmpty()), size: windowSize, dark: false,
                          to: dir.appendingPathComponent("main-onboarding-light.png"))
 
         let nearby = NearoAppModel.mock()
         nearby.selectedDeviceId = "mock_available"
-        try await render(MainWindowView(appModel: nearby), size: windowSize, dark: false,
+        try await render(DesktopWorkspaceWindow(model: nearby), size: windowSize, dark: false,
                          to: dir.appendingPathComponent("main-nearby-light.png"))
 
         let offline = NearoAppModel.mock()
         offline.selectedDeviceId = "mock_offline"
-        try await render(MainWindowView(appModel: offline), size: windowSize, dark: true,
+        try await render(DesktopWorkspaceWindow(model: offline), size: windowSize, dark: true,
                          to: dir.appendingPathComponent("main-offline-dark.png"))
 
-        let request = NearoAppModel.mockPairRequest().incomingPairRequest!
-        try await render(PairRequestSheet(request: request, onAccept: {}, onDecline: {}), size: CGSize(width: 420, height: 440),
-                         dark: false, titled: false, to: dir.appendingPathComponent("pair-request-light.png"))
-        try await render(ConnectByIPSheet { _ in true }, size: CGSize(width: 400, height: 200),
-                         dark: false, titled: false, to: dir.appendingPathComponent("connect-ip-light.png"))
+        try await render(DesktopWorkspaceWindow(model: .mockPairRequest()), size: windowSize,
+                         dark: false, to: dir.appendingPathComponent("pair-request-light.png"))
+        try await render(DesktopWorkspaceWindow(model: .mock()), size: windowSize,
+                         dark: false, action: "connect", to: dir.appendingPathComponent("connect-ip-light.png"))
         try await render(MenuBarView(appModel: .mockPairRequest()), size: CGSize(width: 320, height: 560), dark: false,
                          titled: false, to: dir.appendingPathComponent("menubar-pair-light.png"))
         for tab in [SettingsTab.devices, .permissions] {
             let model = NearoAppModel.mock()
             model.settingsTab = tab
-            try await render(MainWindowView(appModel: model), size: windowSize, dark: false,
+            try await render(DesktopWorkspaceWindow(model: model), size: windowSize, dark: false,
                              to: dir.appendingPathComponent("settings-\(tab.rawValue)-light.png"))
         }
         for (name, page) in [("devices", MenuNavigation.Page.devices), ("media", .media)] {
@@ -89,7 +87,7 @@ import ScreenCaptureKit
         }
         let settings = NearoAppModel.mock()
         settings.settingsTab = .general
-        try await render(MainWindowView(appModel: settings), size: windowSize, dark: false,
+        try await render(DesktopWorkspaceWindow(model: settings), size: windowSize, dark: false,
                          to: dir.appendingPathComponent("settings-light.png"))
         let notesURL = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -115,7 +113,7 @@ import ScreenCaptureKit
                              dark: name == "installing", to: dir.appendingPathComponent("update-\(name).png"))
         }
 
-        try await render(FilesSettings(viewModel: .mock()), size: CGSize(width: 560, height: 460), dark: false,
+        try await render(DesktopWorkspaceWindow.captureSettings(.files), size: CGSize(width: 560, height: 460), dark: false,
                          to: dir.appendingPathComponent("files-settings-light.png"))
 
         for dark in [false, true] {
@@ -124,19 +122,19 @@ import ScreenCaptureKit
         }
 
         for dark in [false, true] {
-            try await render(AboutSettings(), size: CGSize(width: 560, height: 460), dark: dark,
+            try await render(DesktopWorkspaceWindow.captureSettings(.about), size: CGSize(width: 560, height: 460), dark: dark,
                              to: dir.appendingPathComponent("about-\(dark ? "dark" : "light").png"))
         }
     }
 
     /// Hosts `view` in a real window and snapshots the window frame, so toolbars
     /// and other window chrome are included.
-    private func render<V: View>(_ view: V, size: CGSize, dark: Bool, titled: Bool = true, to url: URL) async throws {
+    private func render<V: View>(_ view: V, size: CGSize, dark: Bool, titled: Bool = true, action: String? = nil, to url: URL) async throws {
         let style: NSWindow.StyleMask = titled
             ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             : [.borderless]
         let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: 80, y: 80), size: size), styleMask: style, backing: .buffered, defer: false)
-        if V.self == MainWindowView.self {
+        if V.self == DesktopWorkspaceWindow.self {
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
         }
@@ -153,6 +151,14 @@ import ScreenCaptureKit
         defer { window.close() }
 
         try await Task.sleep(for: .milliseconds(900))
+        if let action {
+            func findBrowser(_ view: NSView) -> WKWebView? {
+                if let browser = view as? WKWebView { return browser }
+                return view.subviews.lazy.compactMap(findBrowser).first
+            }
+            let browser = try #require(window.contentView.flatMap(findBrowser))
+            _ = try await browser.callAsyncJavaScript("await action(name, '', null)", arguments: ["name": action], in: nil, contentWorld: .page)
+        }
 
         // NEARO_SNAPSHOT_SCALE=2 draws at that scale, for crisp marketing
         // images on a 1x display, at the cost of Liquid Glass.
@@ -194,5 +200,14 @@ import ScreenCaptureKit
         configuration.showsCursor = false
         configuration.ignoreShadowsSingleWindow = true
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+    }
+}
+
+
+extension DesktopWorkspaceWindow {
+    static func captureSettings(_ tab: SettingsTab) -> Self {
+        let model = NearoAppModel.mock()
+        model.settingsTab = tab
+        return Self(model: model, initialPage: "Settings")
     }
 }

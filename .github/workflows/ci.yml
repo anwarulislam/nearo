@@ -2,11 +2,17 @@ name: CI
 
 on:
   push:
-    branches: [build]
+    branches: [build, rust]
   pull_request:
-    branches: [build]
+    branches: [build, rust]
+
+  workflow_dispatch:
 
 jobs:
+  portable:
+    uses: ./.github/workflows/desktop-packages.yml
+    with:
+      revision: ${{ github.sha }}
   build:
     name: Build & Verify (macOS)
     runs-on: macos-26
@@ -29,7 +35,7 @@ jobs:
 
       - name: Test the Rust phone core and CLI
         if: matrix.arch == 'arm64'
-        run: cargo test --locked
+        run: cargo test --workspace --locked
 
       - name: Test the device API without an app host
         if: matrix.arch == 'arm64'

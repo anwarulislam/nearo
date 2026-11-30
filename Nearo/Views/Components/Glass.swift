@@ -10,15 +10,10 @@
 
 import SwiftUI
 
-enum GlassMetrics {
-    static let panelRadius: CGFloat = 20
-    static let cardRadius: CGFloat = 40
-}
-
 extension View {
     /// A floating panel: Liquid Glass, or a thick material with a hairline edge.
     @ViewBuilder
-    func glassPanel(radius: CGFloat = GlassMetrics.panelRadius) -> some View {
+    func glassPanel(radius: CGFloat = 20) -> some View {
         if #available(macOS 26.0, *) {
             self.glassEffect(.regular, in: .rect(cornerRadius: radius, style: .continuous))
         } else {
@@ -39,25 +34,7 @@ extension View {
         }
     }
 
-    /// A small text button: glass on macOS 26, bordered before.
-    @ViewBuilder
-    func glassButton() -> some View {
-        if #available(macOS 26.0, *) {
-            self.buttonStyle(.glass)
-        } else {
-            self.buttonStyle(.bordered)
-        }
-    }
 
-    /// Glass over imagery (the phone card), where the material should stay clear.
-    @ViewBuilder
-    func clearGlass(in shape: some Shape) -> some View {
-        if #available(macOS 26.0, *) {
-            self.glassEffect(.clear, in: shape)
-        } else {
-            self.background(.ultraThinMaterial, in: shape)
-        }
-    }
 }
 
 /// A round glass button with a symbol, and optionally a caption under it.
@@ -109,166 +86,6 @@ struct GlassCircleButton: View {
                 .background(isProminent ? AnyShapeStyle(.tint) : AnyShapeStyle(.regularMaterial), in: .circle)
                 .overlay(Circle().strokeBorder(.separator.opacity(0.6), lineWidth: 0.5))
         }
-    }
-}
-
-/// A small capsule saying how a device is connected.
-struct StatusPill: View {
-    let text: String
-    let systemImage: String
-    var tint: Color = .green
-
-    var body: some View {
-        Label {
-            Text(text)
-        } icon: {
-            Image(systemName: systemImage)
-                .foregroundStyle(tint)
-                .contentTransition(.symbolEffect(.replace))
-        }
-        .font(.callout.weight(.medium))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .glassPanel(radius: 100)
-    }
-}
-
-/// A section heading over a glass panel.
-struct PanelHeader<Trailing: View>: View {
-    let title: String
-    @ViewBuilder var trailing: Trailing
-
-    init(_ title: String, @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
-        self.title = title
-        self.trailing = trailing()
-    }
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title)
-                .font(.headline)
-            Spacer()
-            trailing
-        }
-        .padding(.horizontal, 4)
-    }
-}
-
-// MARK: - Pages
-
-/// A device section laid out like the Overview: a scrolling column with a
-/// title, then glass sections.
-struct GlassPage<Trailing: View, Content: View>: View {
-    let title: String
-    let subtitle: String
-    @ViewBuilder var trailing: Trailing
-    @ViewBuilder var content: Content
-
-    init(_ title: String, subtitle: String,
-         @ViewBuilder trailing: () -> Trailing = { EmptyView() },
-         @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.subtitle = subtitle
-        self.trailing = trailing()
-        self.content = content()
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title)
-                            .font(.system(size: 25, weight: .semibold))
-                        Text(subtitle)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    trailing
-                }
-                .padding(.horizontal, 4)
-                content
-            }
-            .frame(maxWidth: 800, alignment: .leading)
-            .padding(.horizontal, 32)
-            .padding(.vertical, 28)
-            .frame(maxWidth: .infinity)
-        }
-    }
-}
-
-/// A titled glass panel, with an optional note under it.
-struct GlassSection<Trailing: View, Content: View>: View {
-    let title: String
-    var footer: String?
-    @ViewBuilder var trailing: Trailing
-    @ViewBuilder var content: Content
-
-    init(_ title: String, footer: String? = nil,
-         @ViewBuilder trailing: () -> Trailing = { EmptyView() },
-         @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.footer = footer
-        self.trailing = trailing()
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            PanelHeader(title) { trailing }
-            VStack(spacing: 0) { content }
-                .workspaceCard()
-            if let footer {
-                Text(footer)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
-            }
-        }
-    }
-}
-
-extension View {
-    /// Padding for a row inside a glass panel.
-    func glassRow() -> some View {
-        padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-// MARK: - Entrance
-
-private struct StaggeredEntrance: ViewModifier {
-    let index: Int
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @AppStorage(MotionPreference.key) private var nearoReduceMotion = false
-    @State private var isShown = false
-
-    private var reduceMotion: Bool { systemReduceMotion || nearoReduceMotion }
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(isShown ? 1 : 0)
-            .offset(y: isShown || reduceMotion ? 0 : -8)
-            .onAppear {
-                guard !isShown else { return }
-                if reduceMotion {
-                    isShown = true
-                } else {
-                    withAnimation(.spring(response: 0.42, dampingFraction: 0.82).delay(Double(index) * 0.045)) {
-                        isShown = true
-                    }
-                }
-            }
-    }
-}
-
-extension View {
-    /// Fades and settles in after the ones before it, e.g. the popover's panels.
-    func staggeredEntrance(_ index: Int) -> some View {
-        modifier(StaggeredEntrance(index: index))
     }
 }
 

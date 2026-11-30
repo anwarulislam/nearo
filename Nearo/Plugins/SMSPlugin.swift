@@ -141,11 +141,8 @@ public final class SMSPlugin: ObservableObject, NearoPlugin {
               let destination = history.destination(on: session.device, addresses: addresses, threadID: threadId,
                                                     requestedSIM: subId, activeSIMs: session.activeSIMs) else { return false }
 
-        var body: [String: Any] = [
-            "version": 2, "addresses": destination.addresses.map { ["address": $0] }, "messageBody": text
-        ]
-        if let sim = destination.sim { body["subID"] = sim }
-        session.send(NetworkPacket(type: Self.requestType, body: body))
+        guard let packet: NetworkPacket = PhoneCore.read("smsRequest", [destination.addresses, text, destination.sim as Any] as [Any]) else { return false }
+        session.send(packet)
         if let threadId {
             let message = SMSMessage(body: text, addresses: destination.addresses, date: .now, type: 2,
                                      threadId: threadId, read: true, subId: destination.sim)

@@ -1,10 +1,6 @@
 import NearoAPI
 import SwiftUI
 
-extension EnvironmentValues {
-    @Entry var isCompactWorkspace = false
-}
-
 /// Template vectors from the Nearo interface draft, in its original 24-point grid.
 enum WorkspaceIcon: String {
     case nearby, sidebar, phone, home, message, image, users, bell, folder, terminal
@@ -59,73 +55,10 @@ extension View {
             .overlay { shape.strokeBorder(WorkspaceColor.hairline).allowsHitTesting(false) }
     }
 
-    func workspaceSelection(_ selected: Bool) -> some View {
-        background(selected ? Color.primary.opacity(0.06) : .clear, in: .rect(cornerRadius: 7))
-    }
-
-    func workspaceListRow(selected: Bool = false) -> some View {
-        HStack(spacing: 4) {
-            self.frame(maxWidth: .infinity, alignment: .leading)
-            if selected { WorkspaceSelectionCheck() }
-        }
-        .padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
-        .foregroundStyle(Color.primary)
-        .workspaceSelection(selected)
-        .background { if selected { ThemedListSelection() } }
-        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-    }
-
     func workspaceField() -> some View {
         let shape = RoundedRectangle(cornerRadius: 7)
         return background { WorkspaceFrost(shape: shape, role: .field) }
             .overlay { shape.strokeBorder(WorkspaceColor.hairline).allowsHitTesting(false) }
-    }
-}
-
-struct WorkspaceSelectionCheck: View {
-    var body: some View {
-        WorkspaceIcon.check.view(13).foregroundStyle(WorkspacePaint(role: .accent))
-    }
-}
-
-/// Keep native List keyboard navigation and accessibility while the row paints
-/// its own theme color, including when focus moves to the toolbar search field.
-private struct ThemedListSelection: NSViewRepresentable {
-    final class Marker: NSView {
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            var ancestor = superview
-            while let view = ancestor {
-                if let table = view as? NSTableView {
-                    table.selectionHighlightStyle = .none
-                    break
-                }
-                ancestor = view.superview
-            }
-        }
-    }
-
-    func makeNSView(context: Context) -> Marker { Marker() }
-    func updateNSView(_ nsView: Marker, context: Context) {}
-}
-
-struct WorkspaceIconButton: View {
-    let title: String
-    let icon: WorkspaceIcon
-    var size: CGFloat = 19
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            icon.view(size)
-        }
-        .glassButton()
-        .buttonBorderShape(.circle)
-        .frame(width: 30, height: 28)
-        .foregroundStyle(.secondary)
-        .accessibilityLabel(title)
-        .help(title)
     }
 }
 
@@ -138,38 +71,8 @@ struct ConnectionDot: View {
     }
 }
 
-struct WorkspaceLabel: View {
-    let title: String
-    let icon: WorkspaceIcon
-
-    init(_ title: String, _ icon: WorkspaceIcon) {
-        self.title = title
-        self.icon = icon
-    }
-
-    var body: some View {
-        HStack(spacing: 5) { icon.view(14); Text(title) }
-    }
-}
-
 enum WorkspaceSplitMetrics {
     static let listInset: CGFloat = 16
-}
-
-struct WorkspaceSplit<ListContent: View, Detail: View>: View {
-    @ViewBuilder var list: ListContent
-    @ViewBuilder var detail: Detail
-
-    var body: some View {
-        GeometryReader { geometry in
-            HStack(spacing: 0) {
-                list.frame(width: geometry.size.width < 900 ? 240 : 278)
-                    .background { WorkspaceFrost(shape: Rectangle(), role: .toolbar) }
-                Divider()
-                detail.frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-    }
 }
 
 struct WorkspaceSearch: View {
@@ -198,20 +101,6 @@ struct WorkspaceSearch: View {
         .background(theme.color(.field).opacity(0.32), in: Capsule())
         .glassCapsule()
         .overlay { Capsule().strokeBorder(theme.color(.accent).opacity(focused ? 0.7 : 0.2)) }
-    }
-}
-
-struct WorkspaceBrand: View {
-    var size: CGFloat = 26
-    var body: some View {
-        WorkspaceIcon.nearby.view(size * 0.7).foregroundStyle(.white)
-            .frame(width: size, height: size)
-            .background(LinearGradient(colors: [Color(red: 0.44, green: 0.73, blue: 1),
-                                                 Color(red: 0, green: 0.48, blue: 1),
-                                                 Color(red: 0, green: 0.38, blue: 0.84)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing),
-                        in: .rect(cornerRadius: size * 0.27))
-            .accessibilityHidden(true)
     }
 }
 

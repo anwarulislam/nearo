@@ -1,0 +1,42 @@
+name: Package Rust desktop
+
+on:
+  workflow_call:
+    inputs:
+      revision:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    name: Rust desktop (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision }}
+      - name: Install WebKitGTK and desktop build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev
+      - name: Build the standalone desktop app
+        run: cargo build --locked --release -p nearo-desktop
+      - name: Package Windows desktop
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path target/release/nearo-desktop.exe -DestinationPath Nearo-Windows.zip
+      - name: Package Linux desktop
+        if: runner.os == 'Linux'
+        run: tar -C target/release -czf Nearo-Linux.tar.gz nearo-desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nearo-${{ runner.os }}
+          path: |
+            Nearo-Windows.zip
+            Nearo-Linux.tar.gz
+          if-no-files-found: error
