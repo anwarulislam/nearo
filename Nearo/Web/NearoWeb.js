@@ -116,8 +116,9 @@ const search = (placeholder) =>
     placeholder
   )}" aria-label="${esc(placeholder)}"></label>`;
 const match = (...values) => values.join(" ").toLocaleLowerCase().includes(state.search.toLocaleLowerCase());
-const available = (page) =>
-  d.online || page === "Overview" || (page === "Calls" && (d.calls || d.canSyncCalls)) || (page === "Contacts" && d.contacts) || (page === "Photos" && d.photos);
+const hasPage = (page) => !snapshot.pages || snapshot.pages.includes(page);
+const available = (page) => hasPage(page) && (
+  d.online || page === "Overview" || (page === "Calls" && (d.calls || d.canSyncCalls)) || (page === "Contacts" && d.contacts) || (page === "Photos" && d.photos));
 
 async function api(path, options = {}) {
   if (desktop) {
@@ -179,6 +180,7 @@ function navigate(page, device = state.device, notifyMac = true) {
     act("desktopSelection", {device, value: page, id: page === "Settings" ? state.tab.toLowerCase() : ""}).catch(error => toast(error.message));
   }
   if (device !== state.device) resetSelection();
+  if (page === "Photos" && snapshot.platform && d.online) act("refreshPhotos", {device}).catch(error => toast(error.message));
   state.page = page;
   state.device = device;
   state.search = "";
@@ -213,7 +215,7 @@ function sidebar() {
         ${nearby.length ? '<div class="section-label mt">Nearby</div>' + rows(nearby) : ""}
         ${
           d.id && d.status !== "Nearby"
-            ? `<div class="navgroup"><div class="section-label">${esc(d.name)}</div>${Object.entries(sections)
+            ? `<div class="navgroup"><div class="section-label">${esc(d.name)}</div>${Object.entries(sections).filter(([page]) => hasPage(page))
                 .map(
                   ([name, glyph]) =>
                     `<button class="nav ${state.page === name ? "active" : ""}" data-page="${name}" ${
@@ -255,8 +257,8 @@ function toolbar() {
         }${ib("Settings", "settings", "settings")}</div>`;
 }
 function badge(n) {
-  const chat = ["messages", "whatsapp"].includes(n.app.toLowerCase()),
-    sun = n.app.toLowerCase().includes("weather");
+  const chat = ["messages", "whatsapp"].includes((n.app || "").toLowerCase()),
+    sun = (n.app || "").toLowerCase().includes("weather");
   return `<span class="notiicon ${chat ? "chat" : sun ? "sun" : ""}">${
     n.image ? img(imagePath("notice", n.id, n.date)) : icon(chat ? "message" : sun ? "sun" : "bell")
   }</span>`;
@@ -276,7 +278,7 @@ function notice(n, full) {
 const drop = () =>
   `<button class="drop" data-action="sendFiles">${icon(
     "upload"
-  )}<b>Choose files to send</b><p>Browse this Mac and send directly to ${esc(d.name)}</p></button>`;
+  )}<b>Choose files to send</b><p>Browse this computer and send directly to ${esc(d.name)}</p></button>`;
 function overview() {
   const t = info.threads?.[0],
     media = info.media || {};
@@ -284,7 +286,7 @@ function overview() {
     ["Ring", "ring", "ring"],
     ["Clipboard", "clipboard", "clipboard"],
     ["Send Files", "send", "sendFiles"],
-    ["Phone Drive", "drive", info.drive === "Mounted" ? "finder" : "files"],
+    ...(!snapshot.platform ? [["Phone Drive", "drive", info.drive === "Mounted" ? "finder" : "files"]] : []),
     ...(desktop && d.canInput ? [["Remote Input", "phone", "remoteWindow"]] : []),
   ];
   return `<div class="overview-native"><section class="device-summary"><div class="device-art" aria-hidden="true"><div class="mac-phone"><div class="mac-screen"><span class="camera-dot"></span><span class="phone-time"></span><div class="wallpaper-shape one"></div><div class="wallpaper-shape two"></div>${info.wallpaper ? img(imagePath("wallpaper", "", info.wallpaper)) : ""}<div class="phone-home"></div></div></div></div>
@@ -336,7 +338,7 @@ function overview() {
           "Files"
         )}${group(
     "On Your Phone",
-    ["Contacts", "Photos", "Commands"]
+    ["Contacts", "Photos", "Commands"].filter(hasPage)
       .map(
         (p) =>
           `<button class="library-row" data-page="${p}"><span class="tile-icon ${sections[p]}">${icon(
@@ -460,9 +462,9 @@ function calls() {
     )}</b><small>${esc(subtitle)}</small></div><small>${esc(date(call.date))}</small></div>`;
   });
   const status = info.syncing ? "Reading call history over Bluetooth…" : info.syncMessage || "Recent calls on " + d.name;
-  return head("Calls", status, button("Sync calls", "refresh", "syncCalls", "", "", !d.canSyncCalls || info.syncing)) +
+  return head("Calls", status, snapshot.platform ? "" : button("Sync calls", "refresh", "syncCalls", "", "", !d.canSyncCalls || info.syncing)) +
     `<div class="card grouped">${rows.join("") || empty(
-      state.search ? "No matching calls" : "Allow contact and call history sharing for this Mac in your phone’s Bluetooth settings."
+      state.search ? "No matching calls" : snapshot.platform ? "Calls appear here when your paired phone reports them." : "Allow contact and call history sharing for this Mac in your phone’s Bluetooth settings."
     )}</div>`;
 }
 
@@ -547,7 +549,7 @@ function photos() {
       "primary",
       !state.selection.size
     )}</div>
-        <p class="meta">${info.loading ? "Scanning…" : list.length + " photos"}</p><div class="gallery">${list
+        <p class="meta">${info.loading ? "Scanning…" : info.problem ? esc(info.problem) : list.length + " photos"}</p><div class="gallery">${list
       .slice(0, state.limit)
       .map(
         (p) =>
@@ -568,6 +570,12 @@ function photos() {
   );
 }
 function files() {
+  if (snapshot.platform) {
+    const rows = (info.transfers || []).map(t =>
+      `<div class="transfer"><span class="tile-icon">${icon("file")}</span><div class="grow"><b>${esc(t.name)}</b><small>${esc(t.size)} · ${esc(t.direction)}</small></div><small>${esc(t.status)}</small></div>`);
+    return head("Files", "Send files and receive them in Downloads/Nearo.", button("Choose files", "plus", "sendFiles", "", "primary", !d.online)) +
+      group("Transfer activity", rows.join("") || empty("No transfers yet"));
+  }
   const mounted = info.drive === "Mounted";
   const actions = mounted
     ? button("Show in Finder", "folder", "finder", "", "primary") + button("Eject", "close", "eject")
@@ -673,12 +681,59 @@ function selectPref(title, key, value, values, device = "") {
       .join("")}</select>`
   );
 }
+function macGeneralSettings(s) {
+  return group(
+          "This Mac",
+          pref("Name", button(s.mac, "edit", "renameMac")) +
+            [
+              ["Open at Login", "login"],
+              ["Reduce motion", "reduceMotion"],
+              ["Copy verification codes automatically", "copyCodes"],
+              ["Show calls in a floating card", "callCard"],
+              ["Pause media during calls", "pauseCalls"],
+              ["Lock this Mac when your phone leaves", "awayLock"],
+            ]
+              .map(([label, key]) => toggle(label, key, s[key]))
+              .join("")
+        ) +
+        group(
+          "Web access",
+          desktop
+            ? toggle("Enable browser access", "web", s.webEnabled) +
+              (s.webEnabled ? pref("Private browser workspace", button("Open in browser", "link", "openBrowser")) +
+                toggle("Use Apache address", "apache", s.apache) : "")
+            : pref("Domain", esc(s.webDomain)) + pref("Loopback IP", esc(s.webIP)) +
+              pref("Available on this Mac", button("Turn off web access", null, "stopWeb"))
+        ) +
+        group(
+          "Connections",
+          toggle("Find devices over Tailscale", "tailscale", s.tailscale) +
+            pref("Tailscale status", esc(s.tailscaleStatus)) +
+            toggle("Enable Bluetooth", "bluetooth", s.bluetooth) +
+            pref("Bluetooth status", esc(s.bluetoothStatus))
+        ) +
+        group(
+          "Identity",
+          pref("Device ID", `<span class="mono">${esc(s.identity)}</span>`) +
+            pref("Certificate", `<span class="mono">${esc(s.fingerprint)}</span>`) +
+            pref("Listening on", esc(s.port))
+        );
+}
 function settings() {
   const s = snapshot.settings;
   if (!s) return empty("Loading settings…");
-  const tabs = { General: "settings", Themes: "sun", Devices: "phone", Files: "folder", Permissions: "shield", About: "nearby" };
+  const tabs = snapshot.platform ? {General: "settings", Themes: "sun", Devices: "phone", About: "nearby"} : { General: "settings", Themes: "sun", Devices: "phone", Files: "folder", Permissions: "shield", About: "nearby" };
   let body;
   switch (state.tab) {
+    case "General":
+      if (snapshot.platform) {
+        body = group("This computer", pref("Name", button(s.mac, "edit", "renameMac")) +
+          toggle("Reduce motion", "reduceMotion", s.reduceMotion)) +
+          group("Identity", pref("Device ID", esc(s.identity)) + pref("Certificate", esc(s.fingerprint)) + pref("Listening on", esc(s.port)));
+        break;
+      }
+      body = macGeneralSettings(s);
+      break;
     case "Themes": {
       const tiles = snapshot.themeOptions.map((name) => {
         const palette = snapshot.themePalettes[name];
@@ -705,7 +760,7 @@ function settings() {
                 toggle("Show phone notifications", "deviceNotifications", p.notifications, p.id) +
                 (desktop ? pref("Receive files in", esc(p.receiveFolder) + button("Choose folder…", "folder", "receiveFolder", p.id) +
                   (p.customFolder ? button("Reset", null, "resetFolder", p.id) : "")) : "") +
-                pref("Paired", esc(date(p.paired))) +
+                (p.paired ? pref("Paired", esc(date(p.paired))) : "") +
                 pref("Pairing", button("Unpair…", "link", "unpair", p.id))
             )
           )
@@ -754,50 +809,13 @@ function settings() {
         "Nearo",
         pref("Version", esc(s.version)) +
           pref("Author", "Anwarul Islam") +
-          toggle("Check for updates automatically", "autoUpdate", s.autoUpdate) +
-          pref("Software update", button("Check now", "refresh", "permission", "checkUpdate"))
+          (snapshot.platform ? "" : toggle("Check for updates automatically", "autoUpdate", s.autoUpdate) +
+          pref("Software update", button("Check now", "refresh", "permission", "checkUpdate")))
       );
       break;
-    default:
-      body =
-        group(
-          "This Mac",
-          pref("Name", button(s.mac, "edit", "renameMac")) +
-            [
-              ["Open at Login", "login"],
-              ["Reduce motion", "reduceMotion"],
-              ["Copy verification codes automatically", "copyCodes"],
-              ["Show calls in a floating card", "callCard"],
-              ["Pause media during calls", "pauseCalls"],
-              ["Lock this Mac when your phone leaves", "awayLock"],
-            ]
-              .map(([label, key]) => toggle(label, key, s[key]))
-              .join("")
-        ) +
-        group(
-          "Web access",
-          desktop
-            ? toggle("Enable browser access", "web", s.webEnabled) +
-              (s.webEnabled ? pref("Private browser workspace", button("Open in browser", "link", "openBrowser")) +
-                toggle("Use Apache address", "apache", s.apache) : "")
-            : pref("Domain", esc(s.webDomain)) + pref("Loopback IP", esc(s.webIP)) +
-              pref("Available on this Mac", button("Turn off web access", null, "stopWeb"))
-        ) +
-        group(
-          "Connections",
-          toggle("Find devices over Tailscale", "tailscale", s.tailscale) +
-            pref("Tailscale status", esc(s.tailscaleStatus)) +
-            toggle("Enable Bluetooth", "bluetooth", s.bluetooth) +
-            pref("Bluetooth status", esc(s.bluetoothStatus))
-        ) +
-        group(
-          "Identity",
-          pref("Device ID", `<span class="mono">${esc(s.identity)}</span>`) +
-            pref("Certificate", `<span class="mono">${esc(s.fingerprint)}</span>`) +
-            pref("Listening on", esc(s.port))
-        );
+    default: body = "";
   }
-  return `<section class="settings">${head("Settings", "Nearo on this Mac")}<div class="filters settings-tabs">${Object.entries(tabs)
+  return `<section class="settings">${head("Settings", snapshot.platform ? "Nearo on this computer" : "Nearo on this Mac")}<div class="filters settings-tabs">${Object.entries(tabs)
     .map(
       ([tab, glyph]) =>
         `<button class="filter ${
@@ -1080,6 +1098,22 @@ async function action(name, id, el) {
   const device = d.id;
   const setting = (key, value, extra = {}) => run("setting", { id: key, value, ...extra });
   switch (name) {
+    case "sendFiles":
+      if (snapshot.platform) {
+        const picker = document.createElement("input");
+        picker.type = "file"; picker.multiple = true;
+        picker.addEventListener("change", async () => {
+          try {
+            for (const file of picker.files) {
+              const query = new URLSearchParams({device, name: file.name});
+              await api("/api/upload?" + query, {method: "POST", body: file});
+            }
+            await refresh();
+          } catch (error) { toast(error.message); }
+        }, {once: true});
+        picker.click();
+      } else { await run("sendFiles", {device}, "Request sent to Nearo"); }
+      return;
     case "receiveFolder":
     case "resetFolder":
       if (desktop) await run(name, {device: id});
@@ -1233,7 +1267,7 @@ async function action(name, id, el) {
     case "acceptPair":
     case "declinePair": {
       const pair = snapshot.request;
-      if (pair?.id === id) await run(name, { id, text: pair.code, value: pair.fingerprint });
+      if (pair?.id === id) await run(name, { id, device: id, text: pair.code, value: pair.fingerprint });
       return;
     }
     case "commandOptions":
@@ -1267,7 +1301,7 @@ async function action(name, id, el) {
       await run("run", { id }, "Command requested");
       return;
     case "renameMac":
-      dialog("Name this Mac", field("Name", "text", snapshot.settings.mac), "Save", (v) =>
+      dialog(snapshot.platform ? "Name this computer" : "Name this Mac", field("Name", "text", snapshot.settings.mac), "Save", (v) =>
         setting("mac", "", { text: v.text })
       );
       return;

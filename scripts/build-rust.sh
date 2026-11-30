@@ -15,7 +15,7 @@ for arch in $ARCHS; do
         x86_64) target=x86_64-apple-darwin ;;
         *) echo "Unsupported Nearo architecture: $arch" >&2; exit 1 ;;
     esac
-    cargo build --release --locked --target "$target" --target-dir "$products"
+    cargo build -p nearo --release --locked --target "$target" --target-dir "$products"
     libs+=("$products/$target/release/libnearo_service.a")
     bins+=("$products/$target/release/nearo")
 done

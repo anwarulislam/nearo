@@ -7,7 +7,7 @@ import Foundation
 import Combine
 
 /// Cellular network type and signal strength reported by the phone.
-public struct SignalStrength: Sendable, Equatable {
+public struct SignalStrength: Codable, Sendable, Equatable {
     public let networkType: String
     /// 0...4, as reported by the peer.
     public let strength: Int
@@ -38,6 +38,17 @@ public final class ConnectivityReportPlugin: ObservableObject, NearoPlugin, @unc
     /// Each SIM's signal per device, keyed by subscription id.
     @Published public private(set) var subscriptions: [String: [Int64: SignalStrength]] = [:]
 
+    private struct Report: Decodable {
+        let strongest: SignalStrength?
+        let subscriptions: [Int64: SignalStrength]
+        private enum CodingKeys: CodingKey { case strongest, subscriptions }
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            strongest = try fields.decodeIfPresent(SignalStrength.self, forKey: .strongest)
+            let entries = try fields.decode([String: SignalStrength].self, forKey: .subscriptions)
+            subscriptions = Dictionary(uniqueKeysWithValues: entries.compactMap { key, value in Int64(key).map { ($0, value) } })
+        }
+    }
     public init() {}
 
     public func onConnected(connection: DeviceConnection) {}
@@ -51,19 +62,10 @@ public final class ConnectivityReportPlugin: ObservableObject, NearoPlugin, @unc
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
         guard packet.type == Self.reportType,
               let deviceId = connection.peerDeviceInfo?.deviceId,
-              let strengths = packet.object(for: "signalStrengths") else { return }
-
-        var parsed: [Int64: SignalStrength] = [:]
-        for (subId, entry) in strengths {
-            guard let subId = Int64(subId), let entry = entry as? [String: Any] else { continue }
-            parsed[subId] = SignalStrength(
-                networkType: entry["networkType"] as? String ?? "Unknown",
-                strength: entry["signalStrength"] as? Int ?? 0
-            )
-        }
-
-        // Prefer whichever subscription has the best signal.
-        signalStrength[deviceId] = parsed.values.max { $0.strength < $1.strength }
-        subscriptions[deviceId] = parsed
+              let input = try? JSONEncoder().encode(packet.body),
+              let result = PhoneCore.data("signal", input),
+              let report = try? JSONDecoder().decode(Report.self, from: result) else { return }
+        signalStrength[deviceId] = report.strongest
+        subscriptions[deviceId] = report.subscriptions
     }
 }

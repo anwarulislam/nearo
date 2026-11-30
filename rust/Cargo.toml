@@ -1,0 +1,22 @@
+[package]
+name = "nearo"
+version = "1.0.0"
+edition = "2021"
+publish = false
+license = "GPL-2.0-only"
+
+[lib]
+name = "nearo_service"
+path = "src/lib.rs"
+crate-type = ["staticlib", "rlib", "cdylib"]
+
+[[bin]]
+name = "nearo"
+path = "src/cli.rs"
+
+[dependencies]
+nearo-core = { path = "core" }
+base64 = "0.22"
+libc = "0.2"
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }

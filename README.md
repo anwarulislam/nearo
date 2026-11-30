@@ -1,12 +1,12 @@
 # Nearo
 
-**Your Android, on your Mac.** Read a conversation, bring a photo into Finder, or use your Mac’s trackpad to scroll on your phone. Nearo uses Rust for phone discovery, pairing, and sync. Its native macOS menu bar and widgets sit alongside an HTML and CSS workspace shared with the browser. The app runs on macOS 15 and later on Apple Silicon and Intel.
+**Your Android, on your desktop.** Nearo pairs directly with your phone and shares one HTML and CSS workspace between the desktop and the browser. The standalone Rust host runs on macOS, Windows and Linux. The Mac edition adds the native menu bar, Finder integration, desktop widgets, Control Center and Share extension. Its installers support Apple Silicon and Intel on macOS 15 and later.
 
 ![Nearo Overview with a paired Pixel, recent conversations, phone status and transfers](docs/screenshots/overview.jpg)
 
 [Website](https://anwar.bd/nearo/) · [Latest release](https://github.com/anwarulislam/nearo/releases/latest) · [Download for Apple Silicon](https://github.com/anwarulislam/nearo/releases/latest/download/Nearo-AppleSilicon.dmg) · [Download for Intel](https://github.com/anwarulislam/nearo/releases/latest/download/Nearo-Intel.dmg) · [Browse the feature gallery](https://anwar.bd/nearo/gallery)
 
-Nearo’s first public version is **1.0.0**. It checks daily for stable updates. Choose **Install and Relaunch** when you’re ready, or use **Check for Updates** to check immediately.
+Nearo’s first public version is **1.0.0**. The Mac edition checks daily for stable updates. Choose **Install and Relaunch** when you’re ready, or use **Check for Updates** to check immediately.
 
 ## Pair your first device
 
@@ -34,8 +34,8 @@ Nearo’s first public version is **1.0.0**. It checks daily for stable updates.
 
 | Architecture | Download (DMG) | Installed app¹ |
 | --- | ---: | ---: |
-| Apple Silicon | 3.67 MB | 9.49 MB |
-| Intel | 4.13 MB | 9.66 MB |
+| Apple Silicon | 3.35 MB | 8.31 MB |
+| Intel | 3.68 MB | 8.47 MB |
 
 ¹ Local ad-hoc signed builds. Installed size sums regular files in the app bundle. Each installer has a 5,000,000-byte release limit.
 
@@ -43,13 +43,26 @@ Before the Rust and WebKit migration, the app on an M1 Pro running macOS 27.0.1 
 
 ## Connections and permissions
 
-Nearo connects directly to paired devices over a reachable network. Use Wi-Fi, connect by address, or enable discovery across your Tailscale network. Bluetooth transport is available as a beta option. Pairing pins the peer certificate. Update checks contact GitHub.
+Nearo connects directly to paired devices over Wi-Fi or by address. The Mac edition also offers Tailscale discovery and a beta Bluetooth transport. Pairing pins the peer certificate. Update checks contact GitHub.
 
-Grant Android permissions for the features you use. On the Mac, Notifications enables banners and Accessibility lets your phone operate the Mac pointer and keyboard. Browser access is optional and off by default. Commands run under your Mac account and are configured in the Commands pane.
+Grant Android permissions for the features you use. On the Mac, Notifications enables banners and Accessibility lets your phone operate the Mac pointer and keyboard. In the Mac edition, browser access is optional and off by default. Commands run under your Mac account and are configured in the Commands pane.
 
-Local clients can list devices with `GET /api/v1/devices` on the domain and port in the private link. Send the link's fragment as an `Authorization: Bearer <token>` header. The JSON array includes each device's ID, name, type, connection status, and last-seen time when available.
+Clients of the Mac edition can list devices with `GET /api/v1/devices` on the domain and port in the private link. Send the link's fragment as an `Authorization: Bearer <token>` header. The JSON array includes each device's ID, name, type, connection status, and last-seen time when available.
 
-## Build from source
+## Run the standalone Rust desktop or browser
+
+From a checkout with a current stable Rust toolchain, use either command. The first opens a desktop window. The second prints a private local link and keeps the workspace running until you press Ctrl-C.
+
+```sh
+cargo run --locked --release -p nearo-desktop
+cargo run --locked --release -p nearo-desktop -- --browser
+```
+
+The standalone Mac host uses OpenSSL for phone photo access. Install it with `brew install openssl pkg-config` when building that host. Windows uses the system WebView2 runtime. On Ubuntu 24.04, install the desktop build dependencies with `sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libxdo-dev libssl-dev`. CI builds a Windows ZIP and a Linux tarball. The stable release workflow attaches both archives to the same release as the Mac installers.
+
+The standalone host supports LAN discovery and pairing, SMS, contacts, call events, notifications, media controls, clipboard sync, file transfers and phone photos. Received files go to the user's Downloads/Nearo folder. You can use the same features from the browser while the host runs. The standalone host has its own pairing profile. Existing Mac users can keep using the Mac edition with their saved devices, Finder mounts, Bluetooth, remote input, commands and native controls.
+
+## Build the Mac edition from source
 
 Install Xcode 26 or later and a current stable Rust toolchain. For local development and both installer architectures, run the following from the checkout.
 

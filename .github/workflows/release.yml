@@ -13,27 +13,57 @@ permissions:
   contents: write
 
 jobs:
-  release:
-    runs-on: macos-26
+  source:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      revision: ${{ steps.resolve.outputs.revision }}
+      portable: ${{ steps.resolve.outputs.portable }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Install Rust targets for the Mac builds
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-
-      - name: Select the tagged source for a release retry
+      - id: resolve
+        name: Select the tagged source for all installers
         env:
           REQUESTED_TAG: ${{ inputs.version }}
         run: |
+          revision="$GITHUB_SHA"
           if [[ -n "$REQUESTED_TAG" ]]; then
             [[ "$REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
             if git show-ref --verify --quiet "refs/tags/$REQUESTED_TAG"; then
-              git checkout --detach "refs/tags/$REQUESTED_TAG"
+              revision=$(git rev-parse "refs/tags/$REQUESTED_TAG^{commit}")
             fi
           fi
-          echo "RELEASE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          if git cat-file -e "$revision:rust/desktop/Cargo.toml" 2>/dev/null; then
+            echo 'portable=true' >> "$GITHUB_OUTPUT"
+          fi
+
+  desktop:
+    needs: source
+    if: needs.source.outputs.portable == 'true'
+    uses: ./.github/workflows/desktop-packages.yml
+    permissions:
+      contents: read
+    with:
+      revision: ${{ needs.source.outputs.revision }}
+
+  release:
+    needs: [source, desktop]
+    if: ${{ !cancelled() && needs.source.result == 'success' && (needs.desktop.result == 'success' || needs.desktop.result == 'skipped') }}
+    runs-on: macos-26
+    env:
+      RELEASE_SHA: ${{ needs.source.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          fetch-depth: 0
+
+      - name: Install Rust targets for the Mac builds
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       - name: Verify the tag matches the app
         env:
@@ -122,6 +152,14 @@ jobs:
               raise SystemExit(f"Packaged app exited during startup ({status})")
           PYTHON
 
+      - name: Collect desktop archives
+        if: needs.desktop.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: Nearo-*
+          merge-multiple: true
+          path: dist
+
       - name: Publish installers and update feed
         env:
           GH_TOKEN: ${{ github.token }}
@@ -131,6 +169,10 @@ jobs:
           scripts/update-manifest.sh "$RELEASE_TAG" "$RUNNER_TEMP/notes.md" dist
           version=${RELEASE_TAG#v}
           assets=(dist/Nearo-{AppleSilicon,Intel}.dmg dist/Nearo-"$version"-{AppleSilicon,Intel}.zip dist/SHA256SUMS-"$version".txt dist/latest.json)
+          if [[ -e dist/Nearo-Windows.zip ]]; then
+            (cd dist && shasum -a 256 Nearo-Windows.zip Nearo-Linux.tar.gz >> "SHA256SUMS-$version.txt")
+            assets+=(dist/Nearo-Windows.zip dist/Nearo-Linux.tar.gz)
+          fi
           if existing_sha=$(git ls-remote origin "refs/tags/$RELEASE_TAG" | cut -f1) && [[ -n "$existing_sha" ]]; then
             git fetch origin "refs/tags/$RELEASE_TAG"
             [[ $(git rev-parse 'FETCH_HEAD^{commit}') == "$RELEASE_SHA" ]] || { echo "Tag points to another commit"; exit 1; }

@@ -1,6 +1,6 @@
 # Running Nearo without the native UI
 
-The desktop service owns phone discovery, connections, pairing, plug-ins, message history, transfers, phone drives, widget publishing, browser access, and update checks. One service can serve several clients. Starting it from a terminal creates no Nearo window or menu bar item. Opening the native app attaches to it. Quitting the last client leaves the service running.
+The service bundled in the Mac edition owns phone discovery, connections, pairing, plug-ins, message history, transfers, phone drives, widget publishing, browser access, and update checks. One service can serve several clients. Starting it from a terminal creates no Nearo window or menu bar item. Opening the native app attaches to it. Quitting the last client leaves the service running.
 
 ## Start and stop
 
@@ -54,9 +54,15 @@ Actions return a nonzero exit status on rejection. Acknowledgement for a transfe
 | `Nearo/Network`, `Plugins`, `Services`, and `Files` | Protocol and macOS integrations used by the service. |
 | `Nearo/Views` and `Nearo/Web` | Shared HTML, CSS and JavaScript workspace, a local WebKit host, and native Mac presentation. The desktop window uses a private bridge even when browser access is disabled. Browser actions and CLI actions share the workspace command handler. |
 | `rust/src/control.rs`, `service.rs`, and `cli.rs` | Rust CLI, private IPC listener, peer ownership checks and framed responses. The SwiftPM CLI entry delegates to the same Rust executable. |
-| `rust/src/phone.rs`, `sms.rs`, `contacts.rs`, and `clipboard.rs` | Discovery sockets and target selection, identity decoding, pairing decisions and codes, SMS history, attachment and SIM routing, vCard reconciliation, and clipboard echo and timestamp handling. |
+| `rust/core` | Shared discovery, identity decoding, pairing decisions and verification codes, SMS, SIM routing, vCards, call history, clipboard and theme palettes. |
+| `rust/src/phone.rs` and `clipboard.rs` | C interfaces used by the Mac app and its protocol harness. |
+| `rust/desktop` | Standalone Rust desktop and browser host for macOS, Windows and Linux, including LAN transport, mutual TLS, trust persistence, file transfers, SFTP photos and the loopback workspace API. |
 
 The native client and the service run as separate processes from the same signed executable. The `--serve` entry point starts a macOS event loop without starting SwiftUI. Both processes currently link the macOS frameworks and share some observable model types. The local Unix socket accepts only the same user, in a private directory, and allows a single owner per profile. The native client sends commands to that socket and reads snapshots. It owns UI selection, drafts, windows, and file pickers. The optional browser listener stays on loopback.
+
+## Standalone host
+
+Run `cargo run --locked -p nearo-desktop -- --browser` to start the Rust service and open the printed link in a browser on that computer. Omit `--browser` to open the same assets in a desktop window. Each process owns its profile exclusively. Use `--profile-dir DIRECTORY` for an isolated identity and `--local-only` for loopback-only networking with clipboard monitoring disabled. The default standalone profile is `Nearo/desktop` in the OS's local application data directory. The native Mac edition continues to use its existing keychain, preferences, and private CLI socket.
 
 ## Development profiles and tests
 
@@ -71,4 +77,4 @@ python3 scripts/test-headless.py
 xcodebuild test -scheme Nearo -destination 'platform=macOS' -parallel-testing-enabled NO
 ```
 
-The Xcode suite includes a native-client/CLI integration test against a separate service with synthetic phone data. The two-peer test exercises discovery by address, TLS, pairing, disconnects, and supported actions using isolated profiles.
+The Xcode suite includes a native-client/CLI integration test against a separate service with synthetic phone data. The headless test covers discovery by address, TLS, pairing, disconnects, and actions in isolated profiles. It also pairs the standalone Rust service with the existing Mac peer. `cargo test --locked -p nearo-core -p nearo-desktop` includes an end-to-end Rust pairing, SMS and encrypted file-transfer test.

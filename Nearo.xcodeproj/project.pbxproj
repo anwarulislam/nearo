@@ -486,7 +486,7 @@
 		    isa = PBXShellScriptBuildPhase;
 		    buildActionMask = 2147483647;
 		    files = ();
-		    inputPaths = ("$(SRCROOT)/scripts/build-rust.sh", "$(SRCROOT)/Cargo.toml", "$(SRCROOT)/Cargo.lock", "$(SRCROOT)/rust/src/lib.rs", "$(SRCROOT)/rust/src/service.rs", "$(SRCROOT)/rust/src/phone.rs", "$(SRCROOT)/rust/src/contacts.rs", "$(SRCROOT)/rust/src/clipboard.rs", "$(SRCROOT)/rust/src/sms.rs", "$(SRCROOT)/rust/src/control.rs", "$(SRCROOT)/rust/src/cli.rs", "$(SRCROOT)/rust/src/usage.txt", );
+		    inputPaths = ("$(SRCROOT)/scripts/build-rust.sh", "$(SRCROOT)/Cargo.toml", "$(SRCROOT)/Cargo.lock", "$(SRCROOT)/rust/src/lib.rs", "$(SRCROOT)/rust/core/Cargo.toml", "$(SRCROOT)/rust/core/src/clipboard.rs", "$(SRCROOT)/rust/core/src/contacts.rs", "$(SRCROOT)/rust/core/src/lib.rs", "$(SRCROOT)/rust/core/src/phone.rs", "$(SRCROOT)/rust/core/src/calls.rs", "$(SRCROOT)/rust/core/src/notifications.rs", "$(SRCROOT)/rust/core/src/protocol.rs", "$(SRCROOT)/rust/core/src/theme.rs", "$(SRCROOT)/rust/Cargo.toml", "$(SRCROOT)/rust/core/src/sms.rs", "$(SRCROOT)/rust/src/service.rs", "$(SRCROOT)/rust/src/phone.rs", "$(SRCROOT)/rust/src/clipboard.rs", "$(SRCROOT)/rust/src/control.rs", "$(SRCROOT)/rust/src/cli.rs", "$(SRCROOT)/rust/src/usage.txt", );
 		    name = "Build Rust service and CLI";
 		    outputPaths = ("$(BUILT_PRODUCTS_DIR)/libnearo_service.a", "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/nearo", );
 		    runOnlyForDeploymentPostprocessing = 0;

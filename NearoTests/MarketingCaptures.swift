@@ -25,16 +25,16 @@ import AppKit
 
         for dark in [false, true] {
             let theme = dark ? "dark" : "light"
-            try await capture(MainWindowView(appModel: .mock(), initialSection: .overview),
+            try await capture(DesktopWorkspaceWindow(model: .mock(), initialPage: "Overview"),
                               size: CGSize(width: 1120, height: 720), dark: dark, to: dir.appendingPathComponent("window-overview-\(theme).png"))
-            try await capture(MainWindowView(appModel: .mock(), initialSection: .messages),
+            try await capture(DesktopWorkspaceWindow(model: .mock(), initialPage: "Messages"),
                               size: CGSize(width: 1120, height: 720), dark: dark, to: dir.appendingPathComponent("window-messages-\(theme).png"))
-            try await capture(MainWindowView(appModel: .mock(), initialSection: .notifications),
+            try await capture(DesktopWorkspaceWindow(model: .mock(), initialPage: "Notifications"),
                               size: CGSize(width: 1120, height: 720), dark: dark, to: dir.appendingPathComponent("window-notifications-\(theme).png"))
             try await capture(MenuBarView(appModel: .mock()).fixedSize(),
                               size: nil, dark: dark, titled: false, to: dir.appendingPathComponent("menubar-\(theme).png"))
             // 4x: the graphics enlarge this one.
-            try await capture(SettingsView(viewModel: .mock()),
+            try await capture(DesktopWorkspaceWindow.captureSettings(.general),
                               size: CGSize(width: 560, height: 560), dark: dark, scale: 4, to: dir.appendingPathComponent("settings-\(theme).png"))
         }
     }
@@ -53,7 +53,7 @@ import AppKit
             : [.borderless]
         let window = NSWindow(contentViewController: hosting)
         window.styleMask = style
-        if V.self == MainWindowView.self {
+        if V.self == DesktopWorkspaceWindow.self {
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
         }

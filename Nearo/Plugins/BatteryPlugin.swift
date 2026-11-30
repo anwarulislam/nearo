@@ -6,7 +6,7 @@
 import Foundation
 import Combine
 
-public struct DeviceBatteryInfo: Sendable {
+public struct DeviceBatteryInfo: Codable, Sendable {
     public let currentCharge: Int // 0 - 100
     public let isCharging: Bool
     public let thresholdBatteryEvent: Int?
@@ -59,17 +59,9 @@ public final class BatteryPlugin: ObservableObject, NearoPlugin, @unchecked Send
             return
         }
 
-        let charge = packet.int(for: "currentCharge", default: -1)
-        let isCharging = packet.bool(for: "isCharging", default: false)
-        let threshold = packet.int(for: "thresholdEvent", default: 0)
-
-        guard charge >= 0 else { return }
-
-        let info = DeviceBatteryInfo(
-            currentCharge: charge,
-            isCharging: isCharging,
-            thresholdBatteryEvent: threshold
-        )
+        guard let input = try? JSONEncoder().encode(packet.body),
+              let result = PhoneCore.data("battery", input),
+              let info = try? JSONDecoder().decode(DeviceBatteryInfo.self, from: result) else { return }
 
         DispatchQueue.main.async {
             self.deviceBatteries[deviceId] = info

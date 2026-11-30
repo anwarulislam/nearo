@@ -6,10 +6,10 @@ Installer and bundle sizes below were measured on November 30, 2026, from local 
 
 | Architecture  | DMG download | App bundle | Updater ZIP |
 | ------------- | -----------: | ---------: | ----------: |
-| Apple Silicon | 3.67 MB | 9.49 MB | 4.68 MB |
-| Intel | 4.13 MB | 9.66 MB | 4.97 MB |
+| Apple Silicon | 3.35 MB | 8.31 MB | 4.18 MB |
+| Intel | 3.68 MB | 8.47 MB | 4.43 MB |
 
-MB uses 1,000,000 bytes. The Apple Silicon installer contains 3,665,347 bytes and the Intel installer contains 4,134,356. The installed sizes sum regular files inside each signed app, including extensions, frameworks and resources.
+MB uses 1,000,000 bytes. The Apple Silicon installer contains 3,348,434 bytes and the Intel installer contains 3,681,150. The installed sizes sum regular files inside each signed app, including extensions, frameworks and resources.
 
 To repeat, run `scripts/release.sh` in a clean working copy, using its default local packaging mode. Read each DMG and ZIP length with `stat -f '%z' dist/Nearo-*.{dmg,zip}`. Extract the corresponding updater ZIP with `ditto -x -k` into an empty directory, then run this from that directory.
 
