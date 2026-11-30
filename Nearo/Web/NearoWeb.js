@@ -904,7 +904,7 @@ function renderMenu() {
   }
   replace(content, html);
   watchImages();
-  menuBridge.postMessage({action:"resize",height:content.offsetHeight,online:snapshot.devices.some(p=>p.online),phones:snapshot.devices.filter(p=>p.online).map(({id,name,generation})=>({id,name,generation}))});
+  menuBridge.postMessage({action:"resize",height:content.offsetHeight,phones:snapshot.devices.filter(p=>p.online).map(({id,name,generation})=>({id,name,generation}))});
 }
 function render() {
   appearance();

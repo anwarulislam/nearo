@@ -100,11 +100,17 @@ pub fn run() -> profile::Result<()> {
             {
                 return Err("Invalid local service address".into());
             }
+            let status_endpoint = Endpoint::new("desktop")?;
             return open_window(
                 url.into(),
                 webview_data,
                 rt,
                 shipping,
+                Box::new(move || {
+                    status_endpoint
+                        .request(&serde_json::json!({"action":"phoneConnected"}))
+                        .is_ok_and(|(v, _)| v["connected"] == true)
+                }),
                 Box::new(move |op| {
                     endpoint.request(&serde_json::json!({"action":"command","operation":op}))?;
                     Ok(())
@@ -134,11 +140,15 @@ pub fn run() -> profile::Result<()> {
         }
         return rt.block_on(std::future::pending());
     }
+    #[cfg(target_os = "macos")]
+    let menu_state = state.clone();
     open_window(
         url,
         webview_data,
         rt,
         shipping,
+        #[cfg(target_os = "macos")]
+        Box::new(move || menu_state.lock().unwrap().phone_connected()),
         Box::new(move |op| state.lock().unwrap().edit_local(op)),
     )
 }
@@ -231,6 +241,7 @@ fn open_window(
     webview_data: std::path::PathBuf,
     rt: tokio::runtime::Runtime,
     shipping: bool,
+    #[cfg(target_os = "macos")] connected: Box<dyn Fn() -> bool + Send>,
     edit: Edit,
 ) -> profile::Result<()> {
     #[cfg(not(target_os = "macos"))]
@@ -265,9 +276,21 @@ fn open_window(
                 url: *const std::ffi::c_char,
                 shipping: bool,
             );
+            fn nearo_set_phone_connected(connected: bool);
         }
         let menu_url = std::ffi::CString::new(url.replacen("/#", "/menu#", 1))?;
         unsafe { nearo_install_status(window.ns_window(), menu_url.as_ptr(), shipping) };
+        std::thread::spawn(move || {
+            let mut last = false;
+            loop {
+                let online = connected();
+                if online != last {
+                    unsafe { nearo_set_phone_connected(online) };
+                    last = online;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+        });
     }
     let origin = url.split('#').next().unwrap().to_owned();
     let mut context = WebContext::new(Some(webview_data));

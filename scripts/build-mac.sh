@@ -41,9 +41,6 @@ for kind, filename in (("icp4","16x16"), ("icp5","32x32"), ("icp6","32x32@2x"),
 body = b"".join(chunks)
 output.write_bytes(struct.pack(">4sI", b"icns", 8 + len(body)) + body)
 ICON
-for state in Connected Disconnected; do
-  cp "Nearo/Assets.xcassets/MenuBar${state}.imageset/MenuBar${state}@2x.png" "$contents/Resources/MenuBar${state}.png"
-done
 if otool -L "$contents/MacOS/Nearo" | tail -n +2 | awk '{print $1}' | grep -Ev '^(/System/Library/|/usr/lib/)' ; then
   echo 'App depends on a non-system library' >&2; exit 1
 fi

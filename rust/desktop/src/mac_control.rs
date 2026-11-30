@@ -94,6 +94,9 @@ fn handle(
     let value = |key: &str| a[key].as_str().unwrap_or("");
     let id = value("device");
     match value("action") {
+        "phoneConnected" => {
+            return Ok(json!({"connected":state.lock().unwrap().phone_connected()}))
+        }
         "noticeResponse" => {
             crate::mac_notices::respond(&mut state.lock().unwrap(), &a["response"])?;
             return Ok(json!({}));
