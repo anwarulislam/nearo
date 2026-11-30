@@ -28,7 +28,7 @@ pub struct Network {
     pub(crate) state: Shared,
     pub(crate) config: Config,
     slots: Arc<Semaphore>,
-    #[cfg(target_os="macos")]
+    #[cfg(target_os = "macos")]
     pub(crate) effects: Arc<Semaphore>,
     udp: UdpSocket,
     port: u16,
@@ -68,8 +68,8 @@ impl Network {
         let net = Arc::new(Self {
             state,
             config,
-            #[cfg(target_os="macos")]
-            effects:Arc::new(Semaphore::new(8)),
+            #[cfg(target_os = "macos")]
+            effects: Arc::new(Semaphore::new(8)),
             slots: Arc::new(Semaphore::new(24)),
             transfers: Arc::new(Semaphore::new(4)),
             downloads,
@@ -91,7 +91,8 @@ impl Network {
                 tokio::select! {
                     _ = interval.tick(), if !this.local => {
                         let _ = this.announce(SocketAddr::from((Ipv4Addr::BROADCAST, PORT))).await;
-                        let hosts=this.state.lock().unwrap().profile.prefs.known_hosts.clone();
+                        let (mut hosts,tailnet)={let state=this.state.lock().unwrap();(state.profile.prefs.known_hosts.clone(),state.profile.prefs.tailscale)};
+                        if tailnet {hosts.extend(crate::discovery::tailscale().await);}
                         for ip in hosts {let _=this.announce((ip,PORT).into()).await;}
                     }
                     result = this.udp.recv_from(&mut buf) => {
@@ -108,9 +109,11 @@ impl Network {
             }
         });
         if !local {
-            let discovery=net.clone();
+            let discovery = net.clone();
             tokio::spawn(async move {
-                if let Err(error)=crate::discovery::browse(discovery).await { eprintln!("Bonjour discovery unavailable: {error}"); }
+                if let Err(error) = crate::discovery::browse(discovery).await {
+                    eprintln!("Bonjour discovery unavailable: {error}");
+                }
             });
         }
         Ok(net)
@@ -251,10 +254,16 @@ impl Network {
             let mut full = local;
             full["incomingCapabilities"] = json!(crate::workspace::INCOMING);
             full["outgoingCapabilities"] = json!(crate::workspace::OUTGOING);
-            #[cfg(target_os="macos")]
+            #[cfg(target_os = "macos")]
             {
-                full["incomingCapabilities"].as_array_mut().unwrap().extend(crate::mac_plugins::INCOMING.iter().map(|v|json!(v)));
-                full["outgoingCapabilities"].as_array_mut().unwrap().extend(crate::mac_plugins::OUTGOING.iter().map(|v|json!(v)));
+                full["incomingCapabilities"]
+                    .as_array_mut()
+                    .unwrap()
+                    .extend(crate::mac_plugins::INCOMING.iter().map(|v| json!(v)));
+                full["outgoingCapabilities"]
+                    .as_array_mut()
+                    .unwrap()
+                    .extend(crate::mac_plugins::OUTGOING.iter().map(|v| json!(v)));
             }
             framed
                 .send(packet("kdeconnect.identity", full).to_string())
@@ -279,8 +288,15 @@ impl Network {
             loop {
                 tokio::select! {
                     outgoing = rx.recv() => {
-                        let Some(value) = outgoing else { break };
-                        time::timeout(TIMEOUT, stream.send(value.to_string())).await??;
+                        let Some(message) = outgoing else { break };
+                        let value=message.packet;
+                        let allowed={
+                            let ws=self.state.lock().unwrap();
+                            if value["type"]=="kdeconnect.pair" {
+                                ws.live.get(&id).map_or(value["body"]["pair"]==false,|s|s.generation==generation)
+                            } else { ws.session_matches(&id,generation) && ws.live[&id].tx.epoch==message.epoch }
+                        };
+                        if allowed {time::timeout(TIMEOUT, stream.send(value.to_string())).await??;}
                     }
                     incoming = stream.next() => {
                         let Some(line) = incoming else { break };
@@ -293,7 +309,7 @@ impl Network {
                             let mut ws = self.state.lock().unwrap();
                             if !ws.live.get(&id).is_some_and(|link| link.generation == generation) { break; }
                             #[cfg(target_os="macos")]
-                            if ws.session_matches(&id,generation) {crate::mac_plugins::dispatch(&self,&id,generation,&value);}
+                            if ws.session_matches(&id,generation) {crate::mac_plugins::dispatch(self,&id,generation,ws.live[&id].tx.epoch,&value);}
                             ws.receive(&id, value)?;
                         }
                     }

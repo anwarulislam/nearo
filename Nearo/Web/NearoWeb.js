@@ -143,7 +143,22 @@ async function api(path, options = {}) {
   }
   return res;
 }
+let nextDesktopRequest = 0;
+const desktopRequests = new Map();
+window.nearoReply = (id,error) => {
+  const request=desktopRequests.get(id);
+  if (!request) return;
+  desktopRequests.delete(id);
+  if(error) request.reject(new Error(error)); else request.resolve();
+};
 async function act(name, args = {}) {
+  if (window.nearoApp && ["saveCommand","deleteCommand","duplicateCommand","openBrowser"].includes(name)) {
+    const ticket=++nextDesktopRequest;
+    return new Promise((resolve,reject)=>{
+      desktopRequests.set(ticket,{resolve,reject});
+      window.ipc.postMessage(JSON.stringify({name,device:d.id,...args,ticket}));
+    });
+  }
   await api("/api/action", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -462,7 +477,7 @@ function calls() {
     )}</b><small>${esc(subtitle)}</small></div><small>${esc(date(call.date))}</small></div>`;
   });
   const status = info.syncing ? "Reading call history over Bluetooth…" : info.syncMessage || "Recent calls on " + d.name;
-  return head("Calls", status, snapshot.platform ? "" : button("Sync calls", "refresh", "syncCalls", "", "", !d.canSyncCalls || info.syncing)) +
+  return head("Calls", status, snapshot.platform && snapshot.platform!=="macos" ? "" : button("Sync calls", "refresh", "syncCalls", "", "", !d.online || info.syncing)) +
     `<div class="card grouped">${rows.join("") || empty(
       state.search ? "No matching calls" : snapshot.platform ? "Calls appear here when your paired phone reports them." : "Allow contact and call history sharing for this Mac in your phone’s Bluetooth settings."
     )}</div>`;
@@ -574,6 +589,7 @@ function files() {
     const rows = (info.transfers || []).map(t =>
       `<div class="transfer"><span class="tile-icon">${icon("file")}</span><div class="grow"><b>${esc(t.name)}</b><small>${esc(t.size)} · ${esc(t.direction)}</small></div><small>${esc(t.status)}</small></div>`);
     return head("Files", "Send files and receive them in Downloads/Nearo.", button("Choose files", "plus", "sendFiles", "", "primary", !d.online)) +
+      (snapshot.platform==="macos" && d.online ? group("Phone drive",info.drive==="Mounted" ? button("Show in Finder","folder","finder") + button("Eject","close","eject") : button(info.drive==="Mounting"?"Mounting…":"Mount drive","drive","mount","","",info.drive==="Mounting")) : "") +
       group("Transfer activity", rows.join("") || empty("No transfers yet"));
   }
   const mounted = info.drive === "Mounted";
@@ -624,7 +640,7 @@ function commands() {
     head(
       "Commands",
       "Run commands on your Mac from " + d.name + ".",
-      button("Add Command…", "plus", "editCommand", "", "primary")
+      window.nearoApp ? button("Add Command…", "plus", "editCommand", "", "primary") : ""
     ) +
     group(
       "On This Mac",
@@ -638,12 +654,12 @@ function commands() {
               "play",
               "run",
               c.id
-            )}${button("Options", "more", "commandOptions", c.id)}</div>`
+            )}${(window.nearoApp ? button("Options", "more", "commandOptions", c.id) : "")}</div>`
         )
         .join("") || empty("No commands yet")
     ) +
     '<p class="help-text">Commands run with your user permissions. Only add commands you trust.</p><div class="mt">' +
-    group("Shortcuts", toggle("Show my Mac shortcuts on the phone", "shortcuts", info.shortcuts)) +
+    (info.shortcuts != null ? group("Shortcuts", toggle("Show my Mac shortcuts on the phone", "shortcuts", info.shortcuts)) : "") +
     "</div>"
   );
 }
@@ -728,8 +744,9 @@ function settings() {
     case "General":
       if (snapshot.platform) {
         body = group("This computer", pref("Name", button(s.mac, "edit", "renameMac")) +
-          toggle("Reduce motion", "reduceMotion", s.reduceMotion)) +
+          toggle("Reduce motion", "reduceMotion", s.reduceMotion) + toggle("Find devices over Tailscale", "tailscale", s.tailscale)) +
           group("Identity", pref("Device ID", esc(s.identity)) + pref("Certificate", esc(s.fingerprint)) + pref("Listening on", esc(s.port)));
+        if (window.nearoApp) body += group("Browser workspace",button("Open in browser","link","openBrowser"));
         break;
       }
       body = macGeneralSettings(s);
@@ -809,7 +826,7 @@ function settings() {
         "Nearo",
         pref("Version", esc(s.version)) +
           pref("Author", "Anwarul Islam") +
-          (snapshot.platform ? "" : toggle("Check for updates automatically", "autoUpdate", s.autoUpdate) +
+          (snapshot.platform === "macos" ? pref("Software update",button("Check now","refresh","checkMacUpdate")) : snapshot.platform ? "" : toggle("Check for updates automatically", "autoUpdate", s.autoUpdate) +
           pref("Software update", button("Check now", "refresh", "permission", "checkUpdate")))
       );
       break;
@@ -1133,6 +1150,13 @@ async function action(name, id, el) {
   const device = d.id;
   const setting = (key, value, extra = {}) => run("setting", { id: key, value, ...extra });
   switch (name) {
+    case "checkMacUpdate": {
+      const res=await api("/api/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"checkUpdate"})});
+      const update=await res.json();
+      if (!update.available) {toast("Nearo is up to date");return;}
+      dialog("Nearo " + update.available, "<p>Install this update and relaunch Nearo?</p>", "Install and relaunch",()=>act("installUpdate",{value:update.available}));
+      return;
+    }
     case "menuBack": case "menuDevices": case "menuMedia":
       menuPage = {menuBack:"controls",menuDevices:"devices",menuMedia:"media"}[name]; renderMenu(); return;
     case "menuWorkspace": case "menuSettings": case "menuQuit":
@@ -1159,8 +1183,9 @@ async function action(name, id, el) {
     case "resetFolder":
       if (desktop) await run(name, {device: id});
       return;
-    case "remoteWindow":
     case "openBrowser":
+      if (window.nearoApp || desktop) await act(name);return;
+    case "remoteWindow":
       if (desktop) await act(name);
       return;
     case "back":

@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 pub type Shared = Arc<Mutex<Workspace>>;
 pub const INCOMING: &[&str] = &[
+    "kdeconnect.runcommand.request",
     "kdeconnect.share.request",
     "kdeconnect.ping",
     "kdeconnect.sftp",
@@ -32,6 +33,10 @@ pub const INCOMING: &[&str] = &[
     "kdeconnect.mpris",
 ];
 pub const OUTGOING: &[&str] = &[
+    "kdeconnect.runcommand",
+    "kdeconnect.runcommand.output",
+    "kdeconnect.lock.request",
+    "kdeconnect.mousepad.request",
     "kdeconnect.sftp.request",
     "kdeconnect.ping",
     "kdeconnect.findmyphone.request",
@@ -61,17 +66,41 @@ struct Challenge {
     code: String,
     deadline: Instant,
 }
+pub(crate) struct Outgoing {
+    pub packet: Value,
+    pub epoch: Uuid,
+}
+#[derive(Clone)]
+pub(crate) struct Sender {
+    tx: mpsc::Sender<Outgoing>,
+    pub epoch: Uuid,
+}
+impl Sender {
+    pub fn try_send(&self, packet: Value) -> Result<()> {
+        self.tx
+            .try_send(Outgoing {
+                packet,
+                epoch: self.epoch,
+            })
+            .map_err(|_| "Phone connection busy or closed".into())
+    }
+}
 pub struct Session {
     pub generation: Uuid,
+    jobs: BTreeMap<u32, tokio::sync::oneshot::Sender<()>>,
     info: Value,
     cert: Vec<u8>,
     fingerprint: String,
-    pub(crate) tx: mpsc::Sender<Value>,
+    pub(crate) tx: Sender,
     outgoing: bool,
     challenge: Option<Challenge>,
     pub photos: Option<Arc<crate::photos::Library>>,
     pub scan_pending: Option<Instant>,
     pub scanning: bool,
+    #[cfg(target_os = "macos")]
+    pub(crate) mount: Option<std::path::PathBuf>,
+    #[cfg(target_os = "macos")]
+    pub(crate) mounting: bool,
     pub photo_error: Option<String>,
 }
 impl Session {
@@ -157,13 +186,13 @@ impl Workspace {
     pub fn identity(&self) -> Value {
         json!({"deviceId":self.profile.identity.id,"deviceName":self.profile.prefs.name.as_deref().unwrap_or("Nearo Desktop"),"deviceType":"desktop","protocolVersion":8})
     }
-    pub fn attach(
+    pub(crate) fn attach(
         &mut self,
         id: &str,
         generation: Uuid,
         info: Value,
         cert: Vec<u8>,
-        tx: mpsc::Sender<Value>,
+        tx: mpsc::Sender<Outgoing>,
         outgoing: bool,
     ) -> Result<()> {
         let fp = fingerprint(&cert);
@@ -183,19 +212,31 @@ impl Workspace {
             }
         }
         let session = Session {
+            jobs: BTreeMap::new(),
             generation,
             info,
             cert,
             fingerprint: fp,
-            tx,
+            tx: Sender {
+                tx,
+                epoch: Uuid::new_v4(),
+            },
             outgoing,
             challenge: None,
             photos: None,
             scan_pending: None,
             scanning: false,
+            #[cfg(target_os = "macos")]
+            mount: None,
+            #[cfg(target_os = "macos")]
+            mounting: false,
             photo_error: None,
         };
         if let Some(trust) = trust {
+            session.send(
+                "kdeconnect.runcommand",
+                crate::commands::configuration(&self.profile.prefs.commands),
+            )?;
             session.sync(trust.notifications)?
         }
         self.live.insert(id.into(), session);
@@ -228,11 +269,7 @@ impl Workspace {
                     .is_some_and(|p| p.fingerprint == s.fingerprint)
         })
     }
-    pub fn payload_peer(
-        &self,
-        id: &str,
-        generation: Uuid,
-    ) -> Result<(Vec<u8>, mpsc::Sender<Value>)> {
+    pub(crate) fn payload_peer(&self, id: &str, generation: Uuid) -> Result<(Vec<u8>, Sender)> {
         if !self.session_matches(id, generation) {
             return Err("Phone disconnected or unpaired".into());
         }
@@ -283,6 +320,11 @@ impl Workspace {
         })?;
         let link = self.live.get_mut(id).unwrap();
         link.challenge = None;
+        link.tx.epoch = Uuid::new_v4();
+        link.send(
+            "kdeconnect.runcommand",
+            crate::commands::configuration(&self.profile.prefs.commands),
+        )?;
         link.sync(self.profile.prefs.paired[id].notifications)
     }
     fn forget(&mut self, id: &str) -> Result<()> {
@@ -345,6 +387,10 @@ impl Workspace {
                 Some("complete") => self.trust(id)?,
                 Some("challenge") => self.start_challenge(id, true, stamp.unwrap())?,
                 Some("replace") => {
+                    self.history.perform("forget", json!({"device":id}));
+                    self.libraries.remove(id);
+                    self.live.get_mut(id).unwrap().tx.epoch = Uuid::new_v4();
+                    self.live.get_mut(id).unwrap().jobs.clear();
                     self.profile.update(|p| {
                         p.paired.remove(id);
                     })?;
@@ -357,6 +403,24 @@ impl Workspace {
             return Ok(());
         }
         if !paired {
+            return Ok(());
+        }
+        if kind == "kdeconnect.runcommand.request" {
+            if body["requestCommandList"] == true {
+                return link.send(
+                    "kdeconnect.runcommand",
+                    crate::commands::configuration(&self.profile.prefs.commands),
+                );
+            }
+            if body["stop"] == true {
+                if let Some(key) = body["id"].as_u64().and_then(|v| u32::try_from(v).ok()) {
+                    if let Some(cancel) = self.live.get_mut(id).unwrap().jobs.remove(&key) {
+                        let _ = cancel.send(());
+                    }
+                }
+            } else if let Some(key) = body["key"].as_str() {
+                self.run_command(id, key)?;
+            }
             return Ok(());
         }
         let lib = self.libraries.entry(id.into()).or_default();
@@ -550,7 +614,7 @@ impl Workspace {
             "appearance": prefs.appearance.as_deref().unwrap_or("system"),
             "theme": name, "themeColors": palettes[name], "reduceMotion": prefs.reduce_motion,
             "platform": std::env::consts::OS,
-            "pages": ["Overview", "Messages", "Contacts", "Calls", "Notifications", "Files", "Photos"],
+            "pages": ["Overview", "Messages", "Contacts", "Calls", "Notifications", "Files", "Photos", "Commands"],
             "detail": {},
         });
         if let Some((id, link)) = self
@@ -560,11 +624,31 @@ impl Workspace {
         {
             state["request"] = json!({"id":id,"name":link.info["deviceName"],"code":link.challenge().unwrap().code,"fingerprint":link.fingerprint});
         }
+        if page == "Commands" {
+            state["detail"]["commands"] = json!(prefs
+                .commands
+                .iter()
+                .map(|v| json!({"id":v.id,"name":v.name,"code":v.command}))
+                .collect::<Vec<_>>());
+            return state;
+        }
         if page == "Settings" {
             state["themeOptions"] = json!(theme::THEMES.iter().map(|t| t.0).collect::<Vec<_>>());
             state["themePalettes"] = palettes;
-            state["settings"] = json!({"mac":self.identity()["deviceName"],"identity":self.profile.identity.id,"fingerprint":fingerprint(&self.profile.identity.cert),"port":port,"reduceMotion":prefs.reduce_motion,
+            state["settings"] = json!({"mac":self.identity()["deviceName"],"identity":self.profile.identity.id,"fingerprint":fingerprint(&self.profile.identity.cert),"port":port,"version":env!("CARGO_PKG_VERSION"),"tailscale":prefs.tailscale,"reduceMotion":prefs.reduce_motion,
                 "paired":prefs.paired.iter().map(|(id,p)|json!({"id":id,"name":p.name,"type":p.kind,"clipboard":p.clipboard,"notifications":p.notifications,"paired":p.since})).collect::<Vec<_>>()});
+        }
+        #[cfg(target_os = "macos")]
+        if page == "Files" {
+            if let Some(s) = self.live.get(&selected) {
+                state["detail"]["drive"] = json!(if s.mount.is_some() {
+                    "Mounted"
+                } else if s.mounting {
+                    "Mounting"
+                } else {
+                    "Ejected"
+                });
+            }
         }
         if page == "Photos" {
             if let Some(s) = self.live.get_mut(&selected) {
@@ -660,6 +744,22 @@ impl Workspace {
         }
         state
     }
+    #[cfg(target_os = "macos")]
+    pub(crate) fn import_calls(
+        &mut self,
+        id: &str,
+        generation: Uuid,
+        epoch: Uuid,
+        calls: Vec<nearo_core::calls::Entry>,
+    ) -> Result<()> {
+        if !self.session_matches(id, generation) || self.live[id].tx.epoch != epoch {
+            return Err("Phone session changed".into());
+        }
+        let lib = self.libraries.entry(id.to_owned()).or_default();
+        lib.calls.merge(calls);
+        self.profile.save_history(id, "calls", &lib.calls.entries);
+        Ok(())
+    }
     pub fn challenges(&self) -> Vec<Value> {
         self.live
             .iter()
@@ -677,6 +777,29 @@ impl Workspace {
             .ok_or("Pairing request expired")?;
         self.action(&json!({"name": if accept {"acceptPair"} else {"declinePair"},"device":id,"id":id,"text":c.code,"value":s.fingerprint}))
     }
+    fn run_command(&mut self, id: &str, key: &str) -> Result<()> {
+        let command = self
+            .profile
+            .prefs
+            .commands
+            .iter()
+            .find(|v| v.id == key)
+            .ok_or("Unknown local command")?
+            .clone();
+        let session = self.live.get_mut(id).ok_or("Phone disconnected")?;
+        session.jobs.retain(|_, job| !job.is_closed());
+        if session.jobs.len() >= 4 {
+            return Err("Four commands are already running".into());
+        }
+        let execution = Uuid::new_v4().as_fields().0;
+        let (cancel, rx) = tokio::sync::oneshot::channel();
+        session.jobs.insert(execution, cancel);
+        let tx = session.tx.clone();
+        tokio::spawn(async move {
+            let _ = crate::commands::run(command, tx, rx, execution).await;
+        });
+        Ok(())
+    }
     pub fn action(&mut self, a: &Value) -> Result<()> {
         let field = |key: &str| a[key].as_str().unwrap_or("");
         let name = field("name");
@@ -686,6 +809,9 @@ impl Workspace {
         if name == "setting" {
             let value = field("value");
             match key {
+                "tailscale" if ["true", "false"].contains(&value) => {
+                    self.profile.update(|p| p.tailscale = value == "true")?
+                }
                 "theme" if theme::THEMES.iter().any(|t| t.0 == value) => {
                     self.profile.update(|p| p.theme = Some(value.into()))?
                 }
@@ -759,6 +885,9 @@ impl Workspace {
             .is_some_and(|p| p.fingerprint == link.fingerprint)
         {
             return Err("Pair this phone first".into());
+        }
+        if name == "run" {
+            return self.run_command(id, key);
         }
         if name == "refreshPhotos" {
             let s = self.live.get_mut(id).unwrap();

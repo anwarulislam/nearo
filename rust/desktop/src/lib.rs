@@ -16,5 +16,16 @@ pub use gui::run;
 #[cfg(target_os = "macos")]
 mod mac_control;
 
-#[cfg(target_os="macos")]
+#[cfg(target_os = "macos")]
 mod mac_plugins;
+
+#[cfg(target_os = "macos")]
+mod mac_update;
+
+#[cfg(target_os = "macos")]
+mod mac_drive;
+
+mod commands;
+
+#[cfg(target_os = "macos")]
+mod mac_calls;

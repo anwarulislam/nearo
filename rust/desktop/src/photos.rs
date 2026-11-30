@@ -30,7 +30,8 @@ impl Photo {
     }
 }
 pub struct Library {
-    sftp: Sftp,
+    pub(crate) sftp: Sftp,
+    pub(crate) roots: Vec<PathBuf>,
     records: BTreeMap<String, Photo>,
 }
 impl Library {
@@ -159,8 +160,16 @@ pub fn scan(
         .as_array()
         .map(|a| a.iter().filter_map(Value::as_str).collect())
         .unwrap_or_else(|| vec![body["path"].as_str().unwrap_or("/")]);
+    let roots: Vec<PathBuf> = roots
+        .into_iter()
+        .filter_map(|path| sftp.realpath(Path::new(path)).ok())
+        .filter(|p| p.is_absolute())
+        .collect();
+    if roots.is_empty() {
+        return Err("The phone did not export a storage folder".into());
+    }
     let mut folders = Vec::new();
-    for root in roots {
+    for root in &roots {
         for (path, stat) in sftp.readdir(Path::new(root))? {
             if stat.is_dir()
                 && matches!(
@@ -217,5 +226,9 @@ pub fn scan(
             }
         }
     }
-    Ok(Arc::new(Library { sftp, records }))
+    Ok(Arc::new(Library {
+        sftp,
+        records,
+        roots,
+    }))
 }

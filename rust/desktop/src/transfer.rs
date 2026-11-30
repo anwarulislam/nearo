@@ -69,8 +69,9 @@ pub(crate) fn persist(file: NamedTempFile, dir: &Path, name: &str) -> Result<Pat
     }
     Err("Too many files with the same name".into())
 }
-fn check(state: &Shared, id: &str, generation: Uuid) -> Result<()> {
-    if !state.lock().unwrap().session_matches(id, generation) {
+fn check(state: &Shared, id: &str, generation: Uuid, epoch: Uuid) -> Result<()> {
+    let ws = state.lock().unwrap();
+    if !ws.session_matches(id, generation) || ws.live[id].tx.epoch != epoch {
         return Err("Phone pairing or session changed".into());
     }
     Ok(())
@@ -82,11 +83,12 @@ async fn copy_exact<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     state: &Shared,
     id: &str,
     generation: Uuid,
+    epoch: Uuid,
 ) -> Result<()> {
     let mut left = count;
     let mut buf = vec![0; 64 * 1024];
     while left > 0 {
-        check(state, id, generation)?;
+        check(state, id, generation, epoch)?;
         let take = left.min(buf.len() as u64) as usize;
         let n = timeout(IDLE, source.read(&mut buf[..take])).await??;
         if n == 0 {
@@ -96,7 +98,7 @@ async fn copy_exact<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         left -= n as u64;
     }
     timeout(IDLE, dest.flush()).await??;
-    check(state, id, generation)
+    check(state, id, generation, epoch)
 }
 impl Network {
     pub async fn send_file(
@@ -147,7 +149,16 @@ impl Network {
             return Err("File recipient certificate changed".into());
         }
         let source = tokio::fs::File::from_std(file.reopen()?);
-        copy_exact(source, &mut tls, size, &self.state, id, generation).await?;
+        copy_exact(
+            source,
+            &mut tls,
+            size,
+            &self.state,
+            id,
+            generation,
+            tx.epoch,
+        )
+        .await?;
         let _ = timeout(IDLE, tls.shutdown()).await;
         self.state
             .lock()
@@ -168,7 +179,7 @@ impl Network {
         let Some(name) = value["body"]["filename"].as_str().map(filename) else {
             return;
         };
-        let Ok((cert, _)) = self.state.lock().unwrap().payload_peer(id, generation) else {
+        let Ok((cert, tx)) = self.state.lock().unwrap().payload_peer(id, generation) else {
             return;
         };
         let Ok(permit) = self.transfers.clone().try_acquire_owned() else {
@@ -203,9 +214,9 @@ impl Network {
                 tokio::fs::create_dir_all(&dir).await?;
                 let file = NamedTempFile::new_in(&dir)?;
                 let out = tokio::fs::File::from_std(file.reopen()?);
-                copy_exact(tls, out, size, &net.state, &id, generation).await?;
+                copy_exact(tls, out, size, &net.state, &id, generation, tx.epoch).await?;
                 let mut state = net.state.lock().unwrap();
-                if !state.session_matches(&id, generation) {
+                if !state.session_matches(&id, generation) || state.live[&id].tx.epoch != tx.epoch {
                     return Err("Phone disconnected".into());
                 }
                 let saved = persist(file, &dir, &name)?;

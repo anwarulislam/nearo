@@ -2,7 +2,7 @@ use crate::{network, profile, web, workspace};
 use std::sync::{Arc, Mutex};
 use tao::{
     event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoop},
+    event_loop::{ControlFlow, EventLoopBuilder},
     window::WindowBuilder,
 };
 use wry::{WebContext, WebViewBuilder};
@@ -100,10 +100,19 @@ pub fn run() -> profile::Result<()> {
             {
                 return Err("Invalid local service address".into());
             }
-            return open_window(url.into(), webview_data, rt, shipping);
+            return open_window(
+                url.into(),
+                webview_data,
+                rt,
+                shipping,
+                Box::new(move |op| {
+                    endpoint.request(&serde_json::json!({"action":"command","operation":op}))?;
+                    Ok(())
+                }),
+            );
         }
     }
-    let url = start(
+    let (url, state) = start(
         &rt,
         dir,
         shipping,
@@ -113,9 +122,25 @@ pub fn run() -> profile::Result<()> {
     )?;
     if browser {
         println!("{url}");
+        #[cfg(target_os = "macos")]
+        if shipping && !local {
+            extern "C" {
+                fn nearo_run_service();
+            }
+            unsafe {
+                nearo_run_service();
+            }
+            return Ok(());
+        }
         return rt.block_on(std::future::pending());
     }
-    open_window(url, webview_data, rt, shipping)
+    open_window(
+        url,
+        webview_data,
+        rt,
+        shipping,
+        Box::new(move |op| crate::commands::edit(&mut state.lock().unwrap(), op)),
+    )
 }
 fn start(
     rt: &tokio::runtime::Runtime,
@@ -123,7 +148,7 @@ fn start(
     shipping: bool,
     local: bool,
     #[cfg(target_os = "macos")] control_name: Option<String>,
-) -> profile::Result<String> {
+) -> profile::Result<(String, workspace::Shared)> {
     #[cfg(not(target_os = "macos"))]
     let _ = shipping;
     #[cfg(target_os = "macos")]
@@ -178,21 +203,24 @@ fn start(
         let url = web::serve(state.clone(), net.clone()).await?;
         #[cfg(target_os = "macos")]
         if let Some(listener) = listener {
-            listener.run(state, net, url.clone(), rt.handle().clone());
+            listener.run(state.clone(), net, url.clone(), rt.handle().clone());
         }
         Ok::<_, Box<dyn std::error::Error + Send + Sync>>(url)
     })?;
-    Ok(url)
+    Ok((url, state))
 }
+type Edit = Box<dyn Fn(&serde_json::Value) -> profile::Result<()> + Send + Sync>;
 fn open_window(
     url: String,
     webview_data: std::path::PathBuf,
     rt: tokio::runtime::Runtime,
     shipping: bool,
+    edit: Edit,
 ) -> profile::Result<()> {
     #[cfg(not(target_os = "macos"))]
     let _ = shipping;
-    let event_loop = EventLoop::new();
+    let event_loop = EventLoopBuilder::<(u64, Option<String>)>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
     let icon = image::load_from_memory(include_bytes!(
         "../../../Nearo/Assets.xcassets/NearoLogo.imageset/NearoLogo.png"
     ))?
@@ -220,7 +248,45 @@ fn open_window(
     }
     let origin = url.split('#').next().unwrap().to_owned();
     let mut context = WebContext::new(Some(webview_data));
+    let local_origin = origin.clone();
+    let browser_url = url.clone();
     let builder = WebViewBuilder::new_with_web_context(&mut context)
+        .with_initialization_script("window.nearoApp=true")
+        .with_ipc_handler(move |request| {
+            if request.uri().to_string().split('#').next() != Some(local_origin.as_str()) {
+                return;
+            }
+            let Ok(action) = serde_json::from_str::<serde_json::Value>(request.body()) else {
+                return;
+            };
+            let Some(ticket) = action["ticket"].as_u64() else {
+                return;
+            };
+            if action["name"] == "openBrowser" {
+                #[cfg(target_os = "macos")]
+                let launched = std::process::Command::new("/usr/bin/open")
+                    .arg(&browser_url)
+                    .spawn();
+                #[cfg(target_os = "linux")]
+                let launched = std::process::Command::new("xdg-open")
+                    .arg(&browser_url)
+                    .spawn();
+                #[cfg(windows)]
+                let launched = std::process::Command::new("rundll32.exe")
+                    .args(["url.dll,FileProtocolHandler", &browser_url])
+                    .spawn();
+                let _ = proxy.send_event((ticket, launched.err().map(|e| e.to_string())));
+                return;
+            }
+            if !matches!(
+                action["name"].as_str(),
+                Some("saveCommand" | "deleteCommand" | "duplicateCommand")
+            ) {
+                return;
+            }
+            let error = edit(&action).err().map(|e| e.to_string());
+            let _ = proxy.send_event((ticket, error));
+        })
         .with_url(&url)
         .with_navigation_handler(move |destination| {
             destination.split('#').next() == Some(origin.as_str())
@@ -241,6 +307,10 @@ fn open_window(
     event_loop.run(move |event, _, flow| {
         let _keep_alive = (&webview, &context, &window, &rt);
         *flow = ControlFlow::Wait;
+        if let Event::UserEvent((ticket, error)) = &event {
+            let args = serde_json::json!([ticket, error]);
+            let _ = webview.evaluate_script(&format!("window.nearoReply(...{args})"));
+        }
         if let Event::WindowEvent {
             event: WindowEvent::CloseRequested,
             ..

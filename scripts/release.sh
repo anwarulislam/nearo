@@ -6,7 +6,7 @@
 #   scripts/release.sh --beta N   build DMGs and ZIPs for beta build N
 #   scripts/release.sh --publish  also create the GitHub release for this version
 #
-# The version comes from the Xcode project (MARKETING_VERSION). Release notes
+# The version comes from the desktop Cargo package. Release notes
 # for --publish are read from dist/notes-<version>.md: the changelog only; the
 # download and install instructions are appended here.
 #
@@ -23,7 +23,6 @@ trap 'rm -rf "$BUILD"' EXIT
 VERSION=$(awk -F'"' '/^version =/ {print $2;exit}' rust/desktop/Cargo.toml)
 MIN_MACOS=$(plutil -extract LSMinimumSystemVersion raw Nearo/Info.plist)
 dmg_prefix=Nearo
-build_settings=()
 if [[ ${1:-} == --beta ]]; then
   [[ $# == 2 && $2 == <1-> ]] || { echo "Usage: scripts/release.sh --beta BUILD_NUMBER" >&2; exit 2; }
   export NEARO_BUILD_NUMBER="$2"
@@ -36,11 +35,6 @@ identity=${NEARO_SIGNING_IDENTITY:--}
 if [[ ${1:-} == --publish || ${NEARO_REQUIRE_SIGNING:-0} == 1 ]]; then
   [[ "$identity" != - ]] || { print -u2 "A stable release needs NEARO_SIGNING_IDENTITY (see docs/signing.md)."; exit 1; }
 fi
-sign_args=(--force --deep --sign "$identity")
-if [[ -n ${NEARO_SIGNING_KEYCHAIN:-} ]]; then
-  sign_args+=(--keychain "$NEARO_SIGNING_KEYCHAIN")
-fi
-
 mkdir -p "$DIST"
 echo "Nearo $VERSION (macOS $MIN_MACOS+)"
 
