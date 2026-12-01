@@ -7,6 +7,7 @@
 
 import Foundation
 import Combine
+import CryptoKit
 
 public final class SMSPlugin: ObservableObject, NearoPlugin, @unchecked Sendable {
     public static let messagesType = "kdeconnect.sms.messages"
@@ -20,10 +21,7 @@ public final class SMSPlugin: ObservableObject, NearoPlugin, @unchecked Sendable
         [Self.messagesType, Self.attachmentFileType]
     }
 
-    @Published public private(set) var conversations: [Int64: SMSConversation] = [:]
-    @Published public private(set) var activeThreadId: Int64?
-
-    private let lock = NSLock()
+    @Published public private(set) var conversations: [String: [Int64: SMSConversation]] = [:]
 
     public init() {}
 
@@ -34,18 +32,17 @@ public final class SMSPlugin: ObservableObject, NearoPlugin, @unchecked Sendable
     public func onDisconnected(connection: DeviceConnection) {}
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
-        if packet.type == Self.messagesType {
-            handleBatchMessages(packet: packet)
-        }
+        guard packet.type == Self.messagesType, let deviceId = connection.peerDeviceInfo?.deviceId else { return }
+        handleBatchMessages(packet: packet, deviceId: deviceId)
     }
 
     public func handlePayload(connection: DeviceConnection, packet: NetworkPacket, fileURL payloadURL: URL) {
-        guard packet.type == Self.attachmentFileType else { return }
+        guard packet.type == Self.attachmentFileType, let deviceId = connection.peerDeviceInfo?.deviceId else { return }
         // `filename` is the attachment's identifier on the phone; it is matched
         // as-is below but must never be used as a path without sanitising.
         let filename = packet.string(for: "filename") ?? "attachment"
         let cachesDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
-        let attachmentDir = cachesDir.appendingPathComponent("NearoAttachments", isDirectory: true)
+        let attachmentDir = Self.attachmentDirectory(in: cachesDir, for: deviceId)
 
         try? FileManager.default.createDirectory(at: attachmentDir, withIntermediateDirectories: true)
         let fileURL = attachmentDir.appendingPathComponent(SafeFilename.sanitize(filename, fallback: "attachment"))
@@ -58,7 +55,7 @@ public final class SMSPlugin: ObservableObject, NearoPlugin, @unchecked Sendable
             let targetThreadId = (packet.int64(for: "thread_id")) != 0 ? packet.int64(for: "thread_id") : nil
             if let threadId = targetThreadId {
                 DispatchQueue.main.async {
-                    if var conversation = self.conversations[threadId] {
+                    if var conversation = self.conversations[deviceId]?[threadId] {
                         for msgIndex in conversation.messages.indices {
                             for attIndex in conversation.messages[msgIndex].attachments.indices {
                                 if conversation.messages[msgIndex].attachments[attIndex].uniqueIdentifier == filename {
@@ -66,13 +63,19 @@ public final class SMSPlugin: ObservableObject, NearoPlugin, @unchecked Sendable
                                 }
                             }
                         }
-                        self.conversations[threadId] = conversation
+                        self.conversations[deviceId, default: [:]][threadId] = conversation
                     }
                 }
             }
         } catch {
             NearoLog("[SMSPlugin] Failed to write attachment: \(error)")
         }
+    }
+
+    static func attachmentDirectory(in cache: URL, for deviceId: String) -> URL {
+        let directory = SHA256.hash(data: Data(deviceId.utf8)).map { String(format: "%02x", $0) }.joined()
+        return cache.appendingPathComponent("NearoAttachments", isDirectory: true)
+            .appendingPathComponent(directory, isDirectory: true)
     }
 
     // MARK: - Actions
@@ -103,7 +106,8 @@ public final class SMSPlugin: ObservableObject, NearoPlugin, @unchecked Sendable
     /// The page before the oldest message loaded, growing like desktop KDE
     /// Connect's: as many as are already loaded, at least 50.
     public func requestEarlierMessages(threadId: Int64, connection: DeviceConnection) {
-        let loaded = DispatchQueue.main.sync { conversations[threadId]?.messages ?? [] }
+        guard let deviceId = connection.peerDeviceInfo?.deviceId else { return }
+        let loaded = DispatchQueue.main.sync { conversations[deviceId]?[threadId]?.messages ?? [] }
         guard let oldest = loaded.first?.date else {
             requestConversation(threadId: threadId, connection: connection)
             return
@@ -129,7 +133,7 @@ public final class SMSPlugin: ObservableObject, NearoPlugin, @unchecked Sendable
 
     /// Sends from SIM `subId` when given, else the one the conversation uses.
     public func sendSMS(text: String, to addresses: [String], threadId: Int64? = nil, subId: Int64? = nil, connection: DeviceConnection) {
-        guard !text.isEmpty, !addresses.isEmpty else { return }
+        guard !text.isEmpty, !addresses.isEmpty, let deviceId = connection.peerDeviceInfo?.deviceId else { return }
 
         let addressList = addresses.map { ["address": AnyCodable($0)] }
         var body: [String: AnyCodable] = [
@@ -143,10 +147,9 @@ public final class SMSPlugin: ObservableObject, NearoPlugin, @unchecked Sendable
         // Only a SIM the phone reports now counts, and only when it has more
         // than one: old messages can name a SIM that has since been replaced,
         // and the phone silently drops a message for a SIM it doesn't have.
-        let activeSIMs = connection.peerDeviceInfo
-            .flatMap { NearoService.shared.connectivityReportPlugin.subscriptions[$0.deviceId] }
+        let activeSIMs = NearoService.shared.connectivityReportPlugin.subscriptions[deviceId]
             .map { Set($0.keys) } ?? []
-        let conversationSubId = threadId.flatMap { conversations[$0]?.messages.last(where: { $0.subId != nil })?.subId }
+        let conversationSubId = threadId.flatMap { conversations[deviceId]?[$0]?.messages.last(where: { $0.subId != nil })?.subId }
         let chosenSubId = (subId ?? conversationSubId).flatMap { activeSIMs.count > 1 && activeSIMs.contains($0) ? $0 : nil }
         if let chosenSubId {
             body["subID"] = AnyCodable(chosenSubId)
@@ -169,23 +172,17 @@ public final class SMSPlugin: ObservableObject, NearoPlugin, @unchecked Sendable
                 read: true
             )
             DispatchQueue.main.async {
-                if var conv = self.conversations[targetThreadId] {
+                if var conv = self.conversations[deviceId]?[targetThreadId] {
                     conv.messages.append(optimisticMessage)
-                    self.conversations[targetThreadId] = conv
+                    self.conversations[deviceId, default: [:]][targetThreadId] = conv
                 }
             }
         }
     }
 
-    public func setActiveThread(_ threadId: Int64?) {
-        DispatchQueue.main.async {
-            self.activeThreadId = threadId
-        }
-    }
-
     // MARK: - Internal Message Parsing
 
-    private func handleBatchMessages(packet: NetworkPacket) {
+    func handleBatchMessages(packet: NetworkPacket, deviceId: String) {
         let rawMessages = packet.objectArray(for: "messages")
         guard !rawMessages.isEmpty else { return }
 
@@ -199,9 +196,10 @@ public final class SMSPlugin: ObservableObject, NearoPlugin, @unchecked Sendable
         guard !parsedMessages.isEmpty else { return }
 
         DispatchQueue.main.async {
+            var threads = self.conversations[deviceId] ?? [:]
             for message in parsedMessages {
                 let threadId = message.threadId
-                var conversation = self.conversations[threadId] ?? SMSConversation(threadId: threadId, addresses: message.addresses)
+                var conversation = threads[threadId] ?? SMSConversation(threadId: threadId, addresses: message.addresses)
 
                 if conversation.addresses.isEmpty && !message.addresses.isEmpty {
                     conversation.addresses = message.addresses
@@ -218,9 +216,10 @@ public final class SMSPlugin: ObservableObject, NearoPlugin, @unchecked Sendable
 
                 // Sort chronologically
                 conversation.messages.sort(by: { $0.date < $1.date })
-                self.conversations[threadId] = conversation
+                threads[threadId] = conversation
             }
-            NearoLog("[SMSPlugin] Processed \(parsedMessages.count) messages across \(self.conversations.count) threads")
+            self.conversations[deviceId] = threads
+            NearoLog("[SMSPlugin] Processed \(parsedMessages.count) messages across \(threads.count) threads")
         }
     }
 }
