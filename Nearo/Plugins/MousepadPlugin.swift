@@ -45,7 +45,7 @@ public final class MousepadPlugin: NearoPlugin, @unchecked Sendable {
         // Announce that we support keyboard input
         let packet = NetworkPacket(
             type: Self.keyboardStateType,
-            body: ["state": true, "nearoFocusSupport": true]
+            body: ["state": true, "nearoFocusSupport": true, "nearoInputPlatform": "macos"]
         )
         connection.send(packet: packet)
         NearoLog("[MousepadPlugin] Sent keyboardstate {state: true} to \(connection.peerDeviceInfo?.deviceName ?? "device")")
