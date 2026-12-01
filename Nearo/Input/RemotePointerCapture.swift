@@ -1,5 +1,4 @@
 import AppKit
-import Carbon.HIToolbox
 
 /// Captures events only while the Remote Input window is key.
 @MainActor
@@ -10,17 +9,20 @@ final class RemotePointerCapture {
     private var monitor: Any?
     private weak var window: NSWindow?
     private var previouslyAcceptedMouseMoves = false
+    private var presentation: RemoteInputPresentation?
+    private var shortcut = RemoteUnlockShortcut()
+    private var soloModifier: UInt16?
     private var dragging = false
     private var send: (([String: Any]) -> Void)?
 
     private var phoneScroll: PhoneScroll?
 
-    func start(isPhone: Bool, send: @escaping ([String: Any]) -> Void) {
+    func start(isPhone: Bool, shortcut: RemoteUnlockShortcut, send: @escaping ([String: Any]) -> Void) {
         guard !isLocked, let window = NSApp.keyWindow else { return }
         error = nil
         let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged,
             .otherMouseDragged, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp,
-            .otherMouseDown, .otherMouseUp, .scrollWheel, .keyDown]
+            .otherMouseDown, .otherMouseUp, .scrollWheel, .keyDown, .keyUp, .flagsChanged]
         guard let monitor = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] event in
             guard let self else { return event }
             return self.handle(event)
@@ -39,6 +41,9 @@ final class RemotePointerCapture {
         window.acceptsMouseMovedEvents = true
         self.window = window
         self.send = send
+        self.shortcut = shortcut
+        window.makeFirstResponder(nil)
+        presentation = RemoteInputPresentation(window: window)
         NSCursor.hide()
         isLocked = true
     }
@@ -52,6 +57,9 @@ final class RemotePointerCapture {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         CGAssociateMouseAndMouseCursorPosition(1)
+        soloModifier = nil
+        presentation?.restore()
+        presentation = nil
         window?.acceptsMouseMovedEvents = previouslyAcceptedMouseMoves
         NSCursor.unhide()
         isLocked = false
@@ -67,10 +75,21 @@ final class RemotePointerCapture {
             stop()
             return event
         }
+        if event.type != .flagsChanged && event.type != .mouseMoved { soloModifier = nil }
         switch event.type {
         case .keyDown:
-            guard event.keyCode == kVK_ANSI_X, event.modifierFlags.contains(.option) else { return event }
-            stop()
+            if shortcut.matches(event) { stop() }
+            else if let body = RemoteKeyboardInput.body(for: event) { send?(body) }
+        case .flagsChanged:
+            if let modifier = RemoteKeyboardInput.modifier(for: event.keyCode) {
+                let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+                if flags == modifier.flag {
+                    soloModifier = event.keyCode
+                } else {
+                    if flags.isEmpty, soloModifier == event.keyCode { send?(["specialKey": modifier.special]) }
+                    soloModifier = nil
+                }
+            }
         case .leftMouseDown, .rightMouseDown:
             if NSEvent.pressedMouseButtons & 3 == 3 { stop() }
         case .leftMouseUp:
@@ -100,6 +119,52 @@ final class RemotePointerCapture {
         default: break
         }
         return nil
+    }
+}
+
+/// Applies the desktop presentation for one lock session.
+@MainActor
+final class RemoteInputPresentation {
+    private let window: NSWindow
+    private let previousLevel: NSWindow.Level
+    private let presentationOptions: NSApplication.PresentationOptions
+    private(set) var backdrop: NSPanel?
+
+    init(window: NSWindow) {
+        self.window = window
+        previousLevel = window.level
+        window.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
+        if let screen = window.screen {
+            let visible = screen.visibleFrame
+            if !window.styleMask.contains(.fullScreen) {
+                window.setFrameOrigin(NSPoint(x: visible.midX - window.frame.width / 2,
+                                              y: visible.midY - window.frame.height / 2))
+            }
+            let panel = NSPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+            panel.isOpaque = false
+            panel.backgroundColor = NSColor.black.withAlphaComponent(0.42)
+            panel.hasShadow = false
+            panel.ignoresMouseEvents = true
+            panel.isExcludedFromWindowsMenu = true
+            panel.collectionBehavior = [.fullScreenAuxiliary, .transient, .ignoresCycle]
+            panel.level = .floating
+            backdrop = panel
+            panel.order(.below, relativeTo: window.windowNumber)
+        }
+        // Keep Command-Tab available for the remote peer during capture.
+        presentationOptions = NSApp.presentationOptions
+        var lockedOptions = presentationOptions
+        if !lockedOptions.contains(.hideDock) { lockedOptions.insert(.autoHideDock) }
+        lockedOptions.insert(.disableProcessSwitching)
+        NSApp.presentationOptions = lockedOptions
+    }
+
+    func restore() {
+        backdrop?.orderOut(nil)
+        backdrop = nil
+        window.level = previousLevel
+        NSApp.presentationOptions = presentationOptions
     }
 }
 

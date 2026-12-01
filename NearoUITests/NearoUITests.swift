@@ -42,22 +42,30 @@ final class NearoUITests: XCTestCase {
         }
         open.click()
         let window = app.windows["Remote Input"]
-        let lock = window.buttons["Lock pointer"]
+        let lock = window.buttons["Lock input"]
         XCTAssertTrue(lock.waitForExistence(timeout: 5))
         let picture = XCTAttachment(screenshot: window.screenshot())
         picture.name = "Themed Remote Input window"
         picture.lifetime = .keepAlways
         add(picture)
+        let field = window.textFields["Text to send"]
+        XCTAssertFalse(field.exists)
+        window.buttons["Show text field"].click()
+        XCTAssertTrue(field.waitForExistence(timeout: 3))
+        app.typeText("Hello phone")
+        XCTAssertEqual(field.value as? String, "Hello phone")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertEqual(field.value as? String, "")
         lock.click()
         XCTAssertTrue(window.staticTexts["Controlling Pixel 10"].waitForExistence(timeout: 3))
         let lockedPicture = XCTAttachment(screenshot: window.screenshot())
         lockedPicture.name = "Remote Input locked"
         lockedPicture.lifetime = .keepAlways
         add(lockedPicture)
-        app.typeText("Hello phone")
-        XCTAssertEqual(window.textFields["Text to send"].value as? String, "Hello phone")
-        app.typeKey(.return, modifierFlags: [])
-        XCTAssertEqual(window.textFields["Text to send"].value as? String, "")
+        app.typeKey("a", modifierFlags: [])
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertFalse(field.exists)
+        XCTAssertTrue(window.staticTexts["Controlling Pixel 10"].exists)
         app.typeKey("x", modifierFlags: .option)
         XCTAssertTrue(lock.waitForExistence(timeout: 3))
     }

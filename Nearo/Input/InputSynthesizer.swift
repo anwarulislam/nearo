@@ -55,6 +55,13 @@ public final class InputSynthesizer: @unchecked Sendable {
         CGKeyCode(kVK_F12),                     // 32
     ]
 
+    static func remoteSpecialKey(for code: CGKeyCode) -> Int? {
+        if code == kVK_ANSI_KeypadEnter { return 12 }
+        // Zero is also the hardware code for A; skip the reserved map entries.
+        guard code != 0 else { return nil }
+        return specialKeysMap.firstIndex(of: code)
+    }
+
     private init() {}
 
     /// Checks if accessibility permission is granted to synthesize events.

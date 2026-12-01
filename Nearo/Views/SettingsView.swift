@@ -348,6 +348,8 @@ private struct GeneralSettings: View {
     @AppStorage(OneTimeCode.autoCopyKey) private var copyCodes = false
     @AppStorage(CallMediaPauser.settingKey) private var pauseMediaDuringCalls = true
     @AppStorage(CallCard.settingKey) private var showCallCard = true
+    @AppStorage(RemoteUnlockShortcut.modifierPreference) private var unlockModifier = RemoteUnlockShortcut.Modifier.option
+    @AppStorage(RemoteUnlockShortcut.keyPreference) private var unlockKey = "X"
     @AppStorage(AwayLock.settingKey) private var lockWhenPhoneLeaves = false
 
     var body: some View {
@@ -387,6 +389,22 @@ private struct GeneralSettings: View {
                 Toggle(isOn: $lockWhenPhoneLeaves) {
                     Text("Lock this Mac when your phone leaves")
                     Text("Locks the screen when your phone has been disconnected for half a minute, such as when you walk away with it.")
+                }
+            }
+
+            Section("Remote Input") {
+                LabeledContent("Unlock shortcut") {
+                    HStack {
+                        Picker("Modifier", selection: $unlockModifier) {
+                            ForEach(RemoteUnlockShortcut.Modifier.allCases, id: \.self) { Text($0.rawValue) }
+                        }
+                        .fixedSize()
+                        Picker("Key", selection: $unlockKey) {
+                            ForEach(RemoteUnlockShortcut.keys, id: \.self) { Text($0) }
+                        }
+                        .fixedSize()
+                    }
+                    .labelsHidden()
                 }
             }
 

@@ -50,7 +50,7 @@ struct DeviceDetailView: View {
 
             switch section {
             case .overview: OverviewPane(device: device, openDeviceSettings: { appModel.settingsTab = .devices }, onClipboard: onClipboard, onSelectSection: onSelectSection)
-            case .messages: MessagesPane(device: device, searchText: searchText)
+            case .messages: MessagesPane(device: device, searchText: searchText).id(device.id)
             case .photos: PhotosPane(device: device, searchText: $searchText)
             case .calls: CallsPane(device: device, searchText: searchText)
             case .contacts: ContactsPane(device: device, onSelectSection: onSelectSection, searchText: searchText)

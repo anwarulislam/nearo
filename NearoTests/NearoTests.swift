@@ -287,6 +287,7 @@ struct NearoTests {
             "kdeconnect.systemvolume.request",
             "kdeconnect.lock.request",
             "kdeconnect.share.request",
+            "kdeconnect.mousepad.request",
             "kdeconnect.mousepad.keyboardstate",
             "kdeconnect.mousepad.echo",
             "kdeconnect.sms.request",
@@ -302,7 +303,6 @@ struct NearoTests {
         // Request/response pairs must not be conflated.
         #expect(!outgoing.contains("kdeconnect.telephony"))
         #expect(!incoming.contains("kdeconnect.mousepad.keyboardstate"))
-        #expect(!outgoing.contains("kdeconnect.mousepad.request"))
         #expect(!outgoing.contains("kdeconnect.sms.messages"))
         #expect(!incoming.contains("kdeconnect.sms.request"))
     }

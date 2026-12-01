@@ -4,6 +4,9 @@ struct RemoteInputView: View {
     let device: DeviceViewModel
     @State private var capture = RemotePointerCapture()
     @State private var text = ""
+    @State private var showsComposer = false
+    @AppStorage(RemoteUnlockShortcut.modifierPreference) private var unlockModifier = RemoteUnlockShortcut.Modifier.option
+    @AppStorage(RemoteUnlockShortcut.keyPreference) private var unlockKey = "X"
     @State private var sendProblem: String?
     @FocusState private var editing: Bool
     @AppStorage(WorkspaceTheme.key) private var theme = WorkspaceTheme.nearo
@@ -23,23 +26,25 @@ struct RemoteInputView: View {
                     if capture.isLocked {
                         Text("Controlling " + device.name).font(.headline)
                         HStack(spacing: 8) {
-                            Text("⌥ X").font(.headline.monospaced())
+                            Text(unlockModifier.symbol + " " + unlockKey).font(.headline.monospaced())
                                 .padding(.horizontal, 9).padding(.vertical, 4)
                                 .foregroundStyle(theme.color(.accent))
                                 .background(theme.color(.accent).opacity(0.14), in: .rect(cornerRadius: 6))
-                            Text("Unlock pointer").fontWeight(.medium)
+                            Text("Unlock input").fontWeight(.medium)
                         }
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Option X to unlock pointer")
+                        .accessibilityLabel(unlockModifier.rawValue + " " + unlockKey + " to unlock")
                         Text("Or click the left and right mouse buttons together.")
                     } else {
-                        Button("Lock pointer", systemImage: "lock") {
-                            capture.start(isPhone: device.deviceType == .phone || device.deviceType == .tablet) {
+                        Button("Lock input", systemImage: "lock") {
+                            editing = false
+                            showsComposer = false
+                            capture.start(isPhone: device.deviceType == .phone || device.deviceType == .tablet,
+                                          shortcut: RemoteUnlockShortcut(modifier: unlockModifier, key: unlockKey)) {
                                 _ = device.onRemoteInput?($0)
                             }
-                            editing = capture.isLocked
                         }
-                        Text(capture.error ?? "Move, click and scroll on your device with your Mac.")
+                        Text(capture.error ?? "Use your Mac keyboard and pointer to control this device.")
                     }
                 } else {
                     Text(device.isConnected ? "Enable remote input on your device in KDE Connect." : "Reconnect your device to resume control.")
@@ -52,30 +57,44 @@ struct RemoteInputView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .workspaceCard(radius: 16)
 
-            HStack(spacing: 10) {
-                Image(systemName: "keyboard").foregroundStyle(.secondary)
-                TextField("Text to send", text: $text)
-                    .textFieldStyle(.plain)
-                    .focused($editing)
-                    .onSubmit(sendText)
-                Button("Send", systemImage: "arrow.up", action: sendText)
-                    .disabled(text.isEmpty)
-            }
-            .padding(8)
-            .padding(.leading, 5)
-            .workspaceField()
-            .disabled(!available)
+            if showsComposer {
+                HStack(spacing: 10) {
+                    Image(systemName: "keyboard").foregroundStyle(.secondary)
+                    TextField("Text to send", text: $text)
+                        .textFieldStyle(.plain)
+                        .focused($editing)
+                        .task {
+                            await Task.yield()
+                            editing = true
+                        }
+                        .onSubmit(sendText)
+                    Button("Send", systemImage: "arrow.up", action: sendText)
+                        .disabled(text.isEmpty)
+                }
+                .padding(8)
+                .padding(.leading, 5)
+                .workspaceField()
+                .disabled(!available)
 
-            if let sendProblem {
-                Text(sendProblem).font(.callout).foregroundStyle(.secondary)
+                if let sendProblem {
+                    Text(sendProblem).font(.callout).foregroundStyle(.secondary)
+                }
             }
 
             HStack(spacing: 10) {
                 clickButton("Left click", command: "singleclick")
                 clickButton("Middle click", command: "middleclick")
                 clickButton("Right click", command: "rightclick")
+                Button {
+                    showsComposer.toggle()
+                } label: {
+                    Label("Text", systemImage: showsComposer ? "chevron.down" : "chevron.up")
+                        .frame(maxWidth: .infinity)
+                }
+                .accessibilityLabel(showsComposer ? "Hide text field" : "Show text field")
+                .help(showsComposer ? "Hide text field" : "Compose text here")
             }
-            .disabled(!available)
+            .disabled(!available || capture.isLocked)
         }
         .padding(20)
         .frame(minWidth: 520, minHeight: 400)

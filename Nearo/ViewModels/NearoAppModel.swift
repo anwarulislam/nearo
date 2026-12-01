@@ -397,7 +397,6 @@ public final class NearoAppModel {
     private func updateDevicePluginStates() {
         guard !isMockMode else { return }
         let service = NearoService.shared
-        let threads = service.smsPlugin.conversations.values.sorted { $0.lastDate > $1.lastDate }
 
         for dev in pairedDevices {
             update(dev, \.calls, service.telephonyPlugin.history.entries[dev.id] ?? [])
@@ -420,6 +419,7 @@ public final class NearoAppModel {
                 .map { PhoneSIM(id: $1.key, number: $0 + 1, networkType: $1.value.shortLabel) }
             update(dev, \.sims, sims)
             update(dev, \.transfers, service.sharePlugin.transfers.filter { $0.deviceId == id })
+            let threads = service.smsPlugin.conversations[id]?.values.sorted { $0.lastDate > $1.lastDate } ?? []
             update(dev, \.smsThreads, threads)
             update(dev, \.contacts, service.contactsPlugin.books[id] ?? ContactBook())
             update(dev, \.commands, service.runCommandPlugin.commands)
