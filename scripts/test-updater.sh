@@ -62,7 +62,25 @@ ditto -c -k --keepParent "$work/new/Nearo.app" "$fixture/adhoc.zip"
 python3 - "$fixture" "$work/port" <<'PY' &
 import functools, http.server, pathlib, sys
 root, port_file = sys.argv[1:]
-handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=root)
+class Handler(http.server.SimpleHTTPRequestHandler):
+    interrupted = False
+
+    def do_GET(self):
+        if self.path == '/interrupted.zip':
+            self.path = '/new.zip'
+            if not Handler.interrupted:
+                Handler.interrupted = True
+                archive = pathlib.Path(root, 'new.zip')
+                self.send_response(200)
+                self.send_header('Content-Length', str(archive.stat().st_size))
+                self.end_headers()
+                with archive.open('rb') as stream:
+                    self.wfile.write(stream.read(131072))
+                self.close_connection = True
+                return
+        super().do_GET()
+
+handler = functools.partial(Handler, directory=root)
 with http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler) as server:
     pathlib.Path(port_file).write_text(str(server.server_port))
     server.serve_forever()

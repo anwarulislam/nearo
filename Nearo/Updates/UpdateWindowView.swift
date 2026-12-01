@@ -44,7 +44,7 @@ struct UpdateWindowView: View {
         switch controller.state {
         case .available, .installing: "You have version \(controller.currentVersion)."
         case .upToDate: "Version \(controller.currentVersion) is the newest version."
-        case .failed(let message): message
+        case .failed(let message, _): message
         case .checking, .idle: "Looking for a newer version on GitHub."
         }
     }
@@ -106,7 +106,7 @@ struct UpdateWindowView: View {
                 Spacer()
                 Button("Close") { controller.closeWindow() }
                     .keyboardShortcut(.cancelAction)
-                Button("Try Again") { controller.checkForUpdates() }
+                Button("Try Again") { controller.retry() }
                     .keyboardShortcut(.defaultAction)
             }
         }

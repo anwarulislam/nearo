@@ -24,7 +24,7 @@ final class UpdateController {
         case upToDate
         case available(AvailableRelease)
         case installing(AvailableRelease, UpdateInstaller.Phase)
-        case failed(String)
+        case failed(String, retryInstall: AvailableRelease? = nil)
     }
 
     static let notificationCategory = "NEARO_UPDATE"
@@ -155,9 +155,18 @@ final class UpdateController {
                 self?.state = .available(release)
             } catch {
                 NearoLog("[Updater] Install failed: \(error.localizedDescription)")
-                self?.state = .failed(error.localizedDescription)
+                self?.state = .failed(error.localizedDescription, retryInstall: release)
             }
             self?.installation = nil
+        }
+    }
+
+    func retry() {
+        if case .failed(_, let release?) = state {
+            state = .available(release)
+            install()
+        } else {
+            checkForUpdates()
         }
     }
 

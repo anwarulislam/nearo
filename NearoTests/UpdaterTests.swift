@@ -143,6 +143,17 @@ struct ReleaseFeedTests {
     }
 
     @Test(.enabled(if: fixture != nil && server != nil))
+    func restartsAnInterruptedArchiveDownload() async throws {
+        let (installer, installed) = try prepare()
+        let source = try #require(try await ReleaseFeed.latest())
+        let interrupted = AvailableRelease(version: source.version, tag: source.tag, notes: source.notes,
+                                          pageURL: source.pageURL, archiveURL: Self.server!.appendingPathComponent("interrupted.zip"),
+                                          archiveSize: source.archiveSize, archiveSHA256: source.archiveSHA256)
+        try await installer.install(interrupted) { _ in }
+        #expect(version(at: installed) == "1.0.1")
+    }
+
+    @Test(.enabled(if: fixture != nil && server != nil))
     func refusesAnUnsignedUpdate() async throws {
         let (installer, installed) = try prepare()
         await #expect(throws: UpdateFailure.untrustedSignature) {

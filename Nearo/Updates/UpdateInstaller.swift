@@ -87,6 +87,7 @@ nonisolated struct UpdateInstaller: Sendable {
         onProgress(.downloading(received: 0, expected: release.archiveSize))
         let digest = try await download(release, to: archive, onProgress: onProgress)
 
+        try Task.checkCancellation()
         onProgress(.verifying)
         if let expected = release.archiveSHA256, expected != digest {
             throw UpdateFailure.checksumMismatch
@@ -94,6 +95,7 @@ nonisolated struct UpdateInstaller: Sendable {
         let staged = try await expand(archive)
         try verify(staged, is: release)
 
+        try Task.checkCancellation()
         onProgress(.installing)
         do {
             _ = try fileManager.replaceItemAt(bundleURL, withItemAt: staged, options: .usingNewMetadataOnly)
@@ -109,30 +111,35 @@ nonisolated struct UpdateInstaller: Sendable {
         to destination: URL,
         onProgress: @escaping @Sendable (Phase) -> Void
     ) async throws -> String {
-        var request = URLRequest(url: release.archiveURL, timeoutInterval: 30)
-        request.setValue("Nearo/\(AppVersion.current?.description ?? "1.0")", forHTTPHeaderField: "User-Agent")
-
-        let bytes: URLSession.AsyncBytes
-        let response: URLResponse
-        do {
+        // Retry the entire transfer: a connection can also drop after the headers arrive.
+        for direct in [false, true] {
+            try Task.checkCancellation()
             let configuration = URLSessionConfiguration.ephemeral
             configuration.urlCache = nil
-            configuration.timeoutIntervalForRequest = 8
-            configuration.timeoutIntervalForResource = 300
-            (bytes, response) = try await URLSession(configuration: configuration).bytes(for: request)
-        } catch {
-            // Fallback: bypass system PAC proxy if unreachable
-            let directConfig = URLSessionConfiguration.ephemeral
-            directConfig.urlCache = nil
-            directConfig.connectionProxyDictionary = [:]
-            directConfig.timeoutIntervalForRequest = 30
-            directConfig.timeoutIntervalForResource = 300
+            configuration.timeoutIntervalForRequest = direct ? 120 : 90
+            configuration.timeoutIntervalForResource = 600
+            if direct { configuration.connectionProxyDictionary = [:] }
+            let session = URLSession(configuration: configuration)
+            defer { session.invalidateAndCancel() }
+            var request = URLRequest(url: release.archiveURL, timeoutInterval: configuration.timeoutIntervalForRequest)
+            request.setValue("Nearo/\(AppVersion.current?.description ?? "1.0")", forHTTPHeaderField: "User-Agent")
             do {
-                (bytes, response) = try await URLSession(configuration: directConfig).bytes(for: request)
-            } catch {
-                throw UpdateFailure.download(error.localizedDescription)
+                return try await download(request, with: session, release: release, to: destination, onProgress: onProgress)
+            } catch let error as URLError {
+                if error.code == .cancelled || Task.isCancelled { throw CancellationError() }
+                guard !direct else { throw UpdateFailure.download(error.localizedDescription) }
+                NearoLog("[Updater] Archive transfer failed (URL error \(error.errorCode)); retrying directly")
+                onProgress(.downloading(received: 0, expected: release.archiveSize))
             }
         }
+        throw UpdateFailure.download("Couldn't reach the update server.")
+    }
+
+    private func download(
+        _ request: URLRequest, with session: URLSession, release: AvailableRelease, to destination: URL,
+        onProgress: @escaping @Sendable (Phase) -> Void
+    ) async throws -> String {
+        let (bytes, response) = try await session.bytes(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { throw UpdateFailure.download("server answered \(status)") }
 
@@ -156,18 +163,15 @@ nonisolated struct UpdateInstaller: Sendable {
             onProgress(.downloading(received: received, expected: expected))
         }
 
-        do {
-            for try await byte in bytes {
-                buffer.append(byte)
-                if buffer.count >= 1 << 16 { try flush() }
-            }
-            try flush()
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            throw UpdateFailure.download(error.localizedDescription)
+        for try await byte in bytes {
+            buffer.append(byte)
+            if buffer.count >= 1 << 16 { try flush() }
         }
-
+        try Task.checkCancellation()
+        try flush()
+        if release.archiveSize > 0, received < release.archiveSize {
+            throw URLError(.networkConnectionLost)
+        }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
