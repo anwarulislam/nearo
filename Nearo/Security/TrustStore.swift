@@ -8,14 +8,17 @@ import Combine
 import CryptoKit
 
 public final class TrustStore: ObservableObject, @unchecked Sendable {
-    public static let shared = TrustStore()
+    public static let shared = TrustStore(storage: .current)
 
     @Published public private(set) var pairedDevices: [String: PairedDevice] = [:]
 
     private let userDefaultsKey = "nearo_paired_devices"
     private let lock = NSLock()
 
-    private init() {
+    private let storage: PairingStorage
+
+    init(storage: PairingStorage) {
+        self.storage = storage
         loadDevices()
     }
 
@@ -24,24 +27,22 @@ public final class TrustStore: ObservableObject, @unchecked Sendable {
     private static let removedPreloadedDeviceIds: Set<String> = ["5bbcb3e152d34b9597997d39ca4587ce"]
 
     private func loadDevices() {
-        var stored = Self.decode(key: userDefaultsKey) ?? Self.decode(key: "kdeconnect_paired_devices") ?? []
+        var stored = decode(key: userDefaultsKey) ?? decode(key: "kdeconnect_paired_devices") ?? []
         if stored.isEmpty {
-            stored = Self.loadFromKdeConnectPreferences()
+            stored = loadFromKdeConnectPreferences()
         }
         let kept = stored.filter { !Self.removedPreloadedDeviceIds.contains($0.deviceId) }
 
         self.pairedDevices = Dictionary(kept.map { ($0.deviceId, $0) }, uniquingKeysWith: { _, latest in latest })
 
         // Persist when migrating from the legacy key or when a preloaded entry was dropped.
-        if kept.count != stored.count || UserDefaults.standard.data(forKey: userDefaultsKey) == nil {
+        if kept.count != stored.count || storage.defaults.data(forKey: userDefaultsKey) == nil {
             saveDevices()
         }
     }
 
-    private static func loadFromKdeConnectPreferences() -> [PairedDevice] {
-        let fm = FileManager.default
-        guard let libraryDir = fm.urls(for: .libraryDirectory, in: .userDomainMask).first else { return [] }
-        let trustedDevicesFile = libraryDir.appendingPathComponent("Preferences/kdeconnect/trusted_devices")
+    private func loadFromKdeConnectPreferences() -> [PairedDevice] {
+        let trustedDevicesFile = storage.library.appendingPathComponent("Preferences/kdeconnect/trusted_devices")
         guard let content = try? String(contentsOf: trustedDevicesFile, encoding: .utf8) else { return [] }
 
         var result: [PairedDevice] = []
@@ -94,8 +95,8 @@ public final class TrustStore: ObservableObject, @unchecked Sendable {
         return result
     }
 
-    private static func decode(key: String) -> [PairedDevice]? {
-        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+    private func decode(key: String) -> [PairedDevice]? {
+        guard let data = storage.defaults.data(forKey: key) else { return nil }
         do {
             let list = try JSONDecoder().decode([PairedDevice].self, from: data)
             return list.isEmpty ? nil : list
@@ -103,7 +104,7 @@ public final class TrustStore: ObservableObject, @unchecked Sendable {
             // Never silently treat unreadable pairings as "none": that would let
             // the next save overwrite them. Keep the raw bytes for recovery.
             NearoLog("[TrustStore] Could not read \(key): \(error)")
-            UserDefaults.standard.set(data, forKey: "\(key)_unreadable_backup")
+            storage.defaults.set(data, forKey: "\(key)_unreadable_backup")
             return nil
         }
     }
@@ -111,7 +112,7 @@ public final class TrustStore: ObservableObject, @unchecked Sendable {
     private func saveDevices() {
         let list = Array(pairedDevices.values)
         if let data = try? JSONEncoder().encode(list) {
-            UserDefaults.standard.set(data, forKey: userDefaultsKey)
+            storage.defaults.set(data, forKey: userDefaultsKey)
         }
     }
 

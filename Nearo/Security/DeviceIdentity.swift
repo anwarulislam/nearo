@@ -9,7 +9,7 @@ import Network
 import CryptoKit
 
 public final class DeviceIdentity: @unchecked Sendable {
-    public static let shared = DeviceIdentity()
+    public static let shared = DeviceIdentity(storage: .current)
 
     public let deviceId: String
     public var deviceName: String
@@ -49,9 +49,14 @@ public final class DeviceIdentity: @unchecked Sendable {
         var all: [URL] { [p12, cert, key, passphrase] }
     }
 
-    private init() {
+    private struct StoredID: Codable, Equatable {
+        let fingerprint: String
+        let id: String
+    }
+
+    init(storage: PairingStorage) {
         let fm = FileManager.default
-        let appSupportRoot = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let appSupportRoot = storage.library.appendingPathComponent("Application Support", isDirectory: true)
         let paths = Paths(directory: appSupportRoot.appendingPathComponent("Nearo", isDirectory: true))
 
         try? fm.createDirectory(at: paths.directory, withIntermediateDirectories: true)
@@ -62,13 +67,13 @@ public final class DeviceIdentity: @unchecked Sendable {
         let oldCertURL = oldAppSupport.appendingPathComponent("certificate.pem")
         let oldKeyURL = oldAppSupport.appendingPathComponent("key.pem")
 
-        let libraryDir = fm.urls(for: .libraryDirectory, in: .userDomainMask).first!
+        let libraryDir = storage.library
         let kdePrefDir = libraryDir.appendingPathComponent("Preferences/kdeconnect", isDirectory: true)
         let kdeCertURL = kdePrefDir.appendingPathComponent("certificate.pem")
         let kdeKeyURL = kdePrefDir.appendingPathComponent("privateKey.pem")
         let kdeConfigURL = kdePrefDir.appendingPathComponent("config")
 
-        if !fm.fileExists(atPath: paths.key.path) {
+        if !fm.fileExists(atPath: paths.key.path) && !fm.fileExists(atPath: paths.p12.path) {
             if fm.fileExists(atPath: kdeKeyURL.path), fm.fileExists(atPath: kdeCertURL.path) {
                 try? fm.copyItem(at: kdeCertURL, to: paths.cert)
                 try? fm.copyItem(at: kdeKeyURL, to: paths.key)
@@ -86,7 +91,7 @@ public final class DeviceIdentity: @unchecked Sendable {
                         var commonName: CFString?
                         SecCertificateCopyCommonName(cert, &commonName)
                         if let cn = commonName as String?, !cn.isEmpty {
-                            UserDefaults.standard.set(cn, forKey: "nearo_device_id")
+                            storage.defaults.set(cn, forKey: "nearo_device_id")
                         }
                     }
                 }
@@ -97,7 +102,7 @@ public final class DeviceIdentity: @unchecked Sendable {
                         if line.hasPrefix("name=") {
                             let nameVal = String(line.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
                             if !nameVal.isEmpty {
-                                UserDefaults.standard.set(nameVal, forKey: "nearo_device_name")
+                                storage.defaults.set(nameVal, forKey: "nearo_device_name")
                             }
                         }
                     }
@@ -106,33 +111,30 @@ public final class DeviceIdentity: @unchecked Sendable {
                 try? fm.copyItem(at: oldCertURL, to: paths.cert)
                 try? fm.copyItem(at: oldKeyURL, to: paths.key)
                 Self.exportPKCS12(paths: paths, passphrase: Self.storedOrNewPassphrase(paths: paths))
-                if let oldId = UserDefaults.standard.string(forKey: "kdeconnect_device_id") {
-                    UserDefaults.standard.set(oldId, forKey: "nearo_device_id")
+                if let oldId = storage.defaults.string(forKey: "kdeconnect_device_id") {
+                    storage.defaults.set(oldId, forKey: "nearo_device_id")
                 }
             }
         }
 
-        var id = UserDefaults.standard.string(forKey: "nearo_device_id")
-            ?? UserDefaults.standard.string(forKey: "kdeconnect_device_id")
-        let name = UserDefaults.standard.string(forKey: "nearo_device_name")
-            ?? UserDefaults.standard.string(forKey: "kdeconnect_device_name")
+        var id = storage.defaults.string(forKey: "nearo_device_id")
+            ?? storage.defaults.string(forKey: "kdeconnect_device_id")
+        let name = storage.defaults.string(forKey: "nearo_device_name")
+            ?? storage.defaults.string(forKey: "kdeconnect_device_name")
             ?? Host.current().localizedName ?? "Mac"
-
-        if id == nil || !fm.fileExists(atPath: paths.p12.path) {
-            id = Self.generateIdentity(paths: paths, deviceName: name)
-        }
 
         // Remove any legacy on-disk keychain that caused password prompts
         try? fm.removeItem(at: paths.directory.appendingPathComponent("nearo.keychain-db"))
 
         var identity = Self.importIdentity(paths: paths)
+        if identity == nil, fm.fileExists(atPath: paths.cert.path), fm.fileExists(atPath: paths.key.path) {
+            // A missing container or password does not invalidate the certificate and private key.
+            Self.exportPKCS12(paths: paths, passphrase: Self.storedOrNewPassphrase(paths: paths))
+            identity = Self.importIdentity(paths: paths)
+        }
         if identity == nil {
-            // The identity on disk is unreadable (corrupt file, lost passphrase).
-            // Set it aside and start over rather than crashing on every launch.
-            // Peers will see a new device and need to pair again.
-            NearoLog("[DeviceIdentity] Stored identity could not be imported; generating a new one")
             Self.quarantine(paths: paths)
-            id = Self.generateIdentity(paths: paths, deviceName: name)
+            id = Self.generateIdentity(paths: paths)
             identity = Self.importIdentity(paths: paths)
         }
 
@@ -145,12 +147,30 @@ public final class DeviceIdentity: @unchecked Sendable {
             fatalError("Nearo identity has no certificate")
         }
 
-        self.deviceId = id!
+        let fingerprint = SocketTLS.fingerprint(of: certRef).uppercased()
+        let idFile = paths.directory.appendingPathComponent("device-id.json")
+        let saved = (try? Data(contentsOf: idFile)).flatMap { try? JSONDecoder().decode(StoredID.self, from: $0) }
+        var commonName: CFString?
+        SecCertificateCopyCommonName(certRef, &commonName)
+        // Existing installations can advertise a legacy ID different from their certificate CN.
+        // Preserve it on migration, then bind it to this identity across preference resets.
+        let stableID = [saved?.fingerprint == fingerprint ? saved?.id : nil, id, commonName as String?]
+            .compactMap { $0 }.first { !$0.isEmpty }
+        guard let stableID else { fatalError("Nearo's TLS certificate has no device identifier") }
+        let record = StoredID(fingerprint: fingerprint, id: stableID)
+        if saved != record {
+            do { try JSONEncoder().encode(record).write(to: idFile, options: .atomic) }
+            catch { NearoLog("[DeviceIdentity] Could not persist device ID: \(error.localizedDescription)") }
+        }
+        if storage.defaults.string(forKey: "nearo_device_id") != stableID {
+            storage.defaults.set(stableID, forKey: "nearo_device_id")
+        }
+        self.deviceId = stableID
         self.deviceName = name
         self.secIdentity = identity
         self.secCertificate = certRef
         self.certificatePEM = (try? String(contentsOf: paths.cert, encoding: .utf8)) ?? ""
-        self.certificateFingerprint = SocketTLS.fingerprint(of: certRef).uppercased()
+        self.certificateFingerprint = fingerprint
     }
 
     // MARK: - Identity storage
@@ -208,7 +228,7 @@ public final class DeviceIdentity: @unchecked Sendable {
     }
 
     /// Creates a fresh key, certificate and bundle, and returns the new device ID.
-    private static func generateIdentity(paths: Paths, deviceName: String) -> String {
+    private static func generateIdentity(paths: Paths) -> String {
         let newId = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         let passphrase = newPassphrase()
 
@@ -221,8 +241,6 @@ public final class DeviceIdentity: @unchecked Sendable {
 
         writePassphrase(passphrase, paths: paths)
         restrictPermissions(paths: paths)
-        UserDefaults.standard.set(newId, forKey: "nearo_device_id")
-        UserDefaults.standard.set(deviceName, forKey: "nearo_device_name")
         return newId
     }
 

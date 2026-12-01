@@ -85,7 +85,7 @@ struct NearoApp: App {
         // Unit tests run inside a copy of the app. Starting the services there
         // would connect to the phone next to the real Nearo and unmount its
         // phone drive as a "leftover".
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return }
+        if PairingStorage.isTestHost { return }
 
         delegate.menuModel = .shared
         NearoControlSession.model = .shared
