@@ -125,6 +125,7 @@ struct NearoApp: App {
             }
         }
         .defaultSize(width: 590, height: 470)
+        .defaultPosition(.center)
         .windowToolbarStyle(.unified(showsTitle: false))
         .defaultLaunchBehavior(.suppressed)
         .commandsRemoved()
