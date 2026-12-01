@@ -56,7 +56,8 @@ public final class InputSynthesizer: @unchecked Sendable {
     ]
 
     static func remoteSpecialKey(for code: CGKeyCode) -> Int? {
-        if code == kVK_ANSI_KeypadEnter { return 12 }
+        // Android uses KDE key 12 for Enter. Slot 3 is retained for incoming legacy packets.
+        if code == kVK_Return || code == kVK_ANSI_KeypadEnter { return 12 }
         // Zero is also the hardware code for A; skip the reserved map entries.
         guard code != 0 else { return nil }
         return specialKeysMap.firstIndex(of: code)

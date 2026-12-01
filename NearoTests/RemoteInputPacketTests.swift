@@ -32,7 +32,10 @@ struct RemoteInputPacketTests {
         #expect(arrow["ctrl"] as? Bool == true && arrow["shift"] as? Bool == true)
         let command = try #require(RemoteKeyboardInput.body(for: key(kVK_ANSI_W, "w", flags: .command)))
         #expect(command["key"] as? String == "w" && command["super"] as? Bool == true)
-        #expect(InputSynthesizer.remoteSpecialKey(for: UInt16(kVK_ANSI_KeypadEnter)) == 12)
+        for code in [kVK_Return, kVK_ANSI_KeypadEnter] {
+            let enter = try #require(RemoteKeyboardInput.body(for: key(code, "\r")))
+            #expect(MousepadPlugin.request(body: enter).int(for: "specialKey") == 12)
+        }
     }
 
     @Test func onlyTheConfiguredUnlockChordMatches() throws {
