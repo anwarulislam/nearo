@@ -91,7 +91,7 @@ public struct MenuBarView: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(spacing: 12) {
                     HStack(spacing: 12) {
-                        MenuControl("Ring", icon: .ring, compact: true) { device.findMyPhone() }
+                        MenuControl("Ring " + device.name, system: "bell.and.waves.left.and.right", compact: true) { device.findMyPhone() }
                         MenuControl("Clipboard", icon: .clipboard, compact: true) { device.sendClipboard() }
                     }
                     MenuControl("Send Files", icon: .send) {
