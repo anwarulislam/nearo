@@ -123,9 +123,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
-            -f tag_name="$RELEASE_TAG" -f target_commitish="$RELEASE_SHA" --jq .body > "$RUNNER_TEMP/notes.md"
-          scripts/update-manifest.sh "$RELEASE_TAG" "$RUNNER_TEMP/notes.md" dist
+          notes="docs/releases/$RELEASE_TAG.md"
+          if [[ ! -s "$notes" ]]; then
+            notes="$RUNNER_TEMP/notes.md"
+            gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+              -f tag_name="$RELEASE_TAG" -f target_commitish="$RELEASE_SHA" --jq .body > "$notes"
+          fi
+          scripts/update-manifest.sh "$RELEASE_TAG" "$notes" dist
           version=${RELEASE_TAG#v}
           assets=(dist/Nearo-{AppleSilicon,Intel}.dmg dist/Nearo-"$version"-{AppleSilicon,Intel}.zip dist/SHA256SUMS-"$version".txt dist/latest.json)
           if existing_sha=$(git ls-remote origin "refs/tags/$RELEASE_TAG" | cut -f1) && [[ -n "$existing_sha" ]]; then
@@ -133,4 +137,4 @@ jobs:
             [[ $(git rev-parse 'FETCH_HEAD^{commit}') == "$RELEASE_SHA" ]] || { echo "Tag points to another commit"; exit 1; }
           fi
           gh release create "$RELEASE_TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --target "$RELEASE_SHA" \
-            --title "Nearo $version" --notes-file "$RUNNER_TEMP/notes.md"
+            --title "Nearo $version" --notes-file "$notes"

@@ -7,7 +7,7 @@
 #   scripts/release.sh --publish  also create the GitHub release for this version
 #
 # The version comes from the Xcode project (MARKETING_VERSION). Release notes
-# for --publish are read from dist/notes-<version>.md: the changelog only; the
+# for --publish come from docs/releases/v<version>.md (or dist/notes-<version>.md); the
 # download and install instructions are appended here.
 #
 
@@ -114,7 +114,8 @@ assets=("$dmg_prefix-AppleSilicon.dmg" "$dmg_prefix-Intel.dmg" Nearo-$VERSION-Ap
 (cd "$DIST" && shasum -a 256 $assets | tee "SHA256SUMS-$VERSION.txt")
 
 if [[ "${1:-}" == "--publish" ]]; then
-  notes="$DIST/notes-$VERSION.md"
+  notes="$ROOT/docs/releases/v$VERSION.md"
+  [[ -s "$notes" ]] || notes="$DIST/notes-$VERSION.md"
   [[ -f "$notes" ]] || { echo "Missing $notes" >&2; exit 1; }
   body="$BUILD/body.md"
   {
