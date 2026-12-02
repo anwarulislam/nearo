@@ -135,6 +135,7 @@ struct NearoTests {
         let received: Data = try await withCheckedThrowingContinuation { continuation in
             uploader.start(
                 fileURL: url,
+                expectedPeerFingerprint: DeviceIdentity.shared.certificateFingerprint,
                 onReady: { offer in
                     // Both ends use this Mac's identity on localhost, so pinning to
                     // our own fingerprint exercises the verification path.
@@ -434,6 +435,11 @@ struct NearoTests {
         let fileAttrs = try FileManager.default.attributesOfItem(atPath: logFile.path)
         let filePerms = (fileAttrs[.posixPermissions] as? NSNumber)?.intValue
         #expect(filePerms == 0o600)
+    }
+
+    @Test func testPayloadTLSVerifyPeerFailsClosedWhenExpectedFingerprintIsNil() throws {
+        let ctx = try #require(SSLCreateContext(kCFAllocatorDefault, .serverSide, .streamType))
+        #expect(!PayloadTLS.verifyPeer(ctx, expected: nil, label: "test"))
     }
 
     // MARK: - Helpers
