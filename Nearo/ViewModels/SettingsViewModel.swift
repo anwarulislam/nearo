@@ -21,6 +21,7 @@ public final class SettingsViewModel {
     public var deviceId: String = DeviceIdentity.shared.deviceId
     public var certificateFingerprint: String = DeviceIdentity.shared.certificateFingerprint
     public var pairedDevices: [PairedDevice] = []
+    public var hiddenNearbyDevices: [HiddenNearbyDevice] = []
     public var launchAtLogin: Bool = false
     public var notificationAuthStatus: UNAuthorizationStatus = .notDetermined
     public var isAccessibilityTrusted: Bool = false
@@ -70,6 +71,10 @@ public final class SettingsViewModel {
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] in self?.bluetoothStatusText = $0 }
                 .store(in: &cancellables)
+            NotificationCenter.default.publisher(for: .hiddenNearbyDevicesDidChange)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] _ in self?.reloadHiddenNearbyDevices() }
+                .store(in: &cancellables)
         }
     }
 
@@ -79,6 +84,7 @@ public final class SettingsViewModel {
         self.deviceId = DeviceIdentity.shared.deviceId
         self.certificateFingerprint = DeviceIdentity.shared.certificateFingerprint
         reloadPairedDevices()
+        reloadHiddenNearbyDevices()
         self.isAccessibilityTrusted = AXIsProcessTrusted()
         self.checkLaunchAtLoginStatus()
         self.refreshNotificationStatus()
@@ -101,6 +107,16 @@ public final class SettingsViewModel {
         reloadPairedDevices()
     }
 
+    public func unhideNearbyDevice(id: String) {
+        HiddenNearbyStore.shared.unhide(deviceId: id)
+        reloadHiddenNearbyDevices()
+    }
+
+    public func unhideAllNearbyDevices() {
+        HiddenNearbyStore.shared.unhideAll()
+        reloadHiddenNearbyDevices()
+    }
+
     public func setSync(deviceId: String, clipboard: Bool, notifications: Bool) {
         guard !isMockMode else { return }
         TrustStore.shared.updateSettings(deviceId: deviceId, clipboard: clipboard, notifications: notifications)
@@ -113,6 +129,10 @@ public final class SettingsViewModel {
     private func reloadPairedDevices() {
         self.pairedDevices = TrustStore.shared.pairedDevices.values
             .sorted { $0.deviceName.localizedStandardCompare($1.deviceName) == .orderedAscending }
+    }
+
+    private func reloadHiddenNearbyDevices() {
+        self.hiddenNearbyDevices = HiddenNearbyStore.shared.allHidden()
     }
 
     private func checkLaunchAtLoginStatus() {
