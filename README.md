@@ -6,7 +6,7 @@
 
 [Website](https://anwar.bd/nearo/) · [Latest release](https://github.com/anwarulislam/nearo/releases/latest) · [Download for Apple Silicon](https://github.com/anwarulislam/nearo/releases/latest/download/Nearo-AppleSilicon.dmg) · [Download for Intel](https://github.com/anwarulislam/nearo/releases/latest/download/Nearo-Intel.dmg) · [Browse the feature gallery](https://anwar.bd/nearo/gallery)
 
-Read the [v1.1.1 release notes](docs/releases/v1.1.1.md). Nearo checks daily for stable updates. Choose **Install and Relaunch** when you’re ready, or use **Check for Updates** to check immediately.
+Read the [v1.2.0 release notes](docs/releases/v1.2.0.md). Nearo checks daily for stable updates. Choose **Install and Relaunch** when you’re ready, or use **Check for Updates** to check immediately.
 
 ## Pair your first device
 
@@ -63,3 +63,13 @@ The first command builds and verifies the Debug bundle. The second launches the 
 ## Credits
 
 Created by [Anwarul Islam](https://github.com/anwarulislam). Nearo is independent of the KDE project and uses the KDE Connect protocol. See the [project license](LICENSE) and [MediaRemoteAdapter license](Vendor/MediaRemoteAdapter/LICENSE).
+
+### Read paired device status
+
+Nearo 1.2 includes a local, read-only helper for scripts and widgets. Run it as the logged-in Mac user. It reads the latest snapshot without opening Nearo or enabling Web Access.
+
+```sh
+/Applications/Nearo.app/Contents/Helpers/nearo widget-status --json
+```
+
+The version 1 response contains `version`, an optional `primaryDeviceId`, and a `devices` array. Each device has a stable `id`, its display `name`, `connected`, `charging`, and an optional `batteryPercent` (0–100). Missing readings are omitted. If Nearo has quit, previously known devices appear offline. If no snapshot exists, the array is empty.

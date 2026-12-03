@@ -73,7 +73,8 @@ for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
     "${build_settings[@]}" build -quiet
 
   app="$derived/Build/Products/Release/Nearo.app"
-  binary="$app/Contents/MacOS/Nearo"
+  helper="$app/Contents/Helpers/nearo"
+  [[ -x "$helper" ]] && lipo "$helper" -verify_arch "$arch" || { print -u2 "Missing $arch status helper"; exit 1; }
 
   # Fix framework symlinks if present
   FRAMEWORK="$app/Contents/Frameworks/MediaRemoteAdapter.framework"
