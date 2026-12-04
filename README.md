@@ -8,9 +8,21 @@
 
 Read the [v1.2.0 release notes](docs/releases/v1.2.0.md). Nearo checks daily for stable updates. Choose **Install and Relaunch** when you’re ready, or use **Check for Updates** to check immediately.
 
+## Install on macOS
+
+On macOS 15 or later, run this command in Terminal with [Homebrew](https://brew.sh/) installed. Homebrew selects the Apple Silicon or Intel build for your Mac.
+
+```sh
+brew install --cask anwarulislam/tap/nearo
+```
+
+Open **Nearo** from Applications. If macOS blocks the first launch, follow the [first-launch instructions](https://anwar.bd/nearo/#first-launch). To update through Homebrew, run `brew update` followed by `brew upgrade --cask --greedy nearo`.
+
+For a manual install, download the disk image for your Mac from the links above and drag **Nearo.app** into Applications.
+
 ## Pair your first device
 
-1. Install the Nearo disk image for your Mac’s processor and drag **Nearo.app** into Applications. To make a local disk image from this checkout, run `scripts/release.sh`. The Apple Silicon and Intel images appear in `dist/`.
+1. Open **Nearo** on your Mac.
 2. On Android, open Nearo for Android or KDE Connect. KDE Connect is available on [Google Play](https://play.google.com/store/apps/details?id=org.kde.kdeconnect_tp) and [F-Droid](https://f-droid.org/packages/org.kde.kdeconnect_tp/).
 3. Put both devices on the same Wi-Fi network. Request pairing from either device, compare the verification codes, and accept. Select the phone in Nearo to open its Overview.
 
@@ -59,6 +71,8 @@ scripts/dev.sh
 ```
 
 The first command builds and verifies the Debug bundle. The second launches the app. Use `scripts/dev.sh -NearoDemoData` for a sample-data session.
+
+To make local disk images from this checkout, run `scripts/release.sh`. The Apple Silicon and Intel images appear in `dist/`.
 
 ## Credits
 
