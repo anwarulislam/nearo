@@ -431,6 +431,17 @@ public final class NotificationPlugin: NSObject, ObservableObject, NearoPlugin, 
         }
 
         let userInfo = response.notification.request.content.userInfo
+        if let fileURL = SharePlugin.receivedFileURL(for: response.actionIdentifier, userInfo: userInfo) {
+            DispatchQueue.main.async {
+                defer { completionHandler() }
+                guard (try? fileURL.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return }
+                if !NSWorkspace.shared.open(fileURL) {
+                    NearoLog("[NotificationPlugin] Could not open the received file")
+                }
+            }
+            return
+        }
+
         if response.actionIdentifier == TelephonyPlugin.muteAction {
             if let deviceId = userInfo["deviceId"] as? String {
                 TelephonyPlugin.muteRinger(deviceId: deviceId)

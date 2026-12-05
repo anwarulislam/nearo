@@ -12,6 +12,7 @@ import UniformTypeIdentifiers
 public final class SharePlugin: ObservableObject, NearoPlugin, @unchecked Sendable {
     public static let shareRequestType = "kdeconnect.share.request"
     public static let shareUpdateType = "kdeconnect.share.request.update"
+    private static let receivedFilePathKey = "filePath"
 
     public var supportedPacketTypes: [String] {
         [Self.shareRequestType, Self.shareUpdateType]
@@ -350,9 +351,15 @@ public final class SharePlugin: ObservableObject, NearoPlugin, @unchecked Sendab
         content.title = "File Received"
         content.body = "\(filename) from \(deviceName)"
         content.sound = .default
-        content.userInfo = ["filePath": fileURL.path]
+        content.userInfo = [Self.receivedFilePathKey: fileURL.path]
 
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
+    }
+
+    static func receivedFileURL(for action: String, userInfo: [AnyHashable: Any]) -> URL? {
+        guard action == UNNotificationDefaultActionIdentifier,
+              let path = userInfo[receivedFilePathKey] as? String, path.hasPrefix("/") else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: false)
     }
 }
