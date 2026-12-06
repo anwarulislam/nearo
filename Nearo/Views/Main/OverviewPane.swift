@@ -19,7 +19,7 @@ struct OverviewPane: View {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     HStack(spacing: 0) {
-                        quickAction("Ring", .ring) { device.findMyPhone() }
+                        quickAction("Ring", .bell) { device.findMyPhone() }
                         quickAction("Clipboard", .clipboard, action: onClipboard)
                         quickAction("Send Files", .send) { chooseFiles() }
                         quickAction("Remote Input", .monitor) {

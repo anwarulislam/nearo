@@ -118,7 +118,7 @@ struct RingingView: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "bell.and.waves.left.and.right.fill")
+            Image(systemName: "bell")
                 .font(.system(size: 42))
                 .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(.tint)

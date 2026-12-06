@@ -7,7 +7,7 @@ extension EnvironmentValues {
 /// Template vectors from the Nearo interface draft, in its original 24-point grid.
 enum WorkspaceIcon: String {
     case nearby, sidebar, phone, home, message, image, users, bell, folder, terminal
-    case settings, plus, check, chevron, wifi, battery, signal, ring, clipboard, send
+    case settings, plus, check, chevron, wifi, battery, signal, clipboard, send
     case upload, download, drive, shield, search, refresh, edit, more, close, call
     case file, moon, lock, trash, grid, monitor, volume, sun, plane
 

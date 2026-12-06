@@ -230,7 +230,7 @@ function toolbar() {
   )}</small></div></div>
         <div class="top-actions">${prompt ? search(prompt) : ""}${
           d.id && state.page !== "Settings"
-            ? `${ib("Ring phone", "ring", "ring", !d.online)}${ib(
+            ? `${ib("Ring phone", "bell", "ring", !d.online)}${ib(
                 "Share clipboard",
                 "clipboard",
                 "clipboard",
@@ -266,7 +266,7 @@ function overview() {
   const t = info.threads?.[0],
     media = info.media || {};
   const quick = [
-    ["Ring", "ring", "ring"],
+    ["Ring", "bell", "ring"],
     ["Clipboard", "clipboard", "clipboard"],
     ["Send Files", "send", "sendFiles"],
     ["Phone Drive", "drive", info.drive === "Mounted" ? "finder" : "files"],

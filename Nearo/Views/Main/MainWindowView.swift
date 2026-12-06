@@ -188,9 +188,6 @@ public struct MainWindowView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     deviceGroup("My devices", devices: appModel.pairedDevices)
-                    if !appModel.availableDevices.isEmpty {
-                        deviceGroup("Nearby", devices: appModel.availableDevices)
-                    }
                     if let device = appModel.selectedDevice, device.status != .available {
                         sidebarHeading(device.name).padding(.top, 18)
                         ForEach(DeviceSection.allCases) { destination in
@@ -201,6 +198,10 @@ public struct MainWindowView: View {
                             }
                             .disabled(!destination.isAvailable(for: device))
                         }
+                    }
+                    if !appModel.availableDevices.isEmpty {
+                        deviceGroup("Nearby", devices: appModel.availableDevices)
+                            .padding(.top, 18)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -386,7 +387,7 @@ private struct WorkspaceToolbarActions: View {
             HStack(spacing: 0) {
                 if let device {
                     Group {
-                        button("Ring phone", .ring) { device.findMyPhone() }
+                        button("Ring phone", .bell) { device.findMyPhone() }
                         button("Share clipboard", .clipboard) { clipboard(device) }
                         button("Send files", .send) { device.sendFiles(FilePicker.chooseFiles(sendingTo: device.name)) }
                     }

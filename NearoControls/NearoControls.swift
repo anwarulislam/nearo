@@ -36,7 +36,7 @@ private extension DeviceControl {
 private struct RingControl: DeviceControl {
     let action = NearoControlAction.ring
     let title: LocalizedStringResource = "Ring Phone"
-    let icon = "iphone.radiowaves.left.and.right"
+    let icon = "bell"
 }
 
 private struct ClipboardControl: DeviceControl {
