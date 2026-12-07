@@ -34,7 +34,7 @@ For a manual install, download the disk image for your Mac from the links above 
 | --- | --- |
 | **Messages and contacts** | Pick up an SMS thread or start one from a contact. Choose the sending SIM on supported dual-SIM phones. |
 | **Notifications and calls** | Reply from a supported banner, copy a verification code, silence an incoming call, or review call history. Earlier call history uses Bluetooth phonebook access. |
-| **Files and photos** | [Transfer files between Mac and Android over Wi-Fi](https://anwar.bd/nearo/transfer-files-mac-android-wifi/). Browse phone storage in Finder, send items from the Share menu, or save photos from the gallery. Received shares default to `~/Downloads`. Choose a folder for each phone in **Settings → Devices**. |
+| **Files and photos** | [Transfer files between Mac and Android over Wi-Fi](https://anwar.bd/nearo/transfer-files-mac-android-wifi/). Browse phone storage in Finder, right-click files to send them (turn on **Settings → Permissions → Finder menu**), use the Share menu, or save photos from the gallery. Received shares default to `~/Downloads`. Choose a folder for each phone in **Settings → Devices**. |
 | **Remote Input** | Open **Overview → Remote Input** to move, click, scroll and send text to Android. Press **Option‑X** to unlock the pointer. You can also use the phone as a trackpad, keyboard or presentation remote for the Mac. |
 | **Media and clipboard** | Control playback and volume, share text between devices, or ring a misplaced phone. |
 | **Widgets and controls** | Pin a device to a desktop widget or follow the selected phone. Add Nearo’s actions in Control Center on macOS 26. |
