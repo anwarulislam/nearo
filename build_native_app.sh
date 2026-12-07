@@ -26,7 +26,7 @@ if [[ -d "$FRAMEWORK" ]]; then
 fi
 
 # Ad-hoc code sign the bundle
-codesign --force --deep --sign - "$ROOT/dist/Nearo.app"
-codesign --verify --deep --strict "$ROOT/dist/Nearo.app"
+source "$ROOT/scripts/sign-app.sh"
+sign_nearo_app "$ROOT/dist/Nearo.app" "$ROOT" --sign -
 
 echo "Build successful: $ROOT/dist/Nearo.app"
