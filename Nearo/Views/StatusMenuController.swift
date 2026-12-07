@@ -82,6 +82,10 @@ final class StatusMenuController: NSObject {
         position(panel, size: host.fittingSize)
         button.highlight(true)
         panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(nil)
+        DispatchQueue.main.async { [weak panel] in
+            panel?.makeFirstResponder(nil)
+        }
 
         outsideClick = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
             self?.dismiss()
