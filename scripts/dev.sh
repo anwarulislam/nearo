@@ -25,6 +25,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
+source "$ROOT/scripts/sign-app.sh"
 DERIVED="$ROOT/.build"
 APP="$DERIVED/Build/Products/Debug/Nearo.app"
 BINARY="$APP/Contents/MacOS/Nearo"
@@ -63,8 +64,7 @@ build() {
     "$APP/Contents/Info.plist" || return 1
 
   # Ad-hoc sign the local Debug build.
-  codesign --force --deep --sign - "$APP" 2>/dev/null || return 1
-  codesign --verify --deep --strict "$APP" || return 1
+  sign_nearo_app "$APP" "$ROOT" --sign - 2>/dev/null || return 1
 }
 
 # Quit a running Nearo gracefully, then fall back to a hard kill if it

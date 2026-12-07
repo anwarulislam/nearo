@@ -40,7 +40,8 @@ identity=${NEARO_SIGNING_IDENTITY:--}
 if [[ ${1:-} == --publish || ${NEARO_REQUIRE_SIGNING:-0} == 1 ]]; then
   [[ "$identity" != - ]] || { print -u2 "A stable release needs NEARO_SIGNING_IDENTITY (see docs/signing.md)."; exit 1; }
 fi
-sign_args=(--force --deep --sign "$identity")
+source "$ROOT/scripts/sign-app.sh"
+sign_args=(--sign "$identity")
 if [[ -n ${NEARO_SIGNING_KEYCHAIN:-} ]]; then
   sign_args+=(--keychain "$NEARO_SIGNING_KEYCHAIN")
 fi
@@ -87,8 +88,7 @@ for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
     cd "$ROOT"
   fi
 
-  codesign "${sign_args[@]}" "$app"
-  codesign --verify --deep --strict "$app"
+  sign_nearo_app "$app" "$ROOT" "${sign_args[@]}"
 
   # The updater downloads the zip; people download the disk image.
   zip="$DIST/Nearo-$VERSION-$label.zip"
