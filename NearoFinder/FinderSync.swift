@@ -22,7 +22,17 @@ final class FinderSync: FIFinderSync {
 
     override init() {
         super.init()
-        FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: "/")]
+        watchAllVolumes()
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+            center.addObserver(self, selector: #selector(watchAllVolumes), name: name, object: nil)
+        }
+    }
+
+    /// Watching "/" doesn't cover other drives, so each mounted volume is listed too.
+    @objc private func watchAllVolumes() {
+        let volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
+        FIFinderSyncController.default().directoryURLs = Set(volumes).union([URL(fileURLWithPath: "/")])
     }
 
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {
