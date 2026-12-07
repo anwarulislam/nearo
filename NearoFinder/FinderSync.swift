@@ -37,8 +37,7 @@ final class FinderSync: FIFinderSync {
 
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {
         guard menuKind == .contextualMenuForItems,
-              let selection = FIFinderSyncController.default().selectedItemURLs(),
-              selection.contains(where: { !$0.hasDirectoryPath }) else { return nil }
+              FIFinderSyncController.default().selectedItemURLs()?.isEmpty == false else { return nil }
 
         menuDevices = ShareHandoff.connectedDevices()
         let menu = NSMenu()
