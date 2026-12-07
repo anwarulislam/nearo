@@ -11,6 +11,7 @@ import Observation
 import ServiceManagement
 import UserNotifications
 import ApplicationServices
+import FinderSync
 
 @Observable
 @MainActor
@@ -24,6 +25,7 @@ public final class SettingsViewModel {
     public var launchAtLogin: Bool = false
     public var notificationAuthStatus: UNAuthorizationStatus = .notDetermined
     public var isAccessibilityTrusted: Bool = false
+    public var isFinderMenuEnabled: Bool = false
     public var tailscaleStatus: TailscaleStatus = .notInstalled
     public var isTailscaleDiscoveryEnabled: Bool = TailscaleDiscovery.isEnabled {
         didSet {
@@ -80,6 +82,7 @@ public final class SettingsViewModel {
         self.certificateFingerprint = DeviceIdentity.shared.certificateFingerprint
         reloadPairedDevices()
         self.isAccessibilityTrusted = AXIsProcessTrusted()
+        self.isFinderMenuEnabled = FIFinderSyncController.isExtensionEnabled
         self.checkLaunchAtLoginStatus()
         self.refreshNotificationStatus()
         self.localBluetoothAddress = BluetoothService.shared.localAddress
@@ -169,6 +172,10 @@ public final class SettingsViewModel {
         }
     }
 
+    public func openFinderMenuSettings() {
+        FIFinderSyncController.showExtensionManagementInterface()
+    }
+
     public func openAccessibilitySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
@@ -198,6 +205,7 @@ public final class SettingsViewModel {
         ])
         vm.notificationAuthStatus = .authorized
         vm.isAccessibilityTrusted = true
+        vm.isFinderMenuEnabled = true
         return vm
     }
 
@@ -205,6 +213,7 @@ public final class SettingsViewModel {
         let vm = SettingsViewModel.mock()
         vm.notificationAuthStatus = .denied
         vm.isAccessibilityTrusted = false
+        vm.isFinderMenuEnabled = false
         return vm
     }
     #endif
