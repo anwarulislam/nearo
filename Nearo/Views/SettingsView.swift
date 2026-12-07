@@ -681,6 +681,17 @@ private struct PermissionsSettings: View {
                         Button("Allow…") { viewModel.promptAccessibility() }
                     }
                 }
+
+                PermissionRow(
+                    title: "Finder menu",
+                    detail: "Right-click files in Finder to send them to your phone.",
+                    systemImage: "contextualmenu.and.cursorarrow",
+                    state: viewModel.isFinderMenuEnabled ? .granted : .needed
+                ) {
+                    if !viewModel.isFinderMenuEnabled {
+                        Button("Turn On…") { viewModel.openFinderMenuSettings() }
+                    }
+                }
             } footer: {
                 Text("Nearo talks to your devices directly, over your local network or Tailscale. Nothing is sent to a server.")
                     .foregroundStyle(.secondary)
