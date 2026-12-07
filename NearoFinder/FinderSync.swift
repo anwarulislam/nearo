@@ -1,0 +1,63 @@
+//
+//  FinderSync.swift
+//  NearoFinder
+//
+//  "Send to <phone>" in Finder's right-click menu. Hands the selection to
+//  Nearo through ShareHandoff, like the Share extension does.
+//
+
+import Cocoa
+import FinderSync
+
+final class FinderSync: FIFinderSync {
+    /// Finder runs actions on a copy of the menu that drops representedObject
+    /// but keeps tags, so each item's tag indexes this list.
+    private var menuDevices: [ShareHandoff.Device] = []
+
+    override init() {
+        super.init()
+        FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: "/")]
+    }
+
+    override func menu(for menuKind: FIMenuKind) -> NSMenu? {
+        guard menuKind == .contextualMenuForItems,
+              let selection = FIFinderSyncController.default().selectedItemURLs(),
+              selection.contains(where: { !$0.hasDirectoryPath }) else { return nil }
+
+        menuDevices = ShareHandoff.connectedDevices()
+        let menu = NSMenu()
+        switch menuDevices.count {
+        case 0:
+            // Nearo isn't running or nothing is connected; Nearo explains which.
+            menu.addItem(sendItem("Send with Nearo", symbol: "iphone", tag: -1))
+        case 1:
+            let device = menuDevices[0]
+            menu.addItem(sendItem("Send to \(device.name)", symbol: device.symbol, tag: 0))
+        default:
+            let submenu = NSMenu()
+            for (index, device) in menuDevices.enumerated() {
+                submenu.addItem(sendItem(device.name, symbol: device.symbol, tag: index))
+            }
+            let parent = NSMenuItem(title: "Send with Nearo", action: nil, keyEquivalent: "")
+            parent.image = NSImage(systemSymbolName: "iphone", accessibilityDescription: nil)
+            parent.submenu = submenu
+            menu.addItem(parent)
+        }
+        return menu
+    }
+
+    @IBAction func send(_ sender: AnyObject?) {
+        guard let selection = FIFinderSyncController.default().selectedItemURLs(), !selection.isEmpty else { return }
+        let tag = (sender as? NSMenuItem)?.tag ?? -1
+        let deviceId = menuDevices.indices.contains(tag) ? menuDevices[tag].id : nil
+        ShareHandoff.write(selection.map { .file(path: $0.path) }, deviceId: deviceId)
+        ShareHandoff.deliver()
+    }
+
+    private func sendItem(_ title: String, symbol: String, tag: Int) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(send(_:)), keyEquivalent: "")
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        item.tag = tag
+        return item
+    }
+}
