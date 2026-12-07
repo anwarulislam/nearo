@@ -6,6 +6,16 @@
 	<string>$(NEARO_APP_NAME)</string>
 	<key>CFBundleDisplayName</key>
 	<string>$(NEARO_APP_NAME)</string>
+	<key>CFBundleIcons</key>
+	<dict>
+		<key>CFBundlePrimaryIcon</key>
+		<dict>
+			<key>CFBundleIconFile</key>
+			<string>AppIcon</string>
+			<key>CFBundleSymbolName</key>
+			<string>externaldrive</string>
+		</dict>
+	</dict>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_kdeconnect._udp</string>
