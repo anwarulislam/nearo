@@ -84,7 +84,7 @@ enum ShareHandoff {
     }
 
     /// Nearo.app, which contains the calling extension at Contents/PlugIns/<Name>.appex.
-    private static var containingAppURL: URL {
+    static var containingAppURL: URL {
         Bundle.main.bundleURL
             .deletingLastPathComponent() // PlugIns
             .deletingLastPathComponent() // Contents
