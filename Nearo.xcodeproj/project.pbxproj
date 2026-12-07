@@ -137,6 +137,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				NearoShare.entitlements,
 			);
 			target = 38226D8D307CF7BE00449642 /* NearoShare */;
 		};
@@ -144,6 +145,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				NearoControls.entitlements,
 			);
 			target = CF00CC8D307CF7BE00449642 /* NearoControls */;
 		};
@@ -151,6 +153,7 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				NearoWidgets.entitlements,
 			);
 			target = CF00DD8D307CF7BE00449642 /* NearoWidgets */;
 		};
@@ -903,6 +906,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = NearoShare/NearoShare.entitlements;
 				INFOPLIST_FILE = NearoShare/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
@@ -935,6 +939,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) NEARO_CONTROL_EXTENSION";
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = NearoControls/NearoControls.entitlements;
 				INFOPLIST_FILE = NearoControls/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
@@ -966,6 +971,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = NearoWidgets/NearoWidgets.entitlements;
 				INFOPLIST_FILE = NearoWidgets/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
@@ -997,6 +1003,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = NearoShare/NearoShare.entitlements;
 				INFOPLIST_FILE = NearoShare/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
@@ -1029,6 +1036,7 @@
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) NEARO_CONTROL_EXTENSION";
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = NearoControls/NearoControls.entitlements;
 				INFOPLIST_FILE = NearoControls/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
@@ -1060,6 +1068,7 @@
 				ENABLE_APP_SANDBOX = YES;
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				CODE_SIGN_ENTITLEMENTS = NearoWidgets/NearoWidgets.entitlements;
 				INFOPLIST_FILE = NearoWidgets/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Nearo;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Nearo. Licensed under GPL-2.0.";
