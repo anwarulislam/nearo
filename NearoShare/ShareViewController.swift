@@ -63,20 +63,12 @@ final class ShareViewController: NSViewController {
         }
 
         ShareHandoff.write(entries, deviceId: deviceId)
-        ShareHandoff.deliver(appURL: Self.containingAppURL)
+        ShareHandoff.deliver()
         extensionContext?.completeRequest(returningItems: nil)
     }
 
     private func cancel() {
         extensionContext?.cancelRequest(withError: NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
-    }
-
-    /// Nearo.app, which contains this extension at Contents/PlugIns/NearoShare.appex.
-    private static var containingAppURL: URL {
-        Bundle.main.bundleURL
-            .deletingLastPathComponent() // PlugIns
-            .deletingLastPathComponent() // Contents
-            .deletingLastPathComponent() // Nearo.app
     }
 
     /// Prefers a file on disk, then a web link, then raw data, then text.
