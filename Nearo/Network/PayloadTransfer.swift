@@ -194,7 +194,10 @@ enum PayloadTLS {
     /// The payload socket must be held by the same device we are paired with.
     /// Without this, anyone who can reach the port could feed or receive the data.
     static func verifyPeer(_ ctx: SSLContext, expected: String?, label: String) -> Bool {
-        guard let expected else { return true }
+        guard let expected else {
+            NearoLog("[PayloadTLS] \(label) missing expected peer fingerprint; rejecting")
+            return false
+        }
         let actual = SocketTLS.peerFingerprint(ctx)
         guard SocketTLS.fingerprintsMatch(actual, expected) else {
             NearoLog("[PayloadTLS] \(label) peer certificate \(actual ?? "none") does not match paired device")
@@ -212,6 +215,7 @@ enum PayloadTLS {
 
         SSLSetIOFuncs(ctx, payloadSSLRead, payloadSSLWrite)
         SSLSetConnection(ctx, SSLConnectionRef(bitPattern: UInt(UInt32(bitPattern: fd))))
+        SSLSetProtocolVersionMin(ctx, .tlsProtocol12)
         SSLSetCertificate(ctx, [DeviceIdentity.shared.secIdentity] as CFArray)
 
         if isServer {
