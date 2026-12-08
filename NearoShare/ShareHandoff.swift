@@ -2,7 +2,7 @@
 //  ShareHandoff.swift
 //  NearoShare
 //
-//  Writing side of the Share-menu hand-off. The reading side is
+//  Writing side of the Share-menu and Finder-menu hand-off. The reading side is
 //  Nearo/Services/ShareInbox.swift; the names below must match it.
 //
 
@@ -83,13 +83,21 @@ enum ShareHandoff {
         pasteboard.writeObjects(items)
     }
 
+    /// Nearo.app, which contains the calling extension at Contents/PlugIns/<Name>.appex.
+    static var containingAppURL: URL {
+        Bundle.main.bundleURL
+            .deletingLastPathComponent() // PlugIns
+            .deletingLastPathComponent() // Contents
+            .deletingLastPathComponent() // Nearo.app
+    }
+
     /// Tells a running Nearo to pick up the items, or launches it to do so.
-    static func deliver(appURL: URL) {
+    static func deliver() {
         if NSRunningApplication.runningApplications(withBundleIdentifier: appBundleIdentifier).isEmpty {
             // Nearo reads the pasteboard when it finishes launching.
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = false
-            NSWorkspace.shared.openApplication(at: appURL, configuration: configuration)
+            NSWorkspace.shared.openApplication(at: containingAppURL, configuration: configuration)
         } else {
             DistributedNotificationCenter.default().postNotificationName(
                 notificationName, object: nil, userInfo: nil, deliverImmediately: true
