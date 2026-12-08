@@ -82,9 +82,9 @@ final class ShareInbox {
         pasteboard.clearContents()
 
         var files: [URL] = []
+        var folders: [URL] = []
         var links: [URL] = []
         var texts: [String] = []
-        var skippedFolders = 0
         var chosenDeviceId: String?
         let now = Date().timeIntervalSince1970
 
@@ -103,7 +103,7 @@ final class ShareInbox {
                 var isDirectory: ObjCBool = false
                 guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { continue }
                 if isDirectory.boolValue {
-                    skippedFolders += 1
+                    folders.append(URL(fileURLWithPath: path, isDirectory: true))
                 } else {
                     files.append(URL(fileURLWithPath: path))
                 }
@@ -126,12 +126,9 @@ final class ShareInbox {
             }
         }
 
-        let total = files.count + links.count + texts.count
+        let total = files.count + folders.count + links.count + texts.count
         guard total > 0 else {
             NearoLog("[ShareInbox] Nothing sendable in \(entries.count) shared item(s)")
-            if skippedFolders > 0 {
-                notify(title: "Folders can't be sent", body: "Nearo sends files, not folders. Select the files inside instead.")
-            }
             return
         }
 
@@ -151,23 +148,63 @@ final class ShareInbox {
             return
         }
 
-        NearoLog("[ShareInbox] Sending \(files.count) file(s), \(links.count) link(s), \(texts.count) text(s) to \(device.name)")
-        if !files.isEmpty { device.sendFiles(files) }
+        NearoLog("[ShareInbox] Sending \(files.count) file(s), \(folders.count) folder(s), \(links.count) link(s), \(texts.count) text(s) to \(device.name)")
         for link in links { NearoService.shared.sendURL(link, to: device.id) }
         for text in texts { NearoService.shared.sendText(text, to: device.id) }
+        let names = files.map(\.lastPathComponent) + folders.map { Self.zipName(for: $0) }
+        notify(title: "Sending to \(device.name)", body: summary(names: names, links: links.count, texts: texts.count))
 
-        notify(title: "Sending to \(device.name)", body: summary(files: files, links: links.count, texts: texts.count, skippedFolders: skippedFolders))
+        if folders.isEmpty {
+            if !files.isEmpty { device.sendFiles(files) }
+            return
+        }
+        // Zipping a large folder takes a while, so it happens off the main actor.
+        let staging = outgoingDirectory
+        Task {
+            let zips = await Task.detached { folders.compactMap { Self.zip($0, into: staging) } }.value
+            if zips.count < folders.count {
+                notify(title: "Some folders weren't sent", body: "Nearo couldn't zip them. Check that the folders are still there and readable.")
+            }
+            let all = files + zips
+            if !all.isEmpty { device.sendFiles(all) }
+        }
     }
 
-    private func summary(files: [URL], links: Int, texts: Int, skippedFolders: Int) -> String {
+    private nonisolated static func zipName(for folder: URL) -> String {
+        folder.lastPathComponent + ".zip"
+    }
+
+    /// The phone can't receive folders, so each one is sent as a zip.
+    private nonisolated static func zip(_ folder: URL, into staging: URL) -> URL? {
+        let directory = staging.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let zip = directory.appendingPathComponent(zipName(for: folder))
+        let ditto = Process()
+        ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        // Without --norsrc and --noextattr, ditto adds "._" AppleDouble files that show up on the phone.
+        // No --keepParent: unzip tools already extract into a folder named after the zip.
+        ditto.arguments = ["-c", "-k", "--norsrc", "--noextattr", "--noacl", folder.path, zip.path]
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try ditto.run()
+            ditto.waitUntilExit()
+        } catch {
+            NearoLog("[ShareInbox] Could not zip \(folder.lastPathComponent): \(error)")
+            return nil
+        }
+        guard ditto.terminationStatus == 0 else {
+            NearoLog("[ShareInbox] ditto exited with \(ditto.terminationStatus) zipping \(folder.lastPathComponent)")
+            return nil
+        }
+        return zip
+    }
+
+    private func summary(names: [String], links: Int, texts: Int) -> String {
         var parts: [String] = []
-        if files.count == 1 { parts.append(files[0].lastPathComponent) }
-        if files.count > 1 { parts.append("\(files.count) files") }
+        if names.count == 1 { parts.append(names[0]) }
+        if names.count > 1 { parts.append("\(names.count) files") }
         if links > 0 { parts.append(links == 1 ? "a link" : "\(links) links") }
         if texts > 0 { parts.append(texts == 1 ? "some text" : "\(texts) texts") }
-        var body = parts.formatted(.list(type: .and))
-        if skippedFolders > 0 { body += ". Folders were skipped." }
-        return body
+        return parts.formatted(.list(type: .and))
     }
 
     private func writeOutgoing(_ data: Data, name: String) -> URL? {
