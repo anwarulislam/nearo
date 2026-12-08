@@ -193,6 +193,7 @@ public struct MainWindowView: View {
                         ForEach(DeviceSection.allCases) { destination in
                             sidebarButton(destination.title, icon: destination.icon,
                                           active: appModel.settingsTab == nil && visibleSection == destination,
+                                          beta: destination == .photos || destination == .calls,
                                           count: destination == .notifications ? device.notifications.count : 0) {
                                 select(destination)
                             }
@@ -272,12 +273,19 @@ public struct MainWindowView: View {
     }
 
     private func sidebarButton(_ title: String, icon: WorkspaceIcon, active: Bool = false,
-                               footer: Bool = false, count: Int = 0, action: @escaping () -> Void) -> some View {
+                               footer: Bool = false, beta: Bool = false, count: Int = 0, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 9) {
                 icon.view().foregroundStyle(footer && !active ? Color.secondary : theme.color(.accent))
                 Text(title).fontWeight(active ? .semibold : .regular)
                 Spacer()
+                if beta {
+                    Text("Beta")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(theme.color(.accent))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(theme.color(.accent).opacity(0.12), in: Capsule())
+                }
                 if count > 0 { Text(count, format: .number).font(.caption) }
             }
             .foregroundStyle(.primary)
