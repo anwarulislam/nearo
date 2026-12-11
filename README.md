@@ -20,7 +20,7 @@
 - Transfer files, share clipboard text, browse phone photos, control phone media and ring the phone. The last photo index and previously viewed thumbnails remain available offline for each paired phone. Storage access uses folders the phone grants through KDE Connect. For a phone already authorized for Android wireless debugging, choose ADB under Settings → Devices and enter its address and port. Nearo uses Android platform tools for this connection and can fall back to the phone’s SFTP export.
 - Define commands in the desktop window and run them from a paired phone. Local command definitions run with your desktop account’s permissions.
 - Choose the theme, light or dark appearance and reduced motion in Settings. The desktop and browser share those preferences.
-- On macOS, use the menu bar for phone selection, battery, ringing, clipboard, file sharing and media. Finder mounts phone storage through the system WebDAV client and the selected phone storage connection. The macOS share sheet can send files, links and text. Desktop widgets and Control Center extensions were removed in the Rust migration.
+- On macOS, use the menu bar for phone selection, battery, ringing, clipboard, file sharing and media. Finder mounts phone storage through the system WebDAV client and the selected phone storage connection. Turn on **Settings → Permissions → Finder menu** to send files from Finder’s context menu. The macOS share sheet can send files, links and text. Desktop widgets and Control Center extensions were removed in the Rust migration.
 - Open **Settings → General → Open in browser** for the private loopback workspace. The link’s fragment is a credential. The service authenticates API calls with a bearer token.
 
 The Rust host uses LAN, Bonjour, manual addresses and optional Tailscale for phone connections. Bluetooth call-history import on macOS uses the paired phone’s phone book service. The previous experimental Bluetooth packet listener and optional Apache browser address were retired. Desktop notifications, clipboard, file sharing, phone media controls and the browser workspace are available across platforms. Finder, Apple Shortcuts, Mac playback and volume, and Mac input controls use macOS system services.
@@ -46,7 +46,7 @@ scripts/release.sh
 
 The Debug app appears in `.build/Build/Products/Debug/Nearo.app`. Release packaging writes disk images and updater ZIPs to `dist/`, verifies the app signatures and disk images, and checks each installer against a **5,000,000-byte** limit. Local builds use ad-hoc signing by default. CI builds the Windows ZIP and Linux tarball. A push to `rust` publishes the Windows ZIP and its checksum as a GitHub prerelease. To test macOS locally, run `scripts/dev.sh --build-only`.
 
-The bundled Mac CLI can start a service without a window. See the [service guide](docs/headless-architecture.md) for commands, protocol tests and profile locations.
+The bundled Mac CLI can start a service without a window. Run `/Applications/Nearo.app/Contents/Helpers/nearo widget-status --json` to read paired-device status without launching Nearo. See the [service guide](docs/headless-architecture.md) for commands, protocol tests and profile locations.
 
 ## Credits
 

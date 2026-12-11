@@ -164,6 +164,46 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(result?)
 }
 
+fn widget_status(profile: &str, endpoint: &Endpoint) -> Result<Value> {
+    if let Ok((status, _)) = endpoint.request(&json!({"action":"widgetStatus"})) {
+        return Ok(status);
+    }
+
+    let mut status = json!({"version":1,"devices":[]});
+    if profile != "desktop" {
+        return Ok(status);
+    }
+    let root = dirs::data_local_dir()
+        .ok_or("No application data directory")?
+        .join("Nearo");
+    let host = root.join("Host");
+    let dir = if host.join("identity.json").try_exists()? {
+        host
+    } else {
+        root.join("desktop")
+    };
+    let raw = match fs::read(dir.join("preferences.json")) {
+        Ok(raw) => raw,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(status),
+        Err(error) => return Err(error.into()),
+    };
+    let prefs: Value = serde_json::from_slice(&raw)?;
+    if let Some(paired) = prefs["paired"].as_object() {
+        let primary = prefs["selected_device"]
+            .as_str()
+            .filter(|id| paired.contains_key(*id))
+            .or_else(|| paired.keys().next().map(String::as_str));
+        if let Some(id) = primary {
+            status["primaryDeviceId"] = json!(id);
+        }
+        status["devices"] = json!(paired
+            .iter()
+            .map(|(id, trust)| json!({"id":id,"name":trust["name"],"connected":false,"charging":false}))
+            .collect::<Vec<_>>());
+    }
+    Ok(status)
+}
+
 fn run() -> Result<()> {
     let mut args = Args(env::args().skip(1).collect());
     if args.0.is_empty() || args.0 == ["--help"] {
@@ -176,6 +216,11 @@ fn run() -> Result<()> {
     let endpoint = Endpoint::new(&profile)?;
     let json = args.flag("--json");
     let verb = args.next()?;
+    if verb == "widget-status" && json {
+        args.done()?;
+        println!("{}", widget_status(&profile, &endpoint)?);
+        return Ok(());
+    }
     if verb == "service" {
         return service(&mut args, &profile, &endpoint, json);
     }

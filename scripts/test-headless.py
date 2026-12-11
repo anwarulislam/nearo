@@ -106,6 +106,7 @@ def exercise(a, b):
         return incoming["id"]
 
     connect()
+    assert json.loads(cli(a, "widget-status", "--json").stdout) == {"version": 1, "devices": []}
     assert cli(a, "ring", "--device", bid, check=False).returncode != 0
     assert cli(a, "files", "list", "--device", bid, check=False).returncode != 0
     old = challenge()
@@ -123,8 +124,15 @@ def exercise(a, b):
     assert http(link, "/api/v1/command", {"action": "ring", "device": bid})[0] == 200
     # Each invocation closed its socket or HTTP connection. The session outlives all clients.
     assert status(a)["devices"][0]["status"] == "Connected"
+    summary = json.loads(cli(a, "widget-status", "--json").stdout)
+    assert summary["version"] == 1 and summary["primaryDeviceId"] == bid
+    assert [d["id"] for d in summary["devices"]] == [bid]
+    assert summary["devices"][0]["connected"] is True
     stop(b)
     wait(lambda: status(a)["devices"][0]["status"] == "Offline")
+    device = json.loads(cli(a, "widget-status", "--json").stdout)["devices"][0]
+    assert device["connected"] is False and device["charging"] is False
+    assert "batteryPercent" not in device
     assert cli(a, "ring", "--device", bid, check=False).returncode != 0
     assert json.loads(cli(a, "devices", "--json").stdout) == json.loads(http(link, "/api/v1/devices")[1])
     start(b)

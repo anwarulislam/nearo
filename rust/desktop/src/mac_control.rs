@@ -106,6 +106,42 @@ fn handle(
             return Ok(json!({"stopping":true}));
         }
         "web" => return Ok(json!({"webURL":url})),
+        "widgetStatus" => {
+            let snapshot = state
+                .lock()
+                .unwrap()
+                .snapshot("", "Overview", "", net.port());
+            let devices: Vec<_> = snapshot["devices"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|device| device["status"] != "Nearby")
+                .map(|device| {
+                    let connected = device["online"] == true;
+                    let mut status = json!({
+                        "id":device["id"],"name":device["name"],"connected":connected,
+                        "charging":connected && device["charging"] == true
+                    });
+                    if connected {
+                        if let Some(percent) =
+                            device["battery"].as_i64().filter(|p| (0..=100).contains(p))
+                        {
+                            status["batteryPercent"] = json!(percent);
+                        }
+                    }
+                    status
+                })
+                .collect();
+            let mut response = json!({"version":1});
+            if devices
+                .iter()
+                .any(|device| device["id"] == snapshot["selected"])
+            {
+                response["primaryDeviceId"] = snapshot["selected"].clone();
+            }
+            response["devices"] = json!(devices);
+            return Ok(response);
+        }
         "status" | "devices" => {
             let mut ws = state.lock().unwrap();
             let data = ws.snapshot(id, "Overview", "", net.port());
