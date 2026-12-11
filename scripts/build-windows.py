@@ -31,8 +31,8 @@ def main():
         ["cargo", "metadata", "--locked", "--no-deps", "--format-version=1"], cwd=root
     ))
     version = next(p["version"] for p in metadata["packages"] if p["name"] == "nearo-desktop")
-    if os.environ.get("GITHUB_REF") == "refs/heads/rust":
-        version += "-beta." + os.environ["GITHUB_RUN_NUMBER"]
+    if beta := os.environ.get("NEARO_BETA_NUMBER"):
+        version += "-beta." + beta
     write_icon(root / "target/release/Nearo.ico")
     compiler = shutil.which("ISCC.exe") or Path(os.environ["ProgramFiles(x86)"]) / "Inno Setup 6/ISCC.exe"
     subprocess.run([compiler, f"/DNearoVersion={version}", "scripts/windows.iss"], cwd=root, check=True)

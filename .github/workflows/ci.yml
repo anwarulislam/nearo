@@ -9,21 +9,47 @@ on:
   workflow_dispatch:
 
 jobs:
+  version:
+    name: Resolve the desktop beta version
+    runs-on: ubuntu-latest
+    outputs:
+      target: ${{ steps.beta.outputs.target }}
+      number: ${{ steps.beta.outputs.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: beta
+        run: |
+          set -euo pipefail
+          manifest=rust/desktop/Cargo.toml
+          target=$(awk -F'"' '/^version =/ { print $2; exit }' "$manifest")
+          [[ "$target" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # Start at Beta 1 when the target changes. Reruns retain the same version.
+          start=$(git log --first-parent -1 --format=%H -G '^version =' -- "$manifest")
+          count=$(git rev-list --first-parent --count "$start..HEAD")
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          echo "number=$((count + 1))" >> "$GITHUB_OUTPUT"
   windows:
+    needs: version
     uses: ./.github/workflows/desktop-packages.yml
     permissions:
       contents: read
     with:
       revision: ${{ github.sha }}
+      beta_number: ${{ needs.version.outputs.number }}
       runners: '["windows-latest"]'
   linux:
+    needs: version
     uses: ./.github/workflows/desktop-packages.yml
     permissions:
       contents: read
     with:
       revision: ${{ github.sha }}
+      beta_number: ${{ needs.version.outputs.number }}
       runners: '["ubuntu-24.04"]'
   macos:
+    needs: version
     name: Build & Verify (macOS)
     runs-on: macos-26
 
@@ -43,7 +69,9 @@ jobs:
         run: python3 scripts/test-headless.py
 
       - name: Build and verify the Apple Silicon disk image
-        run: scripts/release.sh --beta "$GITHUB_RUN_NUMBER" arm64
+        env:
+          BETA_NUMBER: ${{ needs.version.outputs.number }}
+        run: scripts/release.sh --beta "$BETA_NUMBER" arm64
 
       - uses: actions/upload-artifact@v4
         with:
@@ -53,12 +81,15 @@ jobs:
 
   desktop-beta:
     name: Publish desktop beta
-    needs: [windows, macos, linux]
+    needs: [version, windows, macos, linux]
     if: github.event_name == 'push' && github.ref == 'refs/heads/rust' && !github.event.deleted
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           pattern: Nearo-*
@@ -66,12 +97,23 @@ jobs:
       - name: Publish the three desktop packages
         env:
           GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ needs.version.outputs.target }}
+          BETA_NUMBER: ${{ needs.version.outputs.number }}
         run: |
           set -euo pipefail
-          tag="desktop-beta-${GITHUB_RUN_NUMBER}-${GITHUB_SHA:0:7}"
-          assets=(Nearo-Setup.exe Nearo-*-AppleSilicon.dmg Nearo-Linux.tar.gz)
-          [[ ${#assets[@]} == 3 ]]
+          tag="v$TARGET-beta.$BETA_NUMBER"
+          title="Nearo $TARGET Beta $BETA_NUMBER"
+          assets=(Nearo-Setup.exe "Nearo-$TARGET-beta.$BETA_NUMBER-AppleSilicon.dmg" Nearo-Linux.tar.gz)
           {
+            echo "This is a preview of Nearo $TARGET for Windows, macOS, and Linux."
+            echo
+            notes="docs/releases/${tag#v}.md"
+            if [[ -f "$notes" ]]; then
+              cat "$notes"
+              echo
+            fi
+            echo '### Downloads'
+            echo
             echo '- **Windows x64** — Run `Nearo-Setup.exe`. Open Nearo from Start, then run `nearo status` in a new terminal.'
             echo '- **macOS 15+ on Apple Silicon** — Open the DMG and drag Nearo into Applications. This beta is ad-hoc signed.'
             echo '- **Linux x86-64** — Extract `Nearo-Linux.tar.gz` and run `./nearo-desktop`. Built on Ubuntu 24.04 with WebKitGTK 4.1.'
@@ -87,7 +129,7 @@ jobs:
             if [[ "$draft" != true ]]; then exit 0; fi
           else
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "Nearo Desktop Beta $GITHUB_RUN_NUMBER" --draft --prerelease \
+              --title "$title" --draft --prerelease \
               --notes-file "$RUNNER_TEMP/beta.md"
           fi
           gh release upload "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
