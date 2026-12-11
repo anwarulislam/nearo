@@ -12,6 +12,11 @@ extern "C" {
     fn nearo_login_item(value: i32) -> i32;
     fn nearo_request_permission(kind: i32);
     fn nearo_ax_trusted() -> bool;
+    fn nearo_finder_enabled() -> bool;
+    fn nearo_finder_settings();
+}
+pub fn finder_enabled() -> bool {
+    unsafe { nearo_finder_enabled() }
 }
 pub fn login() -> bool {
     unsafe { nearo_login_item(-1) == 1 }
@@ -32,6 +37,10 @@ pub fn permission(key: &str) -> Result<()> {
     let kind = match key {
         "accessibilityPermission" => 1,
         "notificationsPermission" => 2,
+        "finderPermission" => {
+            unsafe { nearo_finder_settings() };
+            return Ok(());
+        }
         _ => return Err("Unknown permission".into()),
     };
     unsafe {

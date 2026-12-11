@@ -29,29 +29,35 @@ fn app() -> Result<PathBuf> {
         .ok_or_else(|| "Open the installed Nearo app to check for updates".into())
 }
 fn download(url: &str, limit: u64, path: &Path) -> Result<()> {
-    let status = Command::new("/usr/bin/curl")
-        .args([
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--location",
-            "--proto",
-            "=https",
-            "--proto-redir",
-            "=https",
-            "--max-time",
-            "90",
-            "--max-filesize",
-            &limit.to_string(),
-            "--output",
-        ])
-        .arg(path)
-        .arg(url)
-        .status()?;
-    if !status.success() || fs::metadata(path)?.len() > limit {
-        return Err("Could not download the Nearo release".into());
+    for attempt in 0..2 {
+        let status = Command::new("/usr/bin/curl")
+            .args([
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--location",
+                "--proto",
+                "=https",
+                "--proto-redir",
+                "=https",
+                "--max-time",
+                "90",
+                "--max-filesize",
+                &limit.to_string(),
+                "--output",
+            ])
+            .arg(path)
+            .arg(url)
+            .status()?;
+        if status.success() && fs::metadata(path)?.len() <= limit {
+            return Ok(());
+        }
+        // A new request writes the whole file after an interrupted transfer.
+        if attempt != 0 || !matches!(status.code(), Some(18 | 28 | 55 | 56 | 92)) {
+            break;
+        }
     }
-    Ok(())
+    Err("Could not download the Nearo release".into())
 }
 struct Release {
     version: String,

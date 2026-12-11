@@ -229,7 +229,6 @@ function sidebar() {
     "collapse"
   )}</div>
         <div class="section-label">My devices</div>${rows(devices.filter((p) => p.status !== "Nearby"))}
-        ${nearby.length ? '<div class="section-label mt">Nearby</div>' + rows(nearby) : ""}
         ${
           d.id && d.status !== "Nearby"
             ? `<div class="navgroup"><div class="section-label">${esc(d.name)}</div>${Object.entries(sections).filter(([page]) => hasPage(page))
@@ -240,12 +239,13 @@ function sidebar() {
                     }>${icon(glyph)}<span>${name}</span>${
                       name === "Notifications" && d.notifications
                         ? `<small class="count">${d.notifications}</small>`
-                        : ""
+                        : ["Photos", "Calls"].includes(name) ? '<small class="nav-beta">Beta</small>' : ""
                     }</button>`
                 )
                 .join("")}</div>`
             : ""
         }
+        ${nearby.length ? '<div class="section-label mt">Nearby</div>' + rows(nearby) : ""}
         <div class="sidebar-bottom"><button class="nav" data-action="connect">${icon(
           "plus"
         )}<span>Connect a device</span></button><button class="nav ${
@@ -264,7 +264,7 @@ function toolbar() {
   )}</small></div></div>
         <div class="top-actions">${prompt ? search(prompt) : ""}${
           d.id && state.page !== "Settings"
-            ? `${ib("Ring phone", "ring", "ring", !d.online)}${ib(
+            ? `${ib("Ring phone", "bell", "ring", !d.online)}${ib(
                 "Share clipboard",
                 "clipboard",
                 "clipboard",
@@ -300,7 +300,7 @@ function overview() {
   const t = info.threads?.[0],
     media = info.media || {};
   const quick = [
-    ["Ring", "ring", "ring"],
+    ["Ring", "bell", "ring"],
     ["Clipboard", "clipboard", "clipboard"],
     ["Send Files", "send", "sendFiles"],
     ...(!snapshot.platform || snapshot.platform === "macos" ? [["Phone Drive", "drive", info.drive === "Mounted" ? "finder" : "files"]] : []),
@@ -741,6 +741,7 @@ function settings() {
   const s = snapshot.settings;
   if (!s) return empty("Loading settings…");
   const tabs = snapshot.platform ? {General: "settings", Themes: "sun", Devices: "phone", About: "nearby"} : { General: "settings", Themes: "sun", Devices: "phone", Files: "folder", Permissions: "shield", About: "nearby" };
+  if (snapshot.platform === "macos" && window.nearoApp) tabs.Permissions = "shield";
   let body;
   switch (state.tab) {
     case "General":
@@ -750,7 +751,9 @@ function settings() {
           group("Identity", pref("Device ID", esc(s.identity)) + pref("Certificate", esc(s.fingerprint)) + pref("Listening on", esc(s.port)));
         body += group("Notifications",toggle("Copy verification codes automatically","copyCodes",s.copyCodes));
         if (snapshot.platform==="macos" && window.nearoApp) body += group("This Mac",toggle("Open at login","login",s.login) + toggle("Lock this Mac when your phone leaves","awayLock",s.awayLock) + toggle("Mount connected phones in Finder","mount",s.mount) + toggle("Share Apple Shortcuts with paired phones","shortcuts",s.shortcuts) + toggle("Show incoming calls in a floating card","callCard",s.callCard) + toggle("Pause media during calls","pauseCalls",s.pauseCalls));
-        if (snapshot.platform==="macos" && window.nearoApp) body += group("Permissions",pref("Notifications",button("Allow…","bell","permission","notificationsPermission")) + pref("Accessibility",s.accessibility ? "Allowed" : button("Allow…","settings","permission","accessibilityPermission")));
+        body += group("Remote Input",
+          selectPref("Release pointer modifier", "unlockModifier", snapshot.unlockModifier, ["Alt", "Control", "Meta", "Control-Alt", "Meta-Shift"]) +
+          selectPref("Release pointer key", "unlockKey", snapshot.unlockKey, Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")));
         if (window.nearoApp) body += group("Browser workspace",button("Open in browser","link","openBrowser"));
         break;
       }
@@ -824,9 +827,11 @@ function settings() {
               s.accessibility
                 ? "Allowed"
                 : button("Allow…", "settings", "permission", "accessibilityPermission")
-            )
-        ) +
-        group("Presenter", pref("Laser pointer", button("Show test pointer", null, "permission", "pointer")));
+            ) +
+            (snapshot.platform === "macos" ? pref("Finder menu", (s.finderMenu ? "Enabled · " : "") +
+              button("Open settings…", "settings", "permission", "finderPermission")) : "")
+        );
+      if (!snapshot.platform) body += group("Presenter", pref("Laser pointer", button("Show test pointer", null, "permission", "pointer")));
       break;
     case "About":
       body = group(
@@ -895,7 +900,7 @@ function renderMenu() {
         <small>${dot(d.online)} ${esc(d.status)} ${d.battery!=null ? icon("battery")+" "+esc(d.battery)+"%" : ""} ${esc(d.network)}</small></button></div>`;
     } else html += control("No Devices","phone","menuDevices","Open KDE Connect on your phone to pair.");
     if (d.online) {
-      html += `<div class="menu-grid">${control("Ring","ring","ring","",true)}${control("Clipboard","clipboard","menuClipboard","",true)}${control("Send Files","send","sendFiles")}<div class="media-tile"><button data-action="menuMedia" aria-label="Now Playing"><span class="menu-art">${media.artwork ? img(imagePath("artwork",media.artwork)) : icon("note")}</span><strong>${esc(media.title || "Not Playing")}</strong><small>${esc(media.artist)}</small></button>${transport()}</div></div>`;
+      html += `<div class="menu-grid">${control("Ring " + d.name,"bell","ring","",true)}${control("Clipboard","clipboard","menuClipboard","",true)}${control("Send Files","send","sendFiles")}<div class="media-tile"><button data-action="menuMedia" aria-label="Now Playing"><span class="menu-art">${media.artwork ? img(imagePath("artwork",media.artwork)) : icon("note")}</span><strong>${esc(media.title || "Not Playing")}</strong><small>${esc(media.artist)}</small></button>${transport()}</div></div>`;
       if (d.canLock) html += control("Lock","lock","lock");
     }
     if (nearby.length) html += `<section class="menu-nearby"><small>Nearby</small>${nearby.map(p=>`<div>${icon("phone")}<span>${esc(p.name)}</span>${p.awaiting ? esc(p.pairCode) : button("Pair",null,"menuPair",p.id)}</div>`).join("")}</section>`;
@@ -1166,7 +1171,14 @@ function preview(id) {
 }
 function remoteInput() {
   const device = d.id, generation = d.generation, pairing = d.pairing;
-  dialog("Remote Input", '<button type="button" class="remote-pad" id="remote-pad">Click to control the phone pointer</button><p>Press Escape or Option-X to release the pointer.</p>' +
+  const unlockModifier = snapshot.unlockModifier || "Alt";
+  const unlockKey = snapshot.unlockKey || "X";
+  const modifiers = unlockModifier.split("-");
+  const shortcut = modifiers.map(modifier => snapshot.platform === "macos"
+    ? ({Alt:"Option", Meta:"Command"}[modifier] || modifier)
+    : modifier).join(" + ") + " + " + unlockKey;
+  dialog("Remote Input", '<button type="button" class="remote-pad" id="remote-pad">Click to control the phone pointer</button>' +
+    `<p>Press Escape or ${esc(shortcut)} to release the pointer.</p>` +
     field("Send text","text",""), "Send text", v => send({key:v.text}));
   const pad = $("remote-pad"), modal = $("modal");
   async function send(body) {
@@ -1202,8 +1214,15 @@ function remoteInput() {
   document.addEventListener("keydown",e=>{
     if (!locked()) return;
     e.preventDefault();
-    if (e.key === "Escape" || (e.altKey && e.code === "KeyX")) { release(); return; }
-    const key=special[e.key] ? {specialKey:special[e.key]} : e.key.length===1 ? {key:e.key} : null;
+    const code = /^(?:Key|Digit|Numpad)([A-Z0-9])$/.exec(e.code)?.[1];
+    if (e.key === "Escape" || (
+      code === unlockKey && e.altKey === modifiers.includes("Alt") &&
+      e.ctrlKey === modifiers.includes("Control") && e.metaKey === modifiers.includes("Meta") &&
+      e.shiftKey === modifiers.includes("Shift")
+    )) { release(); return; }
+    const specialKey = e.code === "NumpadEnter" ? 12 : special[e.key];
+    const text = (e.altKey || e.ctrlKey || e.metaKey) && code ? code.toLowerCase() : e.key;
+    const key = specialKey ? {specialKey} : text.length === 1 ? {key:text} : null;
     if (key) report({...key,ctrl:e.ctrlKey,alt:e.altKey,shift:e.shiftKey,super:e.metaKey});
   },options);
 }

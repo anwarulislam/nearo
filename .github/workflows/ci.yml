@@ -9,24 +9,54 @@ on:
   workflow_dispatch:
 
 jobs:
-  portable:
+  windows:
     uses: ./.github/workflows/desktop-packages.yml
+    permissions:
+      contents: read
     with:
       revision: ${{ github.sha }}
-  build:
+      runners: '["windows-latest"]'
+  linux:
+    uses: ./.github/workflows/desktop-packages.yml
+    permissions:
+      contents: read
+    with:
+      revision: ${{ github.sha }}
+      runners: '["ubuntu-24.04"]'
+  windows-beta:
+    name: Publish Windows beta
+    needs: windows
+    if: github.event_name == 'push' && github.ref == 'refs/heads/rust' && !github.event.deleted
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nearo-Windows
+      - name: Publish Windows ZIP and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="windows-beta-${GITHUB_RUN_NUMBER}-${GITHUB_SHA:0:7}"
+          sha256sum Nearo-Windows.zip > Nearo-Windows.zip.sha256
+          if draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
+            if [[ "$draft" != true ]]; then exit 0; fi
+          else
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Nearo Windows Beta $GITHUB_RUN_NUMBER" --draft --prerelease \
+              --notes "Windows beta built from commit $GITHUB_SHA. Extract Nearo-Windows.zip and run nearo-desktop.exe."
+          fi
+          gh release upload "$tag" Nearo-Windows.zip Nearo-Windows.zip.sha256 --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+  macos:
     name: Build & Verify (macOS)
     runs-on: macos-26
-
-    strategy:
-      matrix:
-        arch: [arm64, x86_64]
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
-      - name: Install Rust targets for the Mac builds
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       - name: Select Xcode
         run: |
@@ -34,12 +64,10 @@ jobs:
           xcodebuild -version
 
       - name: Test the Rust phone core and CLI
-        if: matrix.arch == 'arm64'
         run: cargo test --workspace --locked
 
       - name: Test isolated phone sessions
-        if: matrix.arch == 'arm64'
         run: python3 scripts/test-headless.py
 
       - name: Build and verify the Mac app
-        run: scripts/build-mac.sh Release "${{ matrix.arch }}" "$RUNNER_TEMP/Nearo.app"
+        run: scripts/build-mac.sh Release arm64 "$RUNNER_TEMP/Nearo.app"

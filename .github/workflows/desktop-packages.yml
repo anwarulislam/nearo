@@ -6,6 +6,9 @@ on:
       revision:
         required: true
         type: string
+      runners:
+        type: string
+        default: '["windows-latest", "ubuntu-24.04"]'
 
 permissions:
   contents: read
@@ -16,7 +19,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [windows-latest, ubuntu-24.04]
+        os: ${{ fromJSON(inputs.runners) }}
     steps:
       - uses: actions/checkout@v4
         with:

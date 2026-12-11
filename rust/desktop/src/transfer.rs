@@ -274,6 +274,9 @@ impl Network {
                     size,
                     true,
                 );
+                drop(state);
+                #[cfg(target_os = "macos")]
+                crate::mac_notices::received_file(&saved);
                 Ok(())
             }
             .await;
