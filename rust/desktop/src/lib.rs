@@ -1,3 +1,4 @@
+mod demo;
 mod discovery;
 // Shared phone host and web workspace for Nearo desktop apps.
 mod gui;

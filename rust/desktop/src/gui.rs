@@ -41,9 +41,31 @@ pub fn run() -> profile::Result<()> {
     let mut explicit = false;
     let mut browser = false;
     let mut local = false;
+    let mut demo = false;
+    let mut demo_page = "Overview";
+    #[cfg(target_os = "macos")]
+    if std::env::current_exe()?
+        .parent()
+        .and_then(|p| p.parent())
+        .and_then(|p| plist::Value::from_file(p.join("Info.plist")).ok())
+        .and_then(|p| p.as_dictionary()?.get("NearoDemoData")?.as_boolean())
+        == Some(true)
+    {
+        demo = true;
+    }
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--browser") => browser = true,
+            Some("--demo" | "-NearoDemoData") => demo = true,
+            Some("--demo-section" | "-NearoDemoSection") => {
+                let section = args.next().ok_or("Missing demo section")?;
+                demo_page = crate::demo::PAGES
+                    .iter()
+                    .copied()
+                    .find(|p| section.to_str().is_some_and(|s| s.eq_ignore_ascii_case(p)))
+                    .ok_or("Unknown demo section")?;
+                demo = true;
+            }
             #[cfg(target_os = "macos")]
             Some("--serve") => {
                 browser = true;
@@ -65,7 +87,7 @@ pub fn run() -> profile::Result<()> {
             }
             Some("--help" | "-h") => {
                 println!(
-                    "Usage: nearo-desktop [--browser] [--local-only] [--profile-dir DIRECTORY]"
+                    "Usage: nearo-desktop [--browser] [--demo] [--demo-section SECTION] [--local-only] [--profile-dir DIRECTORY]"
                 );
                 return Ok(());
             }
@@ -83,7 +105,23 @@ pub fn run() -> profile::Result<()> {
     #[cfg(not(target_os = "macos"))]
     let shipping = false;
     let rt = tokio::runtime::Runtime::new()?;
-    let webview_data = dir.join("webview");
+    if demo {
+        let url = rt.block_on(crate::demo::serve(demo_page))?;
+        if browser {
+            println!("{url}");
+            return rt.block_on(std::future::pending());
+        }
+        return open_window(
+            url,
+            None,
+            rt,
+            false,
+            #[cfg(target_os = "macos")]
+            Box::new(|| true),
+            Box::new(|_| Err("This action requires a live workspace.".into())),
+        );
+    }
+    let webview_data = Some(dir.join("webview"));
     #[cfg(target_os = "macos")]
     if shipping && !browser && !local {
         use nearo_service::control::Endpoint;
@@ -238,7 +276,7 @@ fn start(
 type Edit = Box<dyn Fn(&serde_json::Value) -> profile::Result<()> + Send + Sync>;
 fn open_window(
     url: String,
-    webview_data: std::path::PathBuf,
+    webview_data: Option<std::path::PathBuf>,
     rt: tokio::runtime::Runtime,
     shipping: bool,
     #[cfg(target_os = "macos")] connected: Box<dyn Fn() -> bool + Send>,
@@ -304,10 +342,12 @@ fn open_window(
         });
     }
     let origin = url.split('#').next().unwrap().to_owned();
-    let mut context = WebContext::new(Some(webview_data));
+    let demo = webview_data.is_none();
+    let mut context = WebContext::new(webview_data);
     let local_origin = origin.clone();
     let browser_url = url.clone();
     let builder = WebViewBuilder::new_with_web_context(&mut context)
+        .with_incognito(demo)
         .with_initialization_script("window.nearoApp=true")
         .with_ipc_handler(move |request| {
             if request.uri().to_string().split('#').next() != Some(local_origin.as_str()) {

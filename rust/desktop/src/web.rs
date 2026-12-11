@@ -23,22 +23,19 @@ use uuid::Uuid;
 pub(crate) struct Web {
     shared: Shared,
     network: Arc<Network>,
-    authority: String,
-    token: String,
+    access: Access,
     uploads: Arc<tokio::sync::Semaphore>,
     images: Arc<tokio::sync::Semaphore>,
 }
 
 pub async fn serve(shared: Shared, network: Arc<Network>) -> Result<(String, Web)> {
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
-    let authority = listener.local_addr()?.to_string();
-    let token = Uuid::new_v4().simple().to_string();
-    let address = format!("http://{authority}/#{token}");
+    let access = Access::new(listener.local_addr()?);
+    let address = access.url();
     let web = Web {
         shared,
         network,
-        authority,
-        token,
+        access,
         uploads: Arc::new(tokio::sync::Semaphore::new(4)),
         images: Arc::new(tokio::sync::Semaphore::new(3)),
     };
@@ -75,26 +72,48 @@ impl Web {
             session.photos.clone().ok_or("Refresh the photo library")?,
         ))
     }
-    fn authorized(&self, headers: &HeaderMap) -> bool {
+}
+
+#[derive(Clone)]
+pub(crate) struct Access {
+    authority: String,
+    token: String,
+}
+
+impl Access {
+    pub(crate) fn new(addr: SocketAddr) -> Self {
+        Self {
+            authority: addr.to_string(),
+            token: Uuid::new_v4().simple().to_string(),
+        }
+    }
+    pub(crate) fn url(&self) -> String {
+        format!("http://{}/#{}", self.authority, self.token)
+    }
+    pub(crate) fn authorized(&self, headers: &HeaderMap) -> bool {
         headers
             .get(header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.strip_prefix("Bearer "))
             == Some(self.token.as_str())
     }
-    fn same_origin(&self, headers: &HeaderMap) -> bool {
+    pub(crate) fn same_origin(&self, headers: &HeaderMap) -> bool {
         headers.get(header::ORIGIN).and_then(|v| v.to_str().ok())
             == Some(&format!("http://{}", self.authority))
     }
-    fn allowed(&self, h: &HeaderMap) -> bool {
+    pub(crate) fn allowed(&self, h: &HeaderMap) -> bool {
         h.get(header::HOST).and_then(|v| v.to_str().ok()) == Some(self.authority.as_str())
     }
 }
 async fn asset(State(app): State<Web>, headers: HeaderMap, uri: Uri) -> Response {
-    if !app.allowed(&headers) {
+    if !app.access.allowed(&headers) {
         return error(StatusCode::FORBIDDEN, "Invalid host");
     }
-    let (mime, bytes): (&str, &'static [u8]) = match uri.path() {
+    workspace_asset(uri.path())
+}
+
+pub(crate) fn workspace_asset(path: &str) -> Response {
+    let (mime, bytes): (&str, &'static [u8]) = match path {
         "/" | "/menu" => (
             "text/html; charset=utf-8",
             include_bytes!("../../../Nearo/Web/NearoWeb.html"),
@@ -133,10 +152,10 @@ async fn api(
     headers: HeaderMap,
     bytes: Bytes,
 ) -> Response {
-    if !app.allowed(&headers) {
+    if !app.access.allowed(&headers) {
         return error(StatusCode::FORBIDDEN, "Invalid host");
     }
-    if !app.authorized(&headers) {
+    if !app.access.authorized(&headers) {
         return error(StatusCode::UNAUTHORIZED, "Open the private link from Nearo");
     }
     if method == Method::GET {
@@ -149,7 +168,7 @@ async fn api(
         ))
         .into_response();
     }
-    if !app.same_origin(&headers)
+    if !app.access.same_origin(&headers)
         || headers
             .get(header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
@@ -377,7 +396,7 @@ async fn image(
     Query(q): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
-    if !app.allowed(&headers) || !app.authorized(&headers) {
+    if !app.access.allowed(&headers) || !app.access.authorized(&headers) {
         return error(StatusCode::UNAUTHORIZED, "Open the private Nearo workspace");
     }
     let result: Result<Vec<u8>> = async {
@@ -450,7 +469,10 @@ async fn upload(
 ) -> Response {
     use futures_util::StreamExt;
     use tokio::io::AsyncWriteExt;
-    if !app.allowed(&headers) || !app.same_origin(&headers) || !app.authorized(&headers) {
+    if !app.access.allowed(&headers)
+        || !app.access.same_origin(&headers)
+        || !app.access.authorized(&headers)
+    {
         return error(StatusCode::FORBIDDEN, "Use the private Nearo workspace");
     }
     let Ok(_permit) = app.uploads.try_acquire() else {
@@ -537,7 +559,7 @@ async fn storage(
     Query(q): Query<HashMap<String, String>>,
     headers: HeaderMap,
 ) -> Response {
-    if !app.allowed(&headers) || !app.authorized(&headers) {
+    if !app.access.allowed(&headers) || !app.access.authorized(&headers) {
         return error(StatusCode::UNAUTHORIZED, "Open the private Nearo workspace");
     }
     let id = q.get("device").map(String::as_str).unwrap_or("");
@@ -560,10 +582,10 @@ async fn storage(
     }
 }
 async fn service_status(State(app): State<Web>, uri: Uri, headers: HeaderMap) -> Response {
-    if !app.allowed(&headers) {
+    if !app.access.allowed(&headers) {
         return error(StatusCode::FORBIDDEN, "Invalid host");
     }
-    if !app.authorized(&headers) {
+    if !app.access.authorized(&headers) {
         return error(StatusCode::UNAUTHORIZED, "Open the private Nearo workspace");
     }
     let mut ws = app.shared.lock().unwrap();
@@ -578,10 +600,10 @@ async fn service_action(
     headers: HeaderMap,
     Json(arg): Json<Value>,
 ) -> Response {
-    if !app.allowed(&headers) || !app.same_origin(&headers) {
+    if !app.access.allowed(&headers) || !app.access.same_origin(&headers) {
         return error(StatusCode::FORBIDDEN, "Invalid origin");
     }
-    if !app.authorized(&headers) {
+    if !app.access.authorized(&headers) {
         return error(StatusCode::UNAUTHORIZED, "Open the private Nearo workspace");
     }
     let mut ws = app.shared.lock().unwrap();
