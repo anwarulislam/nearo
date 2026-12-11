@@ -32,7 +32,8 @@ if [[ ${1:-} == --beta ]]; then
     echo "Usage: scripts/release.sh --beta BUILD_NUMBER [arm64]" >&2; exit 2
   fi
   [[ $2 == <1-> ]] || { echo "Expected a positive beta build number" >&2; exit 2; }
-  export NEARO_BUILD_NUMBER="$2"
+  export NEARO_BETA_NUMBER="$2"
+  export NEARO_BUILD_NUMBER="${GITHUB_RUN_NUMBER:-$2}"
   VERSION="$VERSION-beta.$2"
   dmg_prefix="Nearo-$VERSION"
 fi

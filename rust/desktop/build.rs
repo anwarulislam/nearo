@@ -1,4 +1,14 @@
 fn main() {
+    println!("cargo:rerun-if-env-changed=NEARO_BETA_NUMBER");
+    let mut version = std::env::var("CARGO_PKG_VERSION").unwrap();
+    if let Ok(number) = std::env::var("NEARO_BETA_NUMBER") {
+        if !number.is_empty() {
+            let beta = number.parse::<u32>().expect("invalid beta number");
+            assert!(beta > 0, "expected a positive beta number");
+            version.push_str(&format!("-beta.{beta}"));
+        }
+    }
+    println!("cargo:rustc-env=NEARO_DISPLAY_VERSION={version}");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rerun-if-changed=macos/status.m");
         println!("cargo:rerun-if-changed=macos/bluetooth.m");

@@ -6,6 +6,9 @@ on:
       revision:
         required: true
         type: string
+      beta_number:
+        type: string
+        default: ''
       runners:
         type: string
         default: '["windows-latest", "ubuntu-24.04"]'
@@ -17,6 +20,8 @@ jobs:
   portable:
     name: Rust desktop (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    env:
+      NEARO_BETA_NUMBER: ${{ inputs.beta_number }}
     strategy:
       matrix:
         os: ${{ fromJSON(inputs.runners) }}

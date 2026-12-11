@@ -111,7 +111,7 @@ impl Demo {
             appearance: "system".into(),
             drive: "Mounted",
             initial_page: page.to_owned(),
-            settings: json!({"mac":"Studio Mac","paired":paired,"version":env!("CARGO_PKG_VERSION"),
+            settings: json!({"mac":"Studio Mac","paired":paired,"version":env!("NEARO_DISPLAY_VERSION"),
                 "identity":"demo-computer","fingerprint":"Demo certificate","port":1716,
                 "shortcuts":false,"mount":true,"callCard":true,"pauseCalls":true,"unlockKey":"X","unlockModifier":"Alt"}),
         })

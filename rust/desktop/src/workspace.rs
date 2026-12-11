@@ -820,7 +820,7 @@ impl Workspace {
         if page == "Settings" {
             state["themeOptions"] = json!(theme::THEMES.iter().map(|t| t.0).collect::<Vec<_>>());
             state["themePalettes"] = palettes;
-            state["settings"] = json!({"mac":self.identity()["deviceName"],"identity":self.profile.identity.id,"fingerprint":fingerprint(&self.profile.identity.cert),"port":port,"version":env!("CARGO_PKG_VERSION"),"autoUpdate":prefs.auto_update.unwrap_or(true),"copyCodes":prefs.copy_codes,"shortcuts":prefs.shortcuts,"pauseCalls":prefs.pause_calls.unwrap_or(true),"callCard":prefs.call_card.unwrap_or(true),"tailscale":prefs.tailscale,"reduceMotion":prefs.reduce_motion,
+            state["settings"] = json!({"mac":self.identity()["deviceName"],"identity":self.profile.identity.id,"fingerprint":fingerprint(&self.profile.identity.cert),"port":port,"version":env!("NEARO_DISPLAY_VERSION"),"autoUpdate":prefs.auto_update.unwrap_or(true),"copyCodes":prefs.copy_codes,"shortcuts":prefs.shortcuts,"pauseCalls":prefs.pause_calls.unwrap_or(true),"callCard":prefs.call_card.unwrap_or(true),"tailscale":prefs.tailscale,"reduceMotion":prefs.reduce_motion,
                 "paired":prefs.paired.iter().map(|(id,p)|json!({"id":id,"name":p.name,"type":p.kind,"method":if p.use_adb{"adb"}else{"sftp"},"adb":p.adb,"receiveFolder":p.receive_folder,"clipboard":p.clipboard,"notifications":p.notifications,"paired":p.since})).collect::<Vec<_>>()});
             #[cfg(target_os = "macos")]
             {
