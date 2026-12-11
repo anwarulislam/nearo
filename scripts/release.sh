@@ -4,6 +4,7 @@
 #
 #   scripts/release.sh            build both DMGs into dist/
 #   scripts/release.sh --beta N   build DMGs and ZIPs for beta build N
+#   scripts/release.sh --beta N arm64   package only the Apple Silicon beta
 #   scripts/release.sh --publish  also create the GitHub release for this version
 #
 # The version comes from the desktop Cargo package. Release notes
@@ -23,8 +24,14 @@ trap 'rm -rf "$BUILD"' EXIT
 VERSION=$(awk -F'"' '/^version =/ {print $2;exit}' rust/desktop/Cargo.toml)
 MIN_MACOS=$(plutil -extract LSMinimumSystemVersion raw Nearo/Info.plist)
 dmg_prefix=Nearo
+builds=("arm64 AppleSilicon" "x86_64 Intel")
 if [[ ${1:-} == --beta ]]; then
-  [[ $# == 2 && $2 == <1-> ]] || { echo "Usage: scripts/release.sh --beta BUILD_NUMBER" >&2; exit 2; }
+  if [[ $# == 3 && ${3:-} == arm64 ]]; then
+    builds=("arm64 AppleSilicon")
+  elif [[ $# != 2 ]]; then
+    echo "Usage: scripts/release.sh --beta BUILD_NUMBER [arm64]" >&2; exit 2
+  fi
+  [[ $2 == <1-> ]] || { echo "Expected a positive beta build number" >&2; exit 2; }
   export NEARO_BUILD_NUMBER="$2"
   VERSION="$VERSION-beta.$2"
   dmg_prefix="Nearo-$VERSION"
@@ -49,7 +56,8 @@ run_hdiutil() {
 }
 
 # arch   label (used in the file name)
-for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
+assets=()
+for pair in "${builds[@]}"; do
   arch=${pair%% *}
   label=${pair##* }
   derived="$BUILD/$arch"
@@ -82,10 +90,10 @@ for pair in "arm64 AppleSilicon" "x86_64 Intel"; do
   fi
   echo "    $(basename "$dmg")  $(du -h "$dmg" | cut -f1 | xargs)"
   echo "    $(basename "$zip")  $(du -h "$zip" | cut -f1 | xargs)"
+  assets+=("${dmg:t}" "${zip:t}")
 done
 
 echo "\n==> SHA-256"
-assets=("$dmg_prefix-AppleSilicon.dmg" "$dmg_prefix-Intel.dmg" Nearo-$VERSION-AppleSilicon.zip Nearo-$VERSION-Intel.zip)
 (cd "$DIST" && shasum -a 256 $assets | tee "SHA256SUMS-$VERSION.txt")
 
 if [[ "${1:-}" == "--publish" ]]; then

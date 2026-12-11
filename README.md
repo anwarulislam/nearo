@@ -44,7 +44,7 @@ scripts/dev.sh --build-only
 scripts/release.sh
 ```
 
-The Debug app appears in `.build/Build/Products/Debug/Nearo.app`. Release packaging writes disk images and updater ZIPs to `dist/`, verifies the app signatures and disk images, and checks each installer against a **5,000,000-byte** limit. Local builds use ad-hoc signing by default. CI builds the Windows installer and Linux tarball. A push to `rust` publishes only `Nearo-Setup.exe` as a GitHub prerelease, with its SHA-256 digest in the release notes.
+The Debug app appears in `.build/Build/Products/Debug/Nearo.app`. Release packaging writes disk images and updater ZIPs to `dist/`, verifies the app signatures and disk images, and checks each installer against a **5,000,000-byte** limit. Local builds use ad-hoc signing by default. Each push to `rust` publishes a GitHub prerelease after the Windows, macOS and Linux CI jobs succeed. It includes the Windows x64 installer, an Apple Silicon disk image for macOS 15 or later, and a Linux x86-64 tarball built on Ubuntu 24.04. The release notes include SHA-256 digests for all three downloads.
 
 On Windows, install Inno Setup 6.3 or newer and Python 3, then build the installer in `dist/` with these commands.
 
