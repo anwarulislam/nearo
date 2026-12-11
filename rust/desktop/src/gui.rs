@@ -336,6 +336,7 @@ fn open_window(
                             | "mount"
                             | "notificationsPermission"
                             | "accessibilityPermission"
+                            | "finderPermission"
                     )
                 );
             if !local_setting

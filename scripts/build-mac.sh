@@ -66,6 +66,14 @@ if [[ -f rust/desktop/macos/share.m ]]; then
     -e _NSExtensionMain rust/desktop/macos/share.m -o "$ext/MacOS/NearoShare"
   codesign "${sign[@]}" --entitlements NearoShare/share.entitlements "$contents/PlugIns/NearoShare.appex"
 fi
+ext="$contents/PlugIns/NearoFinder.appex"
+mkdir -p "$ext/Contents/MacOS"
+cp NearoFinder/Info.plist "$ext/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "${NEARO_BUILD_NUMBER:-3}" "$ext/Contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string "$version" "$ext/Contents/Info.plist"
+xcrun clang -arch "$arch" -mmacosx-version-min=15.0 -fobjc-arc -Os -fapplication-extension -framework Cocoa -framework FinderSync \
+  -e _NSExtensionMain rust/desktop/macos/finder.m -o "$ext/Contents/MacOS/NearoFinder"
+codesign "${sign[@]}" --entitlements NearoFinder/finder.entitlements "$ext"
 codesign "${sign[@]}" "$contents/Helpers/nearo"
 codesign "${sign[@]}" "$scratch/Nearo.app"
 codesign --verify --deep --strict "$scratch/Nearo.app"

@@ -117,6 +117,11 @@ impl Session {
             .filter(|c| Instant::now() < c.deadline)
     }
     fn sync(&self, notifications: bool) -> Result<()> {
+        #[cfg(target_os = "macos")]
+        self.send(
+            "kdeconnect.mousepad.keyboardstate",
+            json!({"state":crate::mac_system::accessibility(),"nearoInputPlatform":"macos"}),
+        )?;
         for (name, body) in [
             ("kdeconnect.sms.request_conversations", json!({})),
             ("kdeconnect.contacts.request_all_uids_timestamps", json!({})),
@@ -785,6 +790,8 @@ impl Workspace {
             "devices": devices, "device": selected, "selected": selected,
             "appearance": prefs.appearance.as_deref().unwrap_or("system"),
             "theme": name, "themeColors": palettes[name], "reduceMotion": prefs.reduce_motion,
+            "unlockModifier": prefs.unlock_modifier.as_deref().unwrap_or("Alt"),
+            "unlockKey": prefs.unlock_key.as_deref().unwrap_or("X"),
             "platform": std::env::consts::OS, "availableUpdate":prefs.available_update,
             "pages": ["Overview", "Messages", "Contacts", "Calls", "Notifications", "Files", "Photos", "Commands"],
             "detail": {},
@@ -811,6 +818,7 @@ impl Workspace {
                 "paired":prefs.paired.iter().map(|(id,p)|json!({"id":id,"name":p.name,"type":p.kind,"method":if p.use_adb{"adb"}else{"sftp"},"adb":p.adb,"receiveFolder":p.receive_folder,"clipboard":p.clipboard,"notifications":p.notifications,"paired":p.since})).collect::<Vec<_>>()});
             #[cfg(target_os = "macos")]
             {
+                state["settings"]["finderMenu"] = json!(crate::mac_system::finder_enabled());
                 state["settings"]["login"] = json!(crate::mac_system::login());
                 state["settings"]["accessibility"] = json!(crate::mac_system::accessibility());
                 state["settings"]["awayLock"] = json!(prefs.away_lock);
@@ -994,9 +1002,11 @@ impl Workspace {
         #[cfg(target_os = "macos")]
         if op["name"] == "setting" {
             match op["id"].as_str() {
-                Some(key @ ("notificationsPermission" | "accessibilityPermission")) => {
-                    return crate::mac_system::permission(key)
-                }
+                Some(
+                    key @ ("notificationsPermission"
+                    | "accessibilityPermission"
+                    | "finderPermission"),
+                ) => return crate::mac_system::permission(key),
                 Some(key @ ("login" | "awayLock" | "mount")) => {
                     let on = op["value"]
                         .as_str()
@@ -1112,6 +1122,20 @@ impl Workspace {
                 }
                 "theme" if theme::THEMES.iter().any(|t| t.0 == value) => {
                     self.profile.update(|p| p.theme = Some(value.into()))?
+                }
+                "unlockModifier"
+                    if ["Alt", "Control", "Meta", "Control-Alt", "Meta-Shift"].contains(&value) =>
+                {
+                    self.profile
+                        .update(|p| p.unlock_modifier = Some(value.into()))?
+                }
+                "unlockKey"
+                    if value.len() == 1
+                        && value
+                            .bytes()
+                            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()) =>
+                {
+                    self.profile.update(|p| p.unlock_key = Some(value.into()))?
                 }
                 "appearance" if ["system", "light", "dark"].contains(&value) => {
                     self.profile.update(|p| p.appearance = Some(value.into()))?

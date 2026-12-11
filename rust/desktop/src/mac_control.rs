@@ -288,6 +288,7 @@ fn handle(
                             | "mount"
                             | "notificationsPermission"
                             | "accessibilityPermission"
+                            | "finderPermission"
                     )
                 ))
             {

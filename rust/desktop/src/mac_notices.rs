@@ -70,6 +70,16 @@ pub fn show(peer: &str, generation: Uuid, epoch: Uuid, body: &Value) {
     }
 }
 
+pub fn received_file(path: &std::path::Path) {
+    use std::os::unix::ffi::OsStrExt;
+    extern "C" {
+        fn nearo_received_file(path: *const c_char);
+    }
+    if let Ok(path) = CString::new(path.as_os_str().as_bytes()) {
+        unsafe { nearo_received_file(path.as_ptr()) };
+    }
+}
+
 pub fn respond(ws: &mut Workspace, response: &Value) -> Result<()> {
     let ctx = &response["context"];
     let get = |key: &str| ctx[key].as_str().unwrap_or("");

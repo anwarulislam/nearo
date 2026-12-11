@@ -44,7 +44,7 @@ scripts/dev.sh --build-only
 scripts/release.sh
 ```
 
-The Debug app appears in `.build/Build/Products/Debug/Nearo.app`. Release packaging writes disk images and updater ZIPs to `dist/`, verifies the app signatures and disk images, and checks each installer against a **5,000,000-byte** limit. Local builds use ad-hoc signing by default. The Windows ZIP and Linux tarball build in their respective CI jobs.
+The Debug app appears in `.build/Build/Products/Debug/Nearo.app`. Release packaging writes disk images and updater ZIPs to `dist/`, verifies the app signatures and disk images, and checks each installer against a **5,000,000-byte** limit. Local builds use ad-hoc signing by default. CI builds the Windows ZIP and Linux tarball. A push to `rust` publishes the Windows ZIP and its checksum as a GitHub prerelease. To test macOS locally, run `scripts/dev.sh --build-only`.
 
 The bundled Mac CLI can start a service without a window. See the [service guide](docs/headless-architecture.md) for commands, protocol tests and profile locations.
 

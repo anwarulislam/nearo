@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import <FinderSync/FinderSync.h>
 #import <WebKit/WebKit.h>
 extern bool nearo_share_item(const char *device,const char *generation,const char *kind,const char *value);
 extern bool nearo_prepare_quit(void);
@@ -68,7 +69,8 @@ static void installNoticeActions(void);
 - (void)toggle:(id)sender {
     if (self.popover.shown) { [self.popover performClose:sender]; return; }
     [self.popover showRelativeToRect:self.item.button.bounds ofView:self.item.button preferredEdge:NSRectEdgeMinY];
-    [self.web evaluateJavaScript:@"refresh()" completionHandler:nil];
+    [self.web.window makeFirstResponder:nil];
+    [self.web evaluateJavaScript:@"document.activeElement?.blur(); refresh()" completionHandler:nil];
 }
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)msg {
     NSURL *origin = msg.frameInfo.request.URL;
@@ -177,7 +179,16 @@ extern void nearo_notice_response(const char *);
 }
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center didReceiveNotificationResponse:(UNNotificationResponse *)reply withCompletionHandler:(void (^)(void))done {
     NSString *action = reply.actionIdentifier;
-    NSString *context = reply.notification.request.content.userInfo[@"context"];
+    NSDictionary *info = reply.notification.request.content.userInfo;
+    NSString *file = info[@"receivedFile"];
+    if ([file isKindOfClass:NSString.class] && file.isAbsolutePath && [action isEqual:UNNotificationDefaultActionIdentifier]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:file isDirectory:NO]];
+        });
+        done();
+        return;
+    }
+    NSString *context = info[@"context"];
     if (![context isKindOfClass:NSString.class] || ![@[@"reply", @"dismiss", @"copyCode"] containsObject:action]) { done(); return; }
     NSDictionary *fields = [NSJSONSerialization JSONObjectWithData:[context dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
     if (![fields isKindOfClass:NSDictionary.class]) { done(); return; }
@@ -226,6 +237,25 @@ void nearo_show_notice(const char *identifier,const char *title,const char *mess
     }
     [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert completionHandler:^(BOOL granted,NSError *error){
         if (granted && !error) [center addNotificationRequest:[UNNotificationRequest requestWithIdentifier:key content:content trigger:nil] withCompletionHandler:nil];
+    }];
+}
+bool nearo_finder_enabled(void) { return FIFinderSyncController.isExtensionEnabled; }
+void nearo_finder_settings(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{ [FIFinderSyncController showExtensionManagementInterface]; });
+}
+void nearo_received_file(const char *path) {
+    if (!NSBundle.mainBundle.bundleIdentifier) return;
+    NSString *file = [NSString stringWithUTF8String:path];
+    if (!file.isAbsolutePath) return;
+    UNMutableNotificationContent *content = [UNMutableNotificationContent new];
+    content.title = @"File Received";
+    content.body = file.lastPathComponent;
+    content.userInfo = @{@"receivedFile": file};
+    UNUserNotificationCenter *center = UNUserNotificationCenter.currentNotificationCenter;
+    [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert completionHandler:^(BOOL granted, NSError *error) {
+        if (granted && !error) {
+            [center addNotificationRequest:[UNNotificationRequest requestWithIdentifier:NSUUID.UUID.UUIDString content:content trigger:nil] withCompletionHandler:nil];
+        }
     }];
 }
 void nearo_notice(const char *identifier,const char *title,const char *message,bool remove) {

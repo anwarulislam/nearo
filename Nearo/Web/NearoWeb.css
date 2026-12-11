@@ -1777,6 +1777,18 @@ body {
   background: transparent;
   padding: 0 3px;
 }
+.nav-beta {
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+  font-size: 10px;
+  font-weight: 600;
+}
+.nav.active .nav-beta {
+  color: white;
+  background: rgb(255 255 255 / 20%);
+}
 .nav.active .count {
   color: #fff;
 }
