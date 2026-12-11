@@ -2,6 +2,7 @@ Usage: nearo [--profile NAME] COMMAND [--json]
 
   status                             Show local ID, port, devices and pairing codes
   devices                            List known devices
+  widget-status --json               Read paired-device status without launching Nearo
   connect --device ID --host IP --port PORT
   pair --device ID                    Request pairing and compare codes on both peers
   accept|decline --device ID --challenge UUID
