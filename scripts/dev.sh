@@ -5,6 +5,7 @@
 #
 #   scripts/dev.sh                      build and run attached
 #   scripts/dev.sh -- --profile-dir DIR  app arguments pass through
+#   scripts/dev.sh --demo               build and run the sample workspace
 #   scripts/dev.sh --watch              rebuild + restart on source changes
 #   scripts/dev.sh --build-only         build and verify the app bundle, then exit
 #   scripts/dev.sh --detach             launch detached and return
@@ -32,9 +33,11 @@ BINARY="$APP/Contents/MacOS/Nearo"
 build_only=false
 watch=false
 detach=false
+demo=false
 while [[ $# -gt 0 && "$1" == --* ]]; do
   case "$1" in
     --build-only) build_only=true ;;
+    --demo) demo=true ;;
     --watch)  watch=true ;;
     --detach) detach=true ;;
     --)       shift; break ;;
@@ -45,7 +48,7 @@ done
 
 build() {
   echo "==> Building Nearo (Debug)"
-  scripts/build-mac.sh Debug "$(uname -m)" "$APP" || return 1
+  scripts/build-mac.sh Debug "$(uname -m)" "$DERIVED/Build/Products/Debug/Nearo.app" || return 1
   codesign --verify --deep --strict "$APP" || return 1
 }
 
@@ -61,6 +64,7 @@ quit_running() {
     args=$(ps -p "$pid" -o args=) || continue
     [[ "$args" == *'.app/Contents/MacOS/Nearo'* ]] || continue
     [[ " $args " != *' --serve '* && " $args " != *' --choose-files '* ]] || continue
+    [[ "$args" != *'Nearo Demo.app/Contents/MacOS/Nearo'* && " $args " != *' --demo '* && " $args " != *' -NearoDemoData '* ]] || continue
     echo "==> Quitting Nearo client $pid"
     osascript -l JavaScript -e 'ObjC.import("AppKit"); function run(argv) { $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(argv[0])).terminate }' "$pid" >/dev/null
     for i in {1..100}; do
@@ -79,7 +83,15 @@ if [[ "$build_only" == true ]]; then
   echo "Built $APP"
   exit 0
 fi
-quit_running
+for arg in "$@"; do
+  case "$arg" in --demo|-NearoDemoData|--demo-section|-NearoDemoSection) demo=true ;; esac
+done
+if [[ "$demo" == true ]]; then
+  APP="$DERIVED/Build/Products/Debug/Nearo Demo.app"
+  BINARY="$APP/Contents/MacOS/Nearo"
+else
+  quit_running
+fi
 
 if [[ "$detach" == true ]]; then
   if [[ $# -gt 0 ]]; then
@@ -140,7 +152,7 @@ while true; do
     kill "$app_pid" 2>/dev/null || true
     wait "$app_pid" 2>/dev/null || true
     app_pid=0
-    quit_running
+    if [[ "$demo" == false ]]; then quit_running; fi
     launch "$@"
     echo "==> Restarted Nearo Dev"
   else

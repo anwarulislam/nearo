@@ -16,7 +16,7 @@ const esc = (value) =>
     /[&<>"']/g,
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
   );
-const icon = (name) => `<svg aria-hidden="true" viewBox="0 0 24 24"><use href="#i-${esc(name)}"></use></svg>`;
+const icon = (name) => name === "brand" ? '<img src="/nearo-logo.png" width="19" height="19" alt="">' : `<svg aria-hidden="true" viewBox="0 0 24 24"><use href="#i-${esc(name)}"></use></svg>`;
 const desktop = location.protocol === "nearo:" && window.webkit?.messageHandlers.workspace;
 const initialToken = desktop ? "" : location.hash.slice(1);
 if (initialToken) {
@@ -169,7 +169,7 @@ window.nearoReply = (id,error) => {
 async function act(name, args = {}) {
   const target = snapshot.devices?.find(phone => phone.id === (args.device || d.id));
   if (target?.online) args = {generation:target.generation, pairing:target.pairing, ...args};
-  if (window.nearoApp && ((name==="setting" && ["method","adb","shortcuts","awayLock","login","mount","notificationsPermission","accessibilityPermission"].includes(args.id)) || ["saveCommand","deleteCommand","duplicateCommand","receiveFolder","openBrowser"].includes(name))) {
+  if (window.nearoApp && (!snapshot.demo || name === "openBrowser") && ((name==="setting" && ["method","adb","shortcuts","awayLock","login","mount","notificationsPermission","accessibilityPermission"].includes(args.id)) || ["saveCommand","deleteCommand","duplicateCommand","receiveFolder","openBrowser"].includes(name))) {
     const ticket=++nextDesktopRequest;
     return new Promise((resolve,reject)=>{
       desktopRequests.set(ticket,{resolve,reject});
@@ -218,8 +218,21 @@ function navigate(page, device = state.device, notifyMac = true) {
   state.search = "";
   state.limit = 100;
   $("sidebar").classList.remove("open");
+  syncSidebar();
   refresh();
 }
+const compactSidebar = matchMedia("(max-width:800px)");
+function syncSidebar() {
+  const sidebar = $("sidebar");
+  const expanded = compactSidebar.matches ? sidebar.classList.contains("open") :
+    !document.querySelector(".app").classList.contains("sidebar-collapsed");
+  sidebar.inert = !expanded;
+  for (const toggle of document.querySelectorAll('[data-action="toggleMacSidebar"],[data-action="collapse"],[data-action="sidebar"]')) {
+    toggle.setAttribute("aria-controls", "sidebar");
+    toggle.setAttribute("aria-expanded", String(expanded));
+  }
+}
+compactSidebar.addEventListener("change", syncSidebar);
 function sidebar() {
   const devices = snapshot.devices || [];
   const rows = (list) =>
@@ -424,7 +437,7 @@ function overview() {
 function deviceState() {
   if (!d.id && macWorkspace) {
     return `<section class="pairing-guide">
-      <header><div class="workspace-brand">${icon("nearby")}</div><h1>Connect Your Android Phone</h1>
+      <header><img class="workspace-brand" src="/nearo-logo.png" alt="Nearo" width="72" height="72"><h1>Connect Your Android Phone</h1>
       <p>Nearo works with the free KDE Connect app.</p></header>
       <ol><li>Install KDE Connect on your phone<div class="stores">
       <button data-action="getKdeConnect" data-id="play">Google Play</button>
@@ -825,10 +838,10 @@ function macGeneralSettings(s) {
 function settings() {
   const s = snapshot.settings;
   if (!s) return empty("Loading settings…");
-  const tabs = snapshot.platform ? {General: "settings", Themes: "sun", Devices: "phone", About: "nearby"} : { General: "settings", Themes: "sun", Devices: "phone", Files: "folder", Permissions: "shield", About: "nearby" };
+  const tabs = snapshot.platform ? {General: "settings", Themes: "sun", Devices: "phone", About: "brand"} : { General: "settings", Themes: "sun", Devices: "phone", Files: "folder", Permissions: "shield", About: "brand" };
   if (macWorkspace) {
     delete tabs.About;
-    Object.assign(tabs, {Files: "folder", Permissions: "shield", About: "nearby"});
+    Object.assign(tabs, {Files: "folder", Permissions: "shield", About: "brand"});
   }
   let body;
   switch (state.tab) {
@@ -1025,6 +1038,7 @@ function render() {
   const activeSearch = document.activeElement?.id === "search" ? document.activeElement : null;
   const selection = activeSearch && [activeSearch.selectionStart, activeSearch.selectionEnd];
   replace($("topbar"), toolbar());
+  syncSidebar();
   const input = $("search");
   if (input && input.value !== state.search) input.value = state.search;
   if (input && activeSearch && activeSearch !== input) {
@@ -1116,7 +1130,12 @@ async function refresh() {
     for (const key of drafts.keys()) {
       if (!paired.has(JSON.parse(key)[0])) drafts.delete(key);
     }
+    const demoStart = !snapshot.demo && next.demo && !menuBridge ? next.initialPage : null;
     snapshot = next;
+    if (demoStart && demoStart !== state.page) {
+      navigate(demoStart, next.device);
+      return;
+    }
     if (state.device !== next.device) {
       resetSelection();
       if ($("modal").open) $("modal").close();
@@ -1351,10 +1370,6 @@ async function action(name, id, el) {
     case "getKdeConnect":
       if (macWorkspace) window.ipc.postMessage(JSON.stringify({name, store: id}));
       return;
-    case "toggleMacSidebar":
-      if (matchMedia("(max-width:800px)").matches) $("sidebar").classList.toggle("open");
-      else document.querySelector(".app").classList.toggle("sidebar-collapsed");
-      return;
     case "checkMacUpdate": {
       const res=await api("/api/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"checkUpdate"})});
       const update=await res.json();
@@ -1398,12 +1413,15 @@ async function action(name, id, el) {
     case "back":
       navigate("Overview");
       return;
+    case "toggleMacSidebar":
     case "collapse":
-      if (matchMedia("(max-width:800px)").matches) $("sidebar").classList.remove("open");
-      else document.querySelector(".app").classList.toggle("sidebar-collapsed");
-      return;
     case "sidebar":
-      $("sidebar").classList.toggle("open");
+      if (compactSidebar.matches) $("sidebar").classList.toggle("open");
+      else document.querySelector(".app").classList.toggle("sidebar-collapsed");
+      syncSidebar();
+      if ($("sidebar").inert && $("sidebar").contains(el)) {
+        document.querySelector("#topbar [aria-expanded=false]:not([disabled]):is(.expand-sidebar, [data-action=toggleMacSidebar])")?.focus();
+      }
       return;
     case "close":
       $("modal").close();

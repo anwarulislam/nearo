@@ -24,8 +24,15 @@ pub fn configuration<'a>(items: impl Iterator<Item = &'a Entry>) -> Value {
     json!({"commandList":serde_json::to_string(&map).unwrap_or_default(),"canAddCommand":false})
 }
 pub fn edit(ws: &mut Workspace, action: &Value) -> Result<()> {
-    let id = action["id"].as_str().unwrap_or("");
     let mut items = ws.profile.prefs.commands.clone();
+    edit_catalog(&mut items, action)?;
+    ws.profile.update(|prefs| prefs.commands = items)?;
+    publish(ws);
+    Ok(())
+}
+
+pub(crate) fn edit_catalog(items: &mut Vec<Entry>, action: &Value) -> Result<()> {
+    let id = action["id"].as_str().unwrap_or("");
     let index = items.iter().position(|c| c.id == id);
     match action["name"].as_str() {
         Some("saveCommand") => {
@@ -63,8 +70,6 @@ pub fn edit(ws: &mut Workspace, action: &Value) -> Result<()> {
         }
         _ => return Err("Unsupported local command operation".into()),
     }
-    ws.profile.update(|prefs| prefs.commands = items)?;
-    publish(ws);
     Ok(())
 }
 

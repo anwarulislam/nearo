@@ -1,5 +1,7 @@
-# Launch gallery fixtures
+# Open the demo workspace
 
-The launch gallery shows fictional contacts and devices, including a Pixel 10 and Galaxy Tab S10+. It documents the earlier Mac interface. Its source fixtures are in the repository history at revision `237baae`; its photos remain in the preview asset directory.
+On macOS, run `scripts/dev.sh --demo` from the Rust checkout. You can also double-click `Nearo Demo.app` beside `Nearo.app` in `.build/Build/Products/Debug` after running `scripts/dev.sh --build-only`.
 
-For new captures, use an isolated profile or a test handset. See the [capture guide](captures.md).
+On any desktop platform, launch `nearo-desktop --demo`. To start on a particular page, use a command such as `nearo-desktop --demo-section Photos`. The native Mac launch arguments `-NearoDemoData -NearoDemoSection photos` work too.
+
+The demo opens with a Pixel 10, a Galaxy tablet, sample conversations, calls, contacts, notifications, transfers, and nine preview photos. It keeps sample changes in memory until you quit. Open the regular Nearo app to send files, run commands, or control a real phone.

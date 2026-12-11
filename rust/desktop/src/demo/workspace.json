@@ -1,0 +1,59 @@
+{
+  "devices": [
+    {"awaiting": false, "battery": 68, "calls": 3, "canLock": false, "canSyncCalls": false, "charging": false, "commands": 3, "connection": "Wi-Fi", "contacts": 5, "id": "mock_phone", "name": "Pixel 10", "network": "5G", "notifications": 3, "online": true, "pairCode": "", "photos": 0, "status": "Connected", "statusLine": "Connected · 68%", "type": "phone", "canInput": true},
+    {"awaiting": false, "battery": 91, "calls": 0, "canLock": false, "canSyncCalls": false, "charging": false, "commands": 0, "connection": "Wi-Fi", "contacts": 0, "id": "mock_tablet", "name": "Samsung Galaxy Tab S10+", "network": "Wi-Fi", "notifications": 0, "online": true, "pairCode": "", "photos": 0, "status": "Connected", "statusLine": "Connected · 91%", "type": "tablet", "canInput": true},
+    {"awaiting": false, "battery": null, "calls": 0, "canLock": false, "canSyncCalls": false, "charging": false, "commands": 0, "connection": "Wi-Fi", "contacts": 0, "id": "mock_available", "name": "Samsung Galaxy S25", "network": "", "notifications": 0, "online": false, "pairCode": "", "photos": 0, "status": "Nearby", "statusLine": "Ready to pair", "type": "phone", "canInput": false},
+    {"awaiting": false, "battery": null, "calls": 0, "canLock": false, "canSyncCalls": false, "charging": false, "commands": 0, "connection": "Wi-Fi", "contacts": 0, "id": "mock_offline", "name": "Fairphone 5", "network": "", "notifications": 0, "online": false, "pairCode": "", "photos": 0, "status": "Offline", "statusLine": "Last seen 5 hours ago", "type": "phone", "canInput": false}
+  ],
+  "contacts": [
+    {"emails": ["hi@anwar.bd"], "id": "c1", "name": "Anwarul Islam", "numbers": ["+1 202 555 0146", "+1 202 555 0147"], "photo": false},
+    {"emails": ["inez@example.org"], "id": "c5", "name": "Inez Costa", "numbers": ["+1 202 555 0139"], "photo": false},
+    {"emails": ["leila@example.org"], "id": "c3", "name": "Leila Noor", "numbers": ["+1 202 555 0118"], "photo": false},
+    {"emails": [], "id": "c4", "name": "Robin Ellis", "numbers": ["+1 202 555 0175"], "photo": false},
+    {"emails": ["theo@example.org"], "id": "c2", "name": "Theo Park", "numbers": ["+1 202 555 0162"], "photo": false}
+  ],
+  "notices": [
+    {"app": "Messages", "body": "Use 482615 to sign in to Lantern Print Lab.", "code": "482615", "date": -48, "dismiss": true, "id": "n0", "image": false, "reply": false, "title": "Lantern Print Lab"},
+    {"app": "Signal", "body": "The library steps are empty. One more stop?", "code": "", "date": -190, "dismiss": true, "id": "n1", "image": false, "reply": true, "title": "Anwarul Islam"},
+    {"app": "Calendar", "body": "Tomorrow at 10 at the Lantern studio.", "code": "", "date": -1260, "dismiss": true, "id": "n2", "image": false, "reply": false, "title": "Contact sheet review"}
+  ],
+  "calls": [
+    {"caller": "Anwarul Islam", "date": -540, "kind": "Missed call", "number": "+1 202 555 0146"},
+    {"caller": "Leila Noor", "date": -2400, "kind": "Outgoing call", "number": "+1 202 555 0118"},
+    {"caller": "Theo Park", "date": -6300, "kind": "Answered call", "number": "+1 202 555 0162"}
+  ],
+  "threads": [
+    {"addresses": ["+1 202 555 0146"], "date": -95, "id": "101", "name": "Anwarul Islam", "snippet": "Found it. See you under the arch!", "unread": 0},
+    {"addresses": ["+1 202 555 0162"], "date": -5100, "id": "102", "name": "Theo Park", "snippet": "I marked the footbridge on the route map. It’s a good spot for a panorama.", "unread": 0},
+    {"addresses": ["+1 202 555 0118"], "date": -9000, "id": "103", "name": "Leila Noor", "snippet": "The courtyard prints are dry. Pick them up at the studio tomorrow?", "unread": 0}
+  ],
+  "conversations": {
+    "101": [
+      {"attachments": 0, "date": -3360, "out": false, "text": "The copper arcade catches the light around five. Want to start there?"},
+      {"attachments": 0, "date": -2800, "out": true, "text": "Yes! I’ll bring the wide lens. Which entrance?"},
+      {"attachments": 0, "date": -420, "out": false, "text": "The one across from the tile workshop."},
+      {"attachments": 0, "date": -95, "out": true, "text": "Found it. See you under the arch!"}
+    ],
+    "102": [
+      {"out": false, "text": "I marked the footbridge on the route map. It’s a good spot for a panorama.", "date": -5100, "attachments": 0}
+    ],
+    "103": [
+      {"out": false, "text": "The courtyard prints are dry. Pick them up at the studio tomorrow?", "date": -9000, "attachments": 0}
+    ]
+  },
+  "sims": [
+    {"id": "1", "name": "SIM 1"},
+    {"id": "2", "name": "SIM 2"}
+  ],
+  "commands": [
+    {"command": "open -a Photos", "id": "demo_open_photos", "name": "Open Photos"},
+    {"command": "open ~/Documents/Walking\\ route.pdf", "id": "demo_open_map", "name": "Open the route map"},
+    {"command": "open ~/Pictures/Prints", "id": "demo_show_prints", "name": "Show contact sheets"}
+  ],
+  "transfers": [
+    {"direction": "incoming", "id": "transfer-1", "name": "Copper arcade.jpg", "reveal": false, "size": "4 MB", "status": "37%"},
+    {"direction": "outgoing", "id": "transfer-2", "name": "Walking route.pdf", "reveal": false, "size": "384 KB", "status": "Completed"},
+    {"direction": "incoming", "id": "transfer-3", "name": "Courtyard contact sheet.pdf", "reveal": false, "size": "1.7 MB", "status": "Completed"}
+  ],
+  "media": {"album": "The Long Way Home", "artist": "June Atlas", "canSetVolume": true, "playing": true, "title": "Window Seat", "volume": 0.42}
+}

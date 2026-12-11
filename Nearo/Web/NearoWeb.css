@@ -1633,10 +1633,11 @@ body {
   background: var(--bg);
 }
 .app {
-  grid-template-columns: 222px minmax(0, 1fr);
+  --rail-size: 222px;
+  grid-template-columns: var(--rail-size) minmax(0, 1fr);
   gap: 0;
   padding: 0;
-  transition: grid-template-columns 0.18s ease;
+  transition: grid-template-columns 220ms ease-in-out;
 }
 .sidebar {
   padding: 0 10px 12px;
@@ -1878,10 +1879,10 @@ body {
 .sidebar-collapsed {
   grid-template-columns: 0 minmax(0, 1fr);
 }
-.sidebar-collapsed .sidebar {
-  visibility: hidden;
-  overflow: hidden;
-  padding: 0;
+@media (min-width: 801px) {
+  .sidebar { width: var(--rail-size); }
+  html:not(.mac-workspace) .sidebar { transition: transform 220ms ease-in-out; }
+  html:not(.mac-workspace) .sidebar-collapsed .sidebar { transform: translateX(-100%); }
 }
 .sidebar-collapsed .expand-sidebar {
   display: grid;
@@ -2882,9 +2883,7 @@ dialog .modal-actions {
 }
 
 @media (max-width: 1100px) {
-  .app {
-    grid-template-columns: 210px minmax(0, 1fr);
-  }
+  .app { --rail-size: 210px; grid-template-columns: var(--rail-size) minmax(0, 1fr); }
   .sidebar-collapsed {
     grid-template-columns: 0 minmax(0, 1fr);
   }
@@ -3377,14 +3376,16 @@ body.status-menu { background: transparent; width:308px; overflow:hidden }
   background: transparent;
   color: var(--label);
 }
+@property --rail-width {
+  syntax: "<length>";
+  initial-value: 222px;
+  inherits: true;
+}
 .mac-workspace .app {
-  --rail-width: 222px;
+  --rail-width: var(--rail-size);
   display: grid;
   grid-template: 52px minmax(0, 1fr) / var(--rail-width) minmax(0, 1fr);
-  transition: none;
-}
-@media (max-width: 1100px) {
-  .mac-workspace .app { --rail-width: 210px; }
+  transition: --rail-width 220ms ease-in-out;
 }
 .mac-workspace .app.sidebar-collapsed { --rail-width: 0px; }
 .mac-workspace .main { display: contents; }
@@ -3392,6 +3393,11 @@ body.status-menu { background: transparent; width:308px; overflow:hidden }
   grid-area: 1 / 1 / 3 / 2;
   padding: 64px 10px 12px;
   background: var(--rail-material);
+}
+@media (min-width: 801px) {
+  .mac-workspace .sidebar {
+    transform: translateX(calc(var(--rail-width) - var(--rail-size)));
+  }
 }
 .mac-workspace .sidebar-header { display: none; }
 .mac-workspace .sidebar-bottom { padding: 7px 0 0; }
@@ -3448,11 +3454,7 @@ body.status-menu { background: transparent; width:308px; overflow:hidden }
   line-height: 16px; text-align: center;
 }
 .pairing-guide header, .pairing-guide footer { display: grid; justify-items: center; gap: 12px; }
-.workspace-brand {
-  display: grid; place-items: center; width: 72px; height: 72px; border-radius: 27%;
-  background: linear-gradient(135deg, #70baff, #007aff 54%, #0061d6); color: #fff;
-}
-.workspace-brand svg { width: 50px; height: 50px; }
+.workspace-brand { display: block; object-fit: contain; }
 .pairing-guide h1 { margin: 0; font-size: 26px; line-height: 31px; font-weight: 700; }
 .pairing-guide header p { margin: 0; font-size: 15px; line-height: 19px; color: var(--muted); }
 .pairing-guide ol {

@@ -79,3 +79,22 @@ codesign "${sign[@]}" "$scratch/Nearo.app"
 codesign --verify --deep --strict "$scratch/Nearo.app"
 if [[ -e "$app" ]]; then mv "$app" "$scratch/old.app"; fi
 mv "$scratch/Nearo.app" "$app" || { [[ ! -e "$scratch/old.app" ]] || mv "$scratch/old.app" "$app"; exit 1; }
+
+# Finder launches the same Rust executable with a separate bundle identity in demo mode.
+if [[ "$config" == Debug ]]; then
+  demo="$scratch/Nearo Demo.app"
+  dest="$(dirname "$app")/Nearo Demo.app"
+  mkdir -p "$demo/Contents/MacOS" "$demo/Contents/Resources"
+  cp "$app/Contents/MacOS/Nearo" "$demo/Contents/MacOS/"
+  cp "$app/Contents/Resources/Nearo.icns" "$demo/Contents/Resources/"
+  info="$demo/Contents/Info.plist"
+  cp "$app/Contents/Info.plist" "$info"
+  plutil -replace CFBundleIdentifier -string com.anwar.Nearo.demo "$info"
+  plutil -replace CFBundleName -string 'Nearo Demo' "$info"
+  plutil -replace CFBundleDisplayName -string 'Nearo Demo' "$info"
+  plutil -insert NearoDemoData -bool YES "$info"
+  codesign "${sign[@]}" "$demo"
+  codesign --verify --deep --strict "$demo"
+  if [[ -e "$dest" ]]; then mv "$dest" "$scratch/old-demo.app"; fi
+  mv "$demo" "$dest" || { [[ ! -e "$scratch/old-demo.app" ]] || mv "$scratch/old-demo.app" "$dest"; exit 1; }
+fi
