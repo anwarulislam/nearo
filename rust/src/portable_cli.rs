@@ -13,7 +13,7 @@ nearo state PAGE [--device ID] [--thread ID]
 nearo pair|ring --device ID
 nearo accept|decline --device ID --challenge UUID
 nearo action NAME [--device ID] [--id ID] [--value VALUE] [--text TEXT] [--to NUMBER]
-Start nearo-desktop first. For another profile set NEARO_WORKSPACE_URL to its private browser URL.";
+Open Nearo first. For another profile set NEARO_WORKSPACE_URL to its private browser URL.";
 
 fn run() -> Result<()> {
     let mut args = env::args().skip(1);
@@ -28,7 +28,7 @@ fn run() -> Result<()> {
             let path = dirs::data_local_dir()
                 .ok_or("No local profile")?
                 .join("Nearo/desktop/workspace-url.json");
-            serde_json::from_slice(&fs::read(path).map_err(|_| "Start nearo-desktop first")?)?
+            serde_json::from_slice(&fs::read(path).map_err(|_| "Open Nearo first")?)?
         }
     };
     let mut url = Url::parse(link.trim())?;

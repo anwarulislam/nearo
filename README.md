@@ -8,7 +8,7 @@
 
 ## Connect a phone
 
-1. Install the disk image for your Mac’s processor, or extract the Windows or Linux desktop package. Start Nearo.
+1. On Windows, run **Nearo-Setup.exe** and open Nearo from Start. The installer adds the `nearo` command to your user PATH. Open a new terminal and run `nearo status` to check the connection. On macOS, install the disk image for your processor. On Linux, extract the desktop package and run `nearo-desktop`.
 2. Open Nearo for Android or KDE Connect on the phone. Connect both devices to the same network. KDE Connect is available on [Google Play](https://play.google.com/store/apps/details?id=org.kde.kdeconnect_tp) and [F-Droid](https://f-droid.org/packages/org.kde.kdeconnect_tp/).
 3. Select a nearby phone or enter its network address. Compare the verification codes on both devices and accept.
 
@@ -44,7 +44,14 @@ scripts/dev.sh --build-only
 scripts/release.sh
 ```
 
-The Debug app appears in `.build/Build/Products/Debug/Nearo.app`. Release packaging writes disk images and updater ZIPs to `dist/`, verifies the app signatures and disk images, and checks each installer against a **5,000,000-byte** limit. Local builds use ad-hoc signing by default. CI builds the Windows ZIP and Linux tarball. A push to `rust` publishes the Windows ZIP and its checksum as a GitHub prerelease. To test macOS locally, run `scripts/dev.sh --build-only`.
+The Debug app appears in `.build/Build/Products/Debug/Nearo.app`. Release packaging writes disk images and updater ZIPs to `dist/`, verifies the app signatures and disk images, and checks each installer against a **5,000,000-byte** limit. Local builds use ad-hoc signing by default. CI builds the Windows installer and Linux tarball. A push to `rust` publishes only `Nearo-Setup.exe` as a GitHub prerelease, with its SHA-256 digest in the release notes.
+
+On Windows, install Inno Setup 6.3 or newer and Python 3, then build the installer in `dist/` with these commands.
+
+```powershell
+cargo build --locked --release -p nearo-desktop -p nearo --bins
+python scripts/build-windows.py
+```
 
 The bundled Mac CLI can start a service without a window. Run `/Applications/Nearo.app/Contents/Helpers/nearo widget-status --json` to read paired-device status without launching Nearo. See the [service guide](docs/headless-architecture.md) for commands, protocol tests and profile locations.
 
