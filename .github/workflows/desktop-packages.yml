@@ -38,6 +38,26 @@ jobs:
       - name: Package Linux desktop
         if: runner.os == 'Linux'
         run: tar -C target/release -czf Nearo-Linux.tar.gz nearo-desktop nearo
+      - name: Test the extracted Linux desktop and CLI
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          package=$(mktemp -d)
+          tar -xzf Nearo-Linux.tar.gz -C "$package"
+          export XDG_DATA_HOME="$package/profile"
+          "$package/nearo-desktop" --browser --local-only > "$package/startup.log" &
+          host_pid=$!
+          trap 'kill "$host_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            kill -0 "$host_pid"
+            if "$package/nearo" status > "$package/status.json" 2>/dev/null; then
+              jq -e '.identity | type == "string" and length > 0' "$package/status.json"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "The installed CLI could not reach the Linux desktop host." >&2
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: Nearo-${{ runner.os }}
