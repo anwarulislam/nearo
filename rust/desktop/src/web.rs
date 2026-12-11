@@ -107,6 +107,10 @@ async fn asset(State(app): State<Web>, headers: HeaderMap, uri: Uri) -> Response
             "text/css; charset=utf-8",
             include_bytes!("../../../Nearo/Web/NearoWeb.css"),
         ),
+        "/handset.svg" => (
+            "image/svg+xml",
+            include_bytes!("../../../Nearo/Assets.xcassets/Interface/Handset.imageset/handset.svg"),
+        ),
         "/nearo-logo.png" => (
             "image/png",
             include_bytes!("../../../Nearo/Assets.xcassets/NearoLogo.imageset/NearoLogo.png"),
@@ -215,6 +219,32 @@ pub(crate) async fn dispatch(app: &Web, a: Value) -> Result<Value> {
                     .lock()
                     .unwrap()
                     .import_calls(&id, generation, epoch, entries)
+            }
+            #[cfg(target_os = "macos")]
+            Some("downloads") => {
+                let device = a["device"].as_str().ok_or("Choose a paired phone")?;
+                if !app
+                    .shared
+                    .lock()
+                    .unwrap()
+                    .profile
+                    .prefs
+                    .paired
+                    .contains_key(device)
+                {
+                    return Err("Choose a paired phone".into());
+                }
+                let folder = app.network.receive_folder(device);
+                tokio::fs::create_dir_all(&folder).await?;
+                if !tokio::process::Command::new("/usr/bin/open")
+                    .arg(folder)
+                    .status()
+                    .await?
+                    .success()
+                {
+                    return Err("Finder could not open the downloads folder".into());
+                }
+                Ok(())
             }
             #[cfg(target_os = "macos")]
             Some("mount" | "finder" | "eject") => {

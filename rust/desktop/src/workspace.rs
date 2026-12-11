@@ -778,6 +778,7 @@ impl Workspace {
                     "network": library.and_then(|l| l.signal["strongest"]["networkType"].as_str()),
                     "awaiting": challenge.is_some(), "pairCode": challenge.map(|c| &c.code),
                     "contacts": library.map_or(0, |l| l.contacts.len()),
+                    "commands": prefs.commands.len(),
                     "calls": library.map_or(0, |l| l.calls.entries.len()),
                     "notifications": library.map_or(0, |l| l.notices.len()),
                     "photos": library.map_or(0, |lib| lib.photos.len()),
@@ -792,6 +793,7 @@ impl Workspace {
             "theme": name, "themeColors": palettes[name], "reduceMotion": prefs.reduce_motion,
             "unlockModifier": prefs.unlock_modifier.as_deref().unwrap_or("Alt"),
             "unlockKey": prefs.unlock_key.as_deref().unwrap_or("X"),
+            "computerName": self.identity()["deviceName"],
             "platform": std::env::consts::OS, "availableUpdate":prefs.available_update,
             "pages": ["Overview", "Messages", "Contacts", "Calls", "Notifications", "Files", "Photos", "Commands"],
             "detail": {},
@@ -804,6 +806,10 @@ impl Workspace {
             state["request"] = json!({"id":id,"name":link.info["deviceName"],"code":link.challenge().unwrap().code,"fingerprint":link.fingerprint});
         }
         if page == "Commands" {
+            #[cfg(target_os = "macos")]
+            {
+                state["detail"]["shortcuts"] = json!(prefs.shortcuts);
+            }
             state["detail"]["commands"] = json!(prefs
                 .commands
                 .iter()
@@ -851,8 +857,9 @@ impl Workspace {
         }
         let Some(lib) = self.libraries.get(&selected) else {
             if self.live.contains_key(&selected) {
-                state["detail"] =
-                    json!({"threads":[],"notices":[],"sims":[],"contacts":[],"calls":[]});
+                for key in ["threads", "notices", "sims", "contacts", "calls"] {
+                    state["detail"][key] = json!([]);
+                }
             }
             return state;
         };
