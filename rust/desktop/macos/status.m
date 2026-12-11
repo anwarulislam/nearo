@@ -17,6 +17,7 @@ static void installNoticeActions(void);
 @property (strong) NSArray *phones;
 @property BOOL sharing;
 @property BOOL shipping;
+@property (strong) NSEvent *workspaceMouseDown;
 @property (strong) NSImage *online;
 @property (strong) NSImage *offline;
 @end
@@ -139,6 +140,39 @@ void nearo_set_phone_connected(bool connected) {
     dispatch_async(dispatch_get_main_queue(), ^{
         status.item.button.image = connected ? status.online : status.offline;
     });
+}
+
+void nearo_install_backdrop(void *rawWindow) {
+    NSWindow *window = (__bridge NSWindow *)rawWindow;
+    NSView *container = window.contentView;
+    NSVisualEffectView *backdrop = [[NSVisualEffectView alloc] initWithFrame:container.bounds];
+    backdrop.material = NSVisualEffectMaterialPopover;
+    backdrop.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+    backdrop.state = NSVisualEffectStateActive;
+    backdrop.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    window.opaque = NO;
+    window.backgroundColor = NSColor.clearColor;
+    [container addSubview:backdrop positioned:NSWindowBelow relativeTo:nil];
+    // WebKit sends the title-bar hit test asynchronously. Keep the original
+    // mouse-down so AppKit can run its normal window-drag tracking loop.
+    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown handler:^NSEvent *(NSEvent *event) {
+        status.workspaceMouseDown = event.window == window ? event : nil;
+        return event;
+    }];
+}
+
+void nearo_drag_workspace(void) {
+    NSEvent *event = status.workspaceMouseDown;
+    status.workspaceMouseDown = nil;
+    if (event && event.window == status.window) {
+        if (event.clickCount == 2) [status.window performZoom:nil];
+        else if (NSEvent.pressedMouseButtons & 1) [status.window performWindowDragWithEvent:event];
+    }
+}
+
+void nearo_workspace_appearance(int mode) {
+    NSAppearanceName name = mode == 1 ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua;
+    status.window.appearance = mode == 0 ? nil : [NSAppearance appearanceNamed:name];
 }
 
 void nearo_install_status(void *window, const char *url, bool shipping) {

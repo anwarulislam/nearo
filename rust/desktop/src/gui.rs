@@ -265,8 +265,19 @@ fn open_window(
     let window = WindowBuilder::new()
         .with_window_icon(Some(icon))
         .with_title("Nearo")
-        .with_inner_size(tao::dpi::LogicalSize::new(1040., 700.))
-        .build(&event_loop)?;
+        .with_inner_size(tao::dpi::LogicalSize::new(1040., 700.));
+    #[cfg(target_os = "macos")]
+    let window = {
+        use tao::platform::macos::WindowBuilderExtMacOS;
+        window
+            .with_min_inner_size(tao::dpi::LogicalSize::new(760., 520.))
+            .with_transparent(true)
+            .with_title_hidden(true)
+            .with_titlebar_transparent(true)
+            .with_fullsize_content_view(true)
+            .with_traffic_light_inset(tao::dpi::LogicalPosition::new(19., 28.))
+    };
+    let window = window.build(&event_loop)?;
     #[cfg(target_os = "macos")]
     {
         use tao::platform::macos::WindowExtMacOS;
@@ -305,6 +316,40 @@ fn open_window(
             let Ok(action) = serde_json::from_str::<serde_json::Value>(request.body()) else {
                 return;
             };
+            #[cfg(target_os = "macos")]
+            match action["name"].as_str() {
+                Some("windowDrag") => {
+                    extern "C" {
+                        fn nearo_drag_workspace();
+                    }
+                    unsafe { nearo_drag_workspace() };
+                    return;
+                }
+                Some("windowAppearance") => {
+                    extern "C" {
+                        fn nearo_workspace_appearance(mode: i32);
+                    }
+                    let mode = match action["value"].as_str() {
+                        Some("light") => 1,
+                        Some("dark") => 2,
+                        _ => 0,
+                    };
+                    unsafe { nearo_workspace_appearance(mode) };
+                    return;
+                }
+                Some("getKdeConnect") => {
+                    let url = match action["store"].as_str() {
+                        Some("play") => {
+                            "https://play.google.com/store/apps/details?id=org.kde.kdeconnect_tp"
+                        }
+                        Some("fdroid") => "https://f-droid.org/packages/org.kde.kdeconnect_tp/",
+                        _ => return,
+                    };
+                    let _ = std::process::Command::new("/usr/bin/open").arg(url).spawn();
+                    return;
+                }
+                _ => {}
+            }
             let Some(ticket) = action["ticket"].as_u64() else {
                 return;
             };
@@ -355,8 +400,24 @@ fn open_window(
             destination.split('#').next() == Some(origin.as_str())
         })
         .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
+    #[cfg(target_os = "macos")]
+    let builder = {
+        use wry::WebViewBuilderExtDarwin;
+        builder
+            .with_transparent(true)
+            .with_traffic_light_inset(tao::dpi::LogicalPosition::new(19., 28.))
+            .with_initialization_script("window.nearoMac = true")
+    };
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     let webview = builder.build(&window)?;
+    #[cfg(target_os = "macos")]
+    {
+        use tao::platform::macos::WindowExtMacOS;
+        extern "C" {
+            fn nearo_install_backdrop(window: *mut std::ffi::c_void);
+        }
+        unsafe { nearo_install_backdrop(window.ns_window()) };
+    }
     #[cfg(target_os = "linux")]
     let webview = {
         use tao::platform::unix::WindowExtUnix;

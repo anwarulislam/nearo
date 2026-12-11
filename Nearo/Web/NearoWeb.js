@@ -3,8 +3,8 @@
 const sections = {
   Overview: "home",
   Messages: "message",
-  Photos: "image",
   Calls: "call",
+  Photos: "image",
   Contacts: "users",
   Notifications: "bell",
   Files: "folder",
@@ -43,7 +43,15 @@ let snapshot = {},
   lastView = "",
   openedThread = "";
 const theme = matchMedia("(prefers-color-scheme: light)");
+const macWorkspace = window.nearoMac === true;
+document.documentElement.classList.toggle("mac-workspace", macWorkspace);
+let windowAppearance;
 function appearance() {
+  const mode = snapshot.appearance || "system";
+  if (macWorkspace && windowAppearance !== mode) {
+    windowAppearance = mode;
+    window.ipc.postMessage(JSON.stringify({name: "windowAppearance", value: mode}));
+  }
   const systemLight = desktop && typeof snapshot.systemDark === "boolean" ? !snapshot.systemDark : theme.matches;
   const light = snapshot.appearance === "light" || (snapshot.appearance !== "dark" && systemLight);
   document.body.classList.toggle("light", light);
@@ -94,6 +102,13 @@ const date = (stamp) =>
         minute: "2-digit",
       })
     : "";
+const messageTime = (stamp) => stamp ? new Date(stamp * 1000).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : "";
+function relativeTime(stamp) {
+  const elapsed = Math.max(0, Date.now() / 1000 - stamp);
+  const [unit, seconds] = elapsed < 60 ? ["second", 1] : elapsed < 3600 ? ["minute", 60] :
+    elapsed < 86400 ? ["hour", 3600] : ["day", 86400];
+  return new Intl.RelativeTimeFormat(undefined, {numeric: "auto"}).format(-Math.floor(elapsed / seconds), unit);
+}
 const imagePath = (kind, id, extra = "") =>
   "/api/image?" + new URLSearchParams({ device: d.id, kind, id, v: extra });
 const img = (path, alt = "") => `<img data-image="${esc(path)}" alt="${esc(alt)}">`;
@@ -216,7 +231,7 @@ function sidebar() {
           )}"><span class="device-symbol">${icon(
             ["desktop", "laptop"].includes(p.type) ? "monitor" : "phone"
           )}</span><span class="device-info"><b>${esc(p.name)}</b><small>${dot(p.online)}${esc(
-            p.statusLine
+            macWorkspace && p.online && p.battery != null && p.statusLine === p.status ? p.status + " · " + p.battery + "%" : p.statusLine
           )}</small></span>${
             p.id === d.id ? '<span class="check">' + icon("check") + "</span>" : ""
           }</button>`
@@ -228,7 +243,7 @@ function sidebar() {
     "sidebar",
     "collapse"
   )}</div>
-        <div class="section-label">My devices</div>${rows(devices.filter((p) => p.status !== "Nearby"))}
+        <div class="device-list"><div class="section-label">My devices</div>${rows(devices.filter((p) => p.status !== "Nearby"))}
         ${
           d.id && d.status !== "Nearby"
             ? `<div class="navgroup"><div class="section-label">${esc(d.name)}</div>${Object.entries(sections).filter(([page]) => hasPage(page))
@@ -246,7 +261,7 @@ function sidebar() {
             : ""
         }
         ${nearby.length ? '<div class="section-label mt">Nearby</div>' + rows(nearby) : ""}
-        <div class="sidebar-bottom"><button class="nav" data-action="connect">${icon(
+        </div><div class="sidebar-bottom"><button class="nav" data-action="connect">${icon(
           "plus"
         )}<span>Connect a device</span></button><button class="nav ${
     state.page === "Settings" ? "active" : ""
@@ -255,6 +270,20 @@ function sidebar() {
 const searchPrompts = { Contacts: "Search contacts", Messages: "Search conversations", Photos: "Search photos", Calls: "Search calls" };
 function toolbar() {
   const prompt = d.id && available(state.page) && searchPrompts[state.page];
+  if (macWorkspace) {
+    const settings = state.page === "Settings";
+    const title = settings || d.id ? state.page : "Devices";
+    const actions = d.id && !settings
+      ? ib("Ring phone", "bell", "ring", !d.online) +
+        ib("Share clipboard", "clipboard", "clipboard", !d.online) +
+        ib("Send files", "send", "sendFiles", !d.online)
+      : "";
+    return `<div class="mac-toggle glass">${ib("Toggle sidebar", "sidebar", "toggleMacSidebar")}${settings ? ib("Back", "chevron", "back") : ""}</div>
+      <div class="crumb"><div class="window-title"><b>${esc(title)}</b>
+      ${d.id && !settings ? `<small>${dot(d.online)}${esc(d.name)}</small>` : ""}</div></div>
+      <div class="top-actions">${prompt && !settings ? search(prompt) : ""}
+      ${settings ? "" : `<div class="glass">${actions}${ib("Settings", "settings", "settings")}</div>`}</div>`;
+  }
   return `<div class="crumb">${state.page === "Settings" ? ib("Back", "chevron", "back") : ""}<button class="iconbtn mobile-toggle" data-action="sidebar" aria-label="Show sidebar">${icon(
     "sidebar"
   )}</button><button class="iconbtn expand-sidebar" data-action="collapse" aria-label="Show sidebar">${icon(
@@ -286,14 +315,15 @@ function notice(n, full) {
   )}<div class="body grow"><small class="appname">${esc(n.app)}</small><h3>${esc(n.title)}</h3><p>${esc(
     n.body
   )}</p><div class="notify-actions">
-        ${n.code ? button("Copy " + n.code, "clipboard", "copy", n.code) : ""}${
+        ${n.code ? button("Copy Code " + n.code, "clipboard", "copy", n.code) : ""}${
     full && n.reply ? button("Reply", "message", "reply", n.id) : ""
   }${
     full && n.dismiss ? button("Dismiss", "close", "dismiss", n.id) : ""
-  }</div></div><time class="meta">${esc(date(n.date))}</time></div>`;
+  }</div></div><time class="meta">${esc(macWorkspace ? (full ? relativeTime(n.date) : messageTime(n.date)) : date(n.date))}</time></div>`;
 }
-const drop = () =>
-  `<button class="drop" data-action="sendFiles">${icon(
+const drop = () => macWorkspace
+  ? `<button class="drop" data-action="sendFiles">${icon("upload")}<b>Drop files here or <span>browse</span></b><p>Send directly to ${esc(d.name)} · No cloud required</p></button>`
+  : `<button class="drop" data-action="sendFiles">${icon(
     "upload"
   )}<b>Choose files to send</b><p>Browse this computer and send directly to ${esc(d.name)}</p></button>`;
 function overview() {
@@ -303,8 +333,8 @@ function overview() {
     ["Ring", "bell", "ring"],
     ["Clipboard", "clipboard", "clipboard"],
     ["Send Files", "send", "sendFiles"],
+    ...(macWorkspace || d.canInput ? [["Remote Input", "monitor", "remoteWindow"]] : []),
     ...(!snapshot.platform || snapshot.platform === "macos" ? [["Phone Drive", "drive", info.drive === "Mounted" ? "finder" : "files"]] : []),
-    ...(d.canInput ? [["Remote Input", "phone", "remoteWindow"]] : []),
   ];
   return `<div class="overview-native"><section class="device-summary"><div class="device-art" aria-hidden="true"><div class="mac-phone"><div class="mac-screen"><span class="camera-dot"></span><span class="phone-time"></span><div class="wallpaper-shape one"></div><div class="wallpaper-shape two"></div>${info.wallpaper ? img(imagePath("wallpaper", "", info.wallpaper)) : ""}<div class="phone-home"></div></div></div></div>
         <div class="device-description"><div class="hero-kicker">${dot(d.online)}${esc(
@@ -318,7 +348,7 @@ function overview() {
   }
         <span class="status-chip">${icon("wifi")}${esc(d.connection)}</span>${
     d.network ? `<span class="status-chip">${icon("signal")}${esc(d.network)}</span>` : ""
-  }</div><div class="meta">${esc(d.statusLine)}</div></div>${button(
+  }</div><div class="meta">${esc(macWorkspace ? (d.connection === "Wi-Fi" ? "Connected over your local network" : "Connected over " + d.connection) : d.statusLine)}</div></div>${button(
     "Device Settings…",
     "settings",
     "deviceSettings",
@@ -328,14 +358,14 @@ function overview() {
         <div class="quick native-quick">${quick
           .map(
             ([label, glyph, action]) =>
-              `<button data-action="${action}"><span class="quick-icon">${icon(
+              `<button data-action="${action}" ${action === "remoteWindow" && !d.canInput ? "disabled" : ""}><span class="quick-icon">${icon(
                 glyph
               )}</span><span>${label}</span></button>`
           )
           .join("")}</div>
         <div class="overview-grid"><div class="stack">${group(
           "Notifications",
-          info.notices?.map((n) => notice(n, false)).join("") || empty("All caught up"),
+          info.notices?.slice(0, 3).map((n) => notice(n, false)).join("") || empty("All caught up"),
           "Notifications"
         )}
         ${group(
@@ -361,12 +391,12 @@ function overview() {
           `<button class="library-row" data-page="${p}"><span class="tile-icon ${sections[p]}">${icon(
             sections[p]
           )}</span><span class="grow"><b>${p}</b><small>${
-            d[p.toLowerCase()]
+            d[p.toLowerCase()] ?? 0
           } ${p.toLowerCase()}</small></span>${icon("chevron")}</button>`
       )
       .join("")
   )}</div></div>
-        <div class="overview-foot">${icon("shield")} Your devices communicate directly.</div>
+        <div class="overview-foot">${icon("shield")} Your devices communicate directly over the local network.</div>
         ${
           media.title
             ? group(
@@ -392,6 +422,34 @@ function overview() {
   }${button("Unpair…", "link", "unpair")}</div></div>`;
 }
 function deviceState() {
+  if (!d.id && macWorkspace) {
+    return `<section class="pairing-guide">
+      <header><div class="workspace-brand">${icon("nearby")}</div><h1>Connect Your Android Phone</h1>
+      <p>Nearo works with the free KDE Connect app.</p></header>
+      <ol><li>Install KDE Connect on your phone<div class="stores">
+      <button data-action="getKdeConnect" data-id="play">Google Play</button>
+      <button data-action="getKdeConnect" data-id="fdroid">F-Droid</button></div></li>
+      <li>Join the same Wi-Fi network as this Mac</li>
+      <li>In KDE Connect, tap “${esc(snapshot.computerName)}” and request pairing</li></ol>
+      <footer><div><span class="discovery-spinner" aria-hidden="true"></span>Looking for devices…</div>
+      <button data-action="connect">Phone not showing up? Connect by Address…</button></footer></section>`;
+  }
+  if (macWorkspace && d.id) {
+    const nearby = d.status === "Nearby";
+    const glyph = ["desktop", "laptop"].includes(d.type) ? "monitor" : "phone";
+    const controls = nearby
+      ? d.awaiting
+        ? `<div class="verification"><span class="discovery-spinner"></span>${d.pairCode ? `<small>Verification Code</small><strong>${esc(d.pairCode)}</strong>` : ""}<p>Confirm the code and accept the request on ${esc(d.name)} to finish pairing.</p></div>`
+        : button("Pair", null, "pair", "", "primary")
+      : `<p>Open KDE Connect on ${esc(d.name)} and make sure it’s on the same Wi-Fi as this Mac, or that both are connected to Tailscale. It reconnects automatically.</p>
+        ${d.contacts ? `<button class="btn" data-page="Contacts">View Synced Contacts (${esc(d.contacts)})</button>` : ""}
+        ${d.photos ? `<button class="btn" data-page="Photos">View Cached Photos (${esc(d.photos)})</button>` : ""}
+        <div class="actionrow">${button("Look Again", null, "discover")}${button("Connect by Address…", null, "connect")}</div>
+        ${button("Unpair…", null, "unpair", "", "unpair-link")}`;
+    return `<section class="device-state">${icon(glyph)}<header><h1>${esc(d.name)}</h1>
+      <p>${esc(nearby ? "Nearby on your network" : d.statusLine)}</p></header>${controls}
+      ${nearby ? `<p>Pairing lets this Mac and ${esc(d.name)} share notifications, messages, files and the clipboard. Data stays on your local network and is encrypted.</p>` : ""}</section>`;
+  }
   if (!d.id)
     return (
       head(
@@ -423,13 +481,18 @@ function deviceState() {
 const listRow = (p, active, action, sub) =>
   `<button class="person ${active ? "active" : ""}" aria-pressed="${active}" data-action="${action}" data-id="${esc(p.id)}">${avatar(
     p
-  )}<span class="grow"><b>${esc(p.name)}</b><small>${esc(sub)}</small></span>${active ? `<span class="check">${icon("check")}</span>` : ""}</button>`;
+  )}<span class="grow"><span class="person-title"><b>${esc(p.name)}</b>${macWorkspace && p.date ? `<time>${esc(new Date(p.date * 1000).toDateString() === new Date().toDateString() ? messageTime(p.date) : new Date(p.date * 1000).toLocaleDateString([], {month:"short",day:"numeric"}))}</time>` : ""}</span><small>${esc(sub)}</small></span>${active ? `<span class="check">${icon("check")}</span>` : ""}</button>`;
 function messages() {
   const threads = info.threads || [];
+  if (macWorkspace && !threads.length) {
+    return `<section class="device-state">${icon("message")}<h1>No Conversations</h1>
+      <p>Text messages sync from ${esc(d.name)}. Make sure KDE Connect has SMS permission on the phone.</p>
+      <div class="actionrow">${button("New Message", null, "newSMS")}${button("Sync Messages", null, "refreshMessages")}</div></section>`;
+  }
   const t = threads.find((t) => t.id === info.thread);
   const list = threads.filter((t) => match(t.name, t.snippet, ...t.addresses));
   const sims = info.sims || [];
-  return `<div class="split"><div class="listpane"><div class="list-top"><span class="list-title">Conversations</span>${ib("New message", "edit", "newSMS")}${ib(
+  return `<div class="split"><div class="listpane"><div class="list-top"><span class="list-title">Conversations</span>${ib("New message", "edit", "newSMS")}${macWorkspace && t ? "" : ib(
     "Sync messages",
     "refresh",
     "refreshMessages"
@@ -440,7 +503,9 @@ function messages() {
           t
             ? `<div class="detail-head">${avatar(t)}<div class="grow"><b>${esc(t.name)}</b><br><small>${esc(
                 t.addresses.join(", ")
-              )} · SMS</small></div>${button("Copy", "clipboard", "copy", t.addresses.join(", "))}</div>
+              )} · SMS</small></div>${macWorkspace ? `<details class="pane-options"><summary aria-label="Conversation options">${icon("more")}</summary><div>
+          ${button("Copy number", "clipboard", "copy", t.addresses.join(", "))}${button("Sync Messages", "refresh", "refreshMessages")}</div></details>` :
+          button("Copy", "clipboard", "copy", t.addresses.join(", "))}</div>
         <div id="chatlog" class="chatlog"><div class="day">${button(
           "Load earlier messages",
           null,
@@ -448,13 +513,13 @@ function messages() {
           t.id
         )}</div>${(info.messages || [])
                 .map(
-                  (m) =>
-                    `<div class="bubble ${m.out ? "me" : ""}">${esc(m.text)}${
+                  (m, i, messages) =>
+                    `${macWorkspace && (!i || new Date(messages[i-1].date * 1000).toDateString() !== new Date(m.date * 1000).toDateString()) ? `<div class="day">${esc(new Date(m.date * 1000).toLocaleDateString([], {dateStyle:"full"}))}</div>` : ""}<div class="bubble ${m.out ? "me" : ""}">${esc(m.text)}${
                       m.attachments ? `<small>${m.attachments} attachment(s)</small>` : ""
-                    }<small>${esc(date(m.date))}</small></div>`
+                    }<small>${esc(macWorkspace ? messageTime(m.date) : date(m.date))}</small></div>`
                 )
                 .join("")}</div>
-        <form class="composer" id="sms"><input id="draft" name="text" aria-label="Message" placeholder="Type a message…" value="${esc(
+        <form class="composer" id="sms"><input id="draft" name="text" aria-label="Message" placeholder="${macWorkspace ? "Text Message" : "Type a message…"}" value="${esc(
           drafts.get(draftKey()) || ""
         )}" required>${
                 sims.length > 1
@@ -474,7 +539,7 @@ function messages() {
 function calls() {
   const rows = (info.calls || []).filter((c) => match(c.caller, c.number, c.kind)).map((call) => {
     const subtitle = call.number && call.caller !== call.number ? call.kind + " · " + call.number : call.kind;
-    return `<div class="transfer"><span class="tile-icon">${icon("call")}</span><div class="grow"><b>${esc(
+    return `<div class="transfer"><span class="tile-icon ${call.kind.toLowerCase().includes("missed") ? "missed" : ""}">${icon("call")}</span><div class="grow"><b>${esc(
       call.caller
     )}</b><small>${esc(subtitle)}</small></div><small>${esc(date(call.date))}</small></div>`;
   });
@@ -488,7 +553,7 @@ function calls() {
 function contacts() {
   const list = (info.contacts || []).filter((c) => match(c.name, ...c.numbers, ...c.emails));
   const c = list.find((c) => c.id === state.contact) || list[0];
-  return `<div class="split"><div class="listpane"><div class="list-top"><span class="list-title" aria-live="polite">${state.search ? list.length + (list.length === 1 ? " match" : " matches") : "Contacts"}</span>${ib(
+  return `<div class="split"><div class="listpane"><div class="list-top"><span class="list-title" aria-live="polite">${state.search ? list.length + (list.length === 1 ? " match" : " matches") : macWorkspace ? list.length + (list.length === 1 ? " contact" : " contacts") : "Contacts"}</span>${ib(
     "Sync contacts",
     "refresh",
     "refreshContacts",
@@ -509,7 +574,7 @@ function contacts() {
                     button("Copy number", "clipboard", "copy", c.numbers[0])
                   : ""
               }</div></div>
-        <div class="card pad"><h2>Phone numbers</h2>${
+        <section class="contact-fields"><h2>Phone Numbers</h2><div class="card pad">${
           c.numbers
             .map(
               (n) =>
@@ -522,7 +587,7 @@ function contacts() {
             )
             .join("") || empty("No numbers")
         }
-        ${c.emails
+        </div></section>${c.emails.length ? '<section class="contact-fields"><h2>Email</h2><div class="card pad">' : ""}${c.emails
           .map(
             (e) =>
               `<div class="data-row"><span class="grow">${esc(e)}</span>${button(
@@ -532,7 +597,7 @@ function contacts() {
                 e
               )}<a class="btn" href="mailto:${encodeURIComponent(e)}">Mail</a></div>`
           )
-          .join("")}<div class="divider"></div><small>Synced from ${esc(d.name)}</small></div></div>`
+          .join("")}${c.emails.length ? "</div></section>" : ""}<div class="contact-footer"><small>Synced from ${esc(d.name)}</small>${button("Sync Contacts", null, "refreshContacts", "", "", !d.online)}</div></div>`
             : empty("No contact selected")
         }</div></div>`;
 }
@@ -566,7 +631,7 @@ function photos() {
       "primary",
       !state.selection.size || !d.online
     )}</div>
-        <p class="meta">${info.loading ? "Scanning…" : info.problem ? esc(info.problem) : list.length + " photos"}</p><div class="gallery">${list
+        <p class="meta">${info.loading ? "Scanning…" : info.problem ? esc(info.problem) : list.length + (macWorkspace ? " Photos" : " photos")}${macWorkspace ? '<span class="sort-label">Recently added</span>' : ""}</p><div class="gallery">${list
       .slice(0, state.limit)
       .map(
         (p) =>
@@ -583,10 +648,30 @@ function photos() {
             p.id
           )}">${state.selection.has(p.id) ? icon("check") : ""}</button></div>`
       )
-      .join("")}</div>${list.length ? more(list) : empty("No photos found")}`
+      .join("")}</div>${list.length ? more(list) : macWorkspace && !info.loading && !info.problem && !state.search
+          ? `<div class="photo-empty">${icon("image")}<h2>No Photos Found</h2><p>Make sure ${esc(d.name)} is connected and mounted, and has photos stored in DCIM, Pictures, or Downloads.</p>${button("Scan for Photos", null, "refreshPhotos", "", "primary", !d.online)}</div>`
+          : empty("No photos found")}`
   );
 }
 function files() {
+  if (macWorkspace) {
+    const mounted = info.drive === "Mounted";
+    const mounting = info.drive === "Mounting";
+    const rows = (info.transfers || []).map(t => {
+      const percent = /^(\d{1,3})%$/.exec(t.status);
+      return `<div class="transfer"><span class="tile-icon">${icon("file")}</span><div class="grow"><b>${esc(t.name)}</b>
+        ${percent ? `<progress max="100" value="${Math.min(Number(percent[1]),100)}"></progress>` : ""}
+        <small>${["outgoing", "Sent"].includes(t.direction) ? "To" : "From"} ${esc(d.name)} · ${esc(t.size)}</small></div>
+        <small>${esc(t.status)}</small></div>`;
+    }).join("");
+    return head("Files", "Send files and browse phone storage.", button("Choose files", "plus", "sendFiles", "", "primary", !d.online)) +
+      `<div class="page-list"><section class="card pad phone-drive"><div class="section-head"><h2>Phone drive</h2><small>${dot(mounted)}${esc(mounted ? "Mounted in Finder" : info.drive || "Not mounted")}</small></div>
+        <div class="drive"><span class="tile-icon">${icon("drive")}</span><div><b>${esc(d.name)} storage</b><p>${esc(info.driveError || (mounted ? d.name + "’s storage is a drive in Finder’s sidebar. Ejecting stops it until you mount it again." : "Mount the phone to browse its storage in Finder."))}</p></div></div>
+        <div class="actionrow">${mounted ? button("Eject", null, "eject") + button("Show in Finder", null, "finder") : button(mounting ? "Mounting…" : "Mount drive", null, "mount", "", "", mounting || !d.online)}</div></section>
+        ${group("Send to phone", '<div class="transfer-drop">' + drop() + '</div>')}
+        <section><div class="section-head"><h2>Transfer activity</h2>${button("Open downloads", "folder", "downloads")}</div>
+        <div class="card grouped">${rows || empty("Nothing sent or received yet.")}</div></section></div>`;
+  }
   if (snapshot.platform) {
     const rows = (info.transfers || []).map(t =>
       `<div class="transfer"><span class="tile-icon">${icon("file")}</span><div class="grow"><b>${esc(t.name)}</b><small>${esc(t.size)} · ${esc(t.direction)}</small></div><small>${esc(t.status)}</small></div>`);
@@ -741,10 +826,32 @@ function settings() {
   const s = snapshot.settings;
   if (!s) return empty("Loading settings…");
   const tabs = snapshot.platform ? {General: "settings", Themes: "sun", Devices: "phone", About: "nearby"} : { General: "settings", Themes: "sun", Devices: "phone", Files: "folder", Permissions: "shield", About: "nearby" };
-  if (snapshot.platform === "macos" && window.nearoApp) tabs.Permissions = "shield";
+  if (macWorkspace) {
+    delete tabs.About;
+    Object.assign(tabs, {Files: "folder", Permissions: "shield", About: "nearby"});
+  }
   let body;
   switch (state.tab) {
     case "General":
+      if (macWorkspace) {
+        const switches = [
+          ["Open at Login", "login", ""],
+          ["Reduce motion", "reduceMotion", "Turns off Nearo’s animations, such as the drop highlight and list changes."],
+          ["Copy verification codes automatically", "copyCodes", "When a notification from your phone contains a sign-in code, Nearo puts it on the clipboard."],
+          ["Show calls in a floating card", "callCard", "Incoming calls appear in a card at the top right that stays until the phone stops ringing, then becomes a small pill while you’re on the call."],
+          ["Pause media during calls", "pauseCalls", "Pauses what’s playing on this Mac while your phone rings or you’re on a call, and resumes it afterwards."],
+          ["Lock this Mac when your phone leaves", "awayLock", "Locks the screen when your phone has been disconnected for half a minute, such as when you walk away with it."]
+        ];
+        body = group("This Mac", pref("Name", button(s.mac, null, "renameMac"))) +
+          '<p class="setting-note">Shown on your phone in KDE Connect.</p><div class="card">' +
+          switches.map(([title, key, detail]) => `<div class="preference-row">${toggle(title, key, s[key])}${detail ? `<small>${esc(detail)}</small>` : ""}</div>`).join("") + "</div>" +
+          group("Remote Input", selectPref("Release pointer modifier", "unlockModifier", snapshot.unlockModifier, ["Alt", "Control", "Meta", "Control-Alt", "Meta-Shift"]) +
+            selectPref("Release pointer key", "unlockKey", snapshot.unlockKey, Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"))) +
+          group("Web access", pref("Browser workspace", button("Open in browser","link","openBrowser"))) +
+          group("Connections", toggle("Find devices over Tailscale", "tailscale", s.tailscale) + toggle("Share Apple Shortcuts with paired phones", "shortcuts", s.shortcuts)) +
+          group("Identity", pref("Device ID", esc(s.identity)) + pref("Certificate", esc(s.fingerprint)) + pref("Listening on", esc(s.port)));
+        break;
+      }
       if (snapshot.platform) {
         body = group("This computer", pref("Name", button(s.mac, "edit", "renameMac")) +
           toggle("Reduce motion", "reduceMotion", s.reduceMotion) + toggle("Find devices over Tailscale", "tailscale", s.tailscale)) +
@@ -970,13 +1077,15 @@ function render() {
   }
   const clock = content.querySelector(".phone-time");
   if (clock) {
-    clock.textContent = info.phoneTime || "";
+    const localTime = macWorkspace ? new Intl.DateTimeFormat(undefined, {hour: "numeric", minute: "2-digit"})
+      .formatToParts(new Date()).filter(part => part.type !== "dayPeriod").map(part => part.value).join("").trim() : "";
+    clock.textContent = info.phoneTime || localTime;
     const handset = clock.closest(".device-art");
-    handset.title = info.handsetHelp || "";
-    if (info.phoneTime) {
+    handset.title = info.handsetHelp || (localTime ? "Local time on this Mac" : "");
+    if (clock.textContent) {
       handset.removeAttribute("aria-hidden");
       handset.setAttribute("role", "img");
-      handset.setAttribute("aria-label", info.clockDescription + ", " + info.phoneTime);
+      handset.setAttribute("aria-label", (info.clockDescription || "Local time on this Mac") + ", " + clock.textContent);
     }
   }
   document.title = state.page + " · Nearo";
@@ -1226,10 +1335,26 @@ function remoteInput() {
     if (key) report({...key,ctrl:e.ctrlKey,alt:e.altKey,shift:e.shiftKey,super:e.metaKey});
   },options);
 }
+async function uploadFiles(files, phone) {
+  const {id: device, generation, pairing} = phone;
+  for (const file of Array.from(files)) {
+    const query = new URLSearchParams({device, name: file.name, generation, pairing});
+    await api("/api/upload?" + query, {method: "POST", body: file});
+  }
+  await refresh();
+}
+
 async function action(name, id, el) {
   const device = d.id;
   const setting = (key, value, extra = {}) => run("setting", { id: key, value, ...extra });
   switch (name) {
+    case "getKdeConnect":
+      if (macWorkspace) window.ipc.postMessage(JSON.stringify({name, store: id}));
+      return;
+    case "toggleMacSidebar":
+      if (matchMedia("(max-width:800px)").matches) $("sidebar").classList.toggle("open");
+      else document.querySelector(".app").classList.toggle("sidebar-collapsed");
+      return;
     case "checkMacUpdate": {
       const res=await api("/api/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"checkUpdate"})});
       const update=await res.json();
@@ -1246,15 +1371,11 @@ async function action(name, id, el) {
     case "sendFiles":
       if (snapshot.platform) {
         const picker = document.createElement("input");
-        const {generation, pairing} = d;
+        const phone = d;
         picker.type = "file"; picker.multiple = true;
         picker.addEventListener("change", async () => {
           try {
-            for (const file of picker.files) {
-              const query = new URLSearchParams({device, name: file.name, generation, pairing});
-              await api("/api/upload?" + query, {method: "POST", body: file});
-            }
-            await refresh();
+            await uploadFiles(picker.files, phone);
           } catch (error) { toast(error.message); }
         }, {once: true});
         picker.click();
@@ -1400,7 +1521,9 @@ async function action(name, id, el) {
       );
       return;
     case "connect":
-      dialog("Connect a device", field("IP address or hostname", "text"), "Connect", (v) =>
+      dialog(macWorkspace ? "Connect by Address" : "Connect a device", macWorkspace
+        ? '<p>Use your phone’s Wi-Fi IP address (Settings › About phone › Status), or its Tailscale address or name to connect from anywhere.</p><input name="text" aria-label="Address" placeholder="192.168.1.45 or phone.tailnet.ts.net" required autofocus>'
+        : field("IP address or hostname", "text"), "Connect", (v) =>
         run("connect", { text: v.text.trim() })
       );
       return;
@@ -1515,6 +1638,12 @@ async function action(name, id, el) {
       }
   }
 }
+document.addEventListener("mousedown", (event) => {
+  if (macWorkspace && event.button === 0 && event.target.closest("#topbar") &&
+      !event.target.closest("button, input, label")) {
+    window.ipc.postMessage(JSON.stringify({name: "windowDrag"}));
+  }
+});
 document.addEventListener("click", async (e) => {
   const phone = e.target.closest("[data-menu-device]");
   if (phone && menuBridge) {
@@ -1612,12 +1741,18 @@ if (menuBridge) {
     if (menuPage === "controls") menuBridge.postMessage({action:"hide"});
     else { menuPage = "controls"; renderMenu(); }
   });
-  document.addEventListener("dragover", e => { if (d.online) e.preventDefault(); });
-  document.addEventListener("drop", async e => {
-    e.preventDefault();
-    if (!d.online) return;
-    const device=d.id;
-    try { for (const file of e.dataTransfer.files) await api("/api/upload?" + new URLSearchParams({device,name:file.name}), {method:"POST",body:file}); }
+}
+
+if (macWorkspace || menuBridge) {
+  const canDrop = event => d.online && event.dataTransfer.types.includes("Files") &&
+    (menuBridge || (state.page !== "Settings" && event.target.closest("#content") && !$("modal").open));
+  document.addEventListener("dragover", event => {
+    if (canDrop(event)) event.preventDefault();
+  });
+  document.addEventListener("drop", async event => {
+    if (!canDrop(event)) return;
+    event.preventDefault();
+    try { await uploadFiles(event.dataTransfer.files, d); }
     catch (error) { toast(error.message); }
   });
 }
