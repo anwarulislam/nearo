@@ -14,6 +14,14 @@ extern "C" {
     fn nearo_ax_trusted() -> bool;
     fn nearo_finder_enabled() -> bool;
     fn nearo_finder_settings();
+    fn nearo_notification_status() -> i32;
+}
+pub fn notification_status() -> &'static str {
+    match unsafe { nearo_notification_status() } {
+        1 => "denied",
+        2..=4 => "allowed",
+        _ => "needed",
+    }
 }
 pub fn finder_enabled() -> bool {
     unsafe { nearo_finder_enabled() }

@@ -101,7 +101,7 @@ impl Network {
                     _ = interval.tick(), if !this.local => {
                         let _ = this.announce(SocketAddr::from((Ipv4Addr::BROADCAST, PORT))).await;
                         let (mut hosts,tailnet)={let state=this.state.lock().unwrap();(state.profile.prefs.known_hosts.clone(),state.profile.prefs.tailscale)};
-                        if tailnet {hosts.extend(crate::discovery::tailscale().await);}
+                        if tailnet {hosts.extend(crate::discovery::tailscale().await.phones);}
                         for ip in hosts {let _=this.announce((ip,PORT).into()).await;}
                     }
                     result = this.udp.recv_from(&mut buf) => {

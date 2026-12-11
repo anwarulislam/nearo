@@ -27,6 +27,28 @@ pub struct Adb {
     rt: Handle,
 }
 impl Adb {
+    pub(crate) fn program() -> PathBuf {
+        #[cfg(target_os = "macos")]
+        {
+            let known = [
+                dirs::home_dir()
+                    .unwrap_or_default()
+                    .join("Library/Android/sdk/platform-tools/adb"),
+                "/opt/homebrew/bin/adb".into(),
+                "/usr/local/bin/adb".into(),
+            ];
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            if let Some(program) = known
+                .into_iter()
+                .chain(std::env::split_paths(&path).map(|dir| dir.join("adb")))
+                .find(|p| p.is_file())
+            {
+                return program;
+            }
+        }
+        "adb".into()
+    }
+
     pub fn connect(
         state: &Shared,
         id: &str,
@@ -34,20 +56,7 @@ impl Adb {
         epoch: Uuid,
         addr: SocketAddr,
     ) -> io::Result<Self> {
-        let program = if cfg!(target_os = "macos") {
-            [
-                dirs::home_dir()
-                    .unwrap_or_default()
-                    .join("Library/Android/sdk/platform-tools/adb"),
-                "/opt/homebrew/bin/adb".into(),
-                "/usr/local/bin/adb".into(),
-            ]
-            .into_iter()
-            .find(|p| p.is_file())
-            .unwrap_or_else(|| "adb".into())
-        } else {
-            "adb".into()
-        };
+        let program = Self::program();
         let fs = Self {
             program,
             serial: addr.to_string(),
@@ -429,6 +438,7 @@ sys.exit(p.returncode)
                     clipboard: false,
                     notifications: false,
                     since: 0,
+                    last_seen: None,
                     ssh_pin: None,
                     cache_id: None,
                     receive_folder: None,

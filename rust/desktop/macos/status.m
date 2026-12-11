@@ -1,16 +1,35 @@
 #import <AppKit/AppKit.h>
 #import <FinderSync/FinderSync.h>
 #import <WebKit/WebKit.h>
+#import <QuartzCore/QuartzCore.h>
 extern bool nearo_share_item(const char *device,const char *generation,const char *kind,const char *value);
 extern bool nearo_prepare_quit(void);
 static void installNoticeActions(void);
 
 
-// The status item owns a transient system popover. Both web views use the
-// authenticated loopback workspace. Native messages are accepted only there.
+// HTML owns layout and interaction. AppKit composites a separate glass surface
+// behind each control so the space between controls shows the actual desktop.
+@interface NearoMenuPanel : NSPanel
+@end
+@implementation NearoMenuPanel
+- (BOOL)canBecomeKeyWindow { return YES; }
+@end
+
+@interface NearoMenuBackdrop : NSView
+@end
+@implementation NearoMenuBackdrop
+- (BOOL)isFlipped { return YES; }
+@end
+
 @interface NearoStatus : NSObject <WKScriptMessageHandler, WKNavigationDelegate, WKUIDelegate>
 @property (strong) NSStatusItem *item;
-@property (strong) NSPopover *popover;
+@property (strong) NSPanel *panel;
+@property (strong) NearoMenuBackdrop *backdrop;
+@property (strong) id outsideMonitor;
+@property (strong) id localMonitor;
+@property CGFloat menuHeight;
+@property BOOL reduceMotion;
+@property (strong) NSTimer *opening;
 @property (strong) WKWebView *web;
 @property (weak) NSWindow *window;
 @property (strong) NSURL *url;
@@ -67,11 +86,86 @@ static void installNoticeActions(void);
     });
 }
 - (void)shareReady:(NSNotification *)notification { [self consumeShare]; }
+- (NSRect)menuFrame {
+    NSStatusBarButton *button = self.item.button;
+    NSRect anchor = [button.window convertRectToScreen:[button convertRect:button.bounds toView:nil]];
+    NSRect visible = button.window.screen.visibleFrame;
+    CGFloat width = 308, height = MIN(self.menuHeight, NSHeight(visible) - 12);
+    CGFloat x = MIN(MAX(NSMinX(visible), NSMidX(anchor) - width / 2), NSMaxX(visible) - width);
+    return NSMakeRect(round(x), MIN(NSMaxY(visible), NSMinY(anchor)) - 2 - height, width, height);
+}
+- (void)dismiss {
+    [self.opening invalidate];
+    self.opening = nil;
+    [self.panel orderOut:nil];
+    [self.item.button highlight:NO];
+    if (self.outsideMonitor) [NSEvent removeMonitor:self.outsideMonitor];
+    if (self.localMonitor) [NSEvent removeMonitor:self.localMonitor];
+    self.outsideMonitor = self.localMonitor = nil;
+}
+- (void)spaceChanged:(NSNotification *)note { [self dismiss]; }
 - (void)toggle:(id)sender {
-    if (self.popover.shown) { [self.popover performClose:sender]; return; }
-    [self.popover showRelativeToRect:self.item.button.bounds ofView:self.item.button preferredEdge:NSRectEdgeMinY];
-    [self.web.window makeFirstResponder:nil];
-    [self.web evaluateJavaScript:@"document.activeElement?.blur(); refresh()" completionHandler:nil];
+    if (self.panel.visible) { [self dismiss]; return; }
+    NSRect frame = self.menuFrame;
+    BOOL animate = !self.reduceMotion && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    [self.panel setFrame:animate ? NSOffsetRect(frame, 0, 9) : frame display:NO];
+    [self.item.button highlight:YES];
+    [self.panel makeKeyAndOrderFront:nil];
+    [self.panel makeFirstResponder:nil];
+    if (animate) {
+        // Move WebKit and its behind-window glass together, keeping the anchor
+        // fixed even when the paired device changes during the spring.
+        CFTimeInterval start = CACurrentMediaTime();
+        self.opening = [NSTimer timerWithTimeInterval:1.0/60 repeats:YES block:^(NSTimer *timer) {
+            double t = MIN(1, (CACurrentMediaTime() - start) / 0.28);
+            CGFloat offset = t < 1 ? 9 * exp(-4 * t) * cos(10 * t) : 0;
+            NSRect target = NSOffsetRect(self.menuFrame, 0, offset);
+            [self.panel setFrameOrigin:target.origin];
+            if (t >= 1) { [timer invalidate]; self.opening = nil; }
+        }];
+        [NSRunLoop.mainRunLoop addTimer:self.opening forMode:NSRunLoopCommonModes];
+    }
+    [self.web evaluateJavaScript:@"menuPage='controls'; document.activeElement?.blur(); if(snapshot.devices) renderMenu(); refresh()" completionHandler:nil];
+    NSEventMask clicks = NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;
+    self.outsideMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:clicks handler:^(NSEvent * __unused event) { [self dismiss]; }];
+    self.localMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:clicks | NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
+        if (event.type == NSEventTypeKeyDown && event.keyCode == 53 && event.window == self.panel) {
+            [self.web evaluateJavaScript:@"if(menuPage==='controls') menuBridge.postMessage({action:'hide'}); else {menuPage='controls';renderMenu()}" completionHandler:nil];
+            return nil;
+        }
+        if (event.type != NSEventTypeKeyDown && event.window != self.panel && event.window != self.item.button.window &&
+            event.window.level != NSPopUpMenuWindowLevel) [self dismiss];
+        return event;
+    }];
+}
+- (void)layoutGlass:(NSArray *)surfaces {
+    if (![surfaces isKindOfClass:NSArray.class]) return;
+    NSUInteger i = 0;
+    for (NSDictionary *shape in surfaces) {
+        if (![shape isKindOfClass:NSDictionary.class]) continue;
+        NSRect frame = NSMakeRect([shape[@"x"] doubleValue], [shape[@"y"] doubleValue],
+                                  [shape[@"w"] doubleValue], [shape[@"h"] doubleValue]);
+        CGFloat radius = [shape[@"r"] doubleValue];
+        NSView *view = i < self.backdrop.subviews.count ? self.backdrop.subviews[i] : nil;
+        if (@available(macOS 26.0, *)) {
+            NSGlassEffectView *glass = (NSGlassEffectView *)view ?: [NSGlassEffectView new];
+            glass.cornerRadius = radius;
+            view = glass;
+        } else {
+            NSVisualEffectView *material = (NSVisualEffectView *)view ?: [NSVisualEffectView new];
+            material.material = NSVisualEffectMaterialPopover;
+            material.blendingMode = NSVisualEffectBlendingModeBehindWindow;
+            material.state = NSVisualEffectStateActive;
+            material.wantsLayer = YES;
+            material.layer.cornerRadius = radius;
+            material.layer.masksToBounds = YES;
+            view = material;
+        }
+        if (!view.superview) [self.backdrop addSubview:view];
+        view.frame = frame;
+        i++;
+    }
+    while (self.backdrop.subviews.count > i) [self.backdrop.subviews.lastObject removeFromSuperview];
 }
 - (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)msg {
     NSURL *origin = msg.frameInfo.request.URL;
@@ -79,7 +173,13 @@ static void installNoticeActions(void);
         || ![origin.path isEqual:@"/menu"] || ![msg.body isKindOfClass:NSDictionary.class]) return;
     NSString *command = msg.body[@"action"];
     if ([command isEqual:@"resize"]) {
-        self.popover.contentSize = NSMakeSize(308, MIN(620, MAX(80, [msg.body[@"height"] doubleValue])));
+        CGFloat height = MAX(80, ceil([msg.body[@"height"] doubleValue]));
+        self.reduceMotion = [msg.body[@"reduceMotion"] isEqual:@YES];
+        if (self.menuHeight != height) {
+            self.menuHeight = height;
+            if (self.panel.visible) [self.panel setFrame:self.menuFrame display:YES];
+        }
+        [self layoutGlass:msg.body[@"surfaces"]];
         NSArray *phones=msg.body[@"phones"];
         if (self.shipping && [phones isKindOfClass:NSArray.class] && ![self.phones isEqual:phones]) {
             self.phones=phones;
@@ -90,7 +190,7 @@ static void installNoticeActions(void);
     } else if ([command isEqual:@"browser"]) {
         NSURLComponents *link=[NSURLComponents componentsWithURL:self.url resolvingAgainstBaseURL:NO]; link.path=@"/";
         [[NSWorkspace sharedWorkspace] openURL:link.URL];
-        [self.popover performClose:nil];
+        [self dismiss];
     } else if ([command isEqual:@"quit"]) {
         if (nearo_prepare_quit()) {
             [NSApp terminate:nil];
@@ -101,9 +201,9 @@ static void installNoticeActions(void);
             [alert runModal];
         }
     } else if ([command isEqual:@"hide"]) {
-        [self.popover performClose:nil];
+        [self dismiss];
     } else if ([command isEqual:@"workspace"] || [command isEqual:@"settings"]) {
-        [self.popover performClose:nil];
+        [self dismiss];
         [self.window makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
         NSView *view = self.window.contentView;
@@ -116,7 +216,8 @@ static void installNoticeActions(void);
                 NSString *device=[msg.body[@"device"] isKindOfClass:NSString.class] ? msg.body[@"device"] : @"";
                 NSData *encoded=[NSJSONSerialization dataWithJSONObject:@[page,device] options:0 error:nil];
                 NSString *arguments=[[NSString alloc] initWithData:encoded encoding:NSUTF8StringEncoding];
-                [(WKWebView *)current evaluateJavaScript:[NSString stringWithFormat:@"navigate(...%@)",arguments] completionHandler:nil];
+                NSString *resetTab = [command isEqual:@"settings"] ? @"state.tab='General';" : @"";
+                [(WKWebView *)current evaluateJavaScript:[NSString stringWithFormat:@"%@navigate(...%@)",resetTab,arguments] completionHandler:nil];
                 break;
             }
             [queue addObjectsFromArray:current.subviews];
@@ -173,6 +274,7 @@ void nearo_drag_workspace(void) {
 void nearo_workspace_appearance(int mode) {
     NSAppearanceName name = mode == 1 ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua;
     status.window.appearance = mode == 0 ? nil : [NSAppearance appearanceNamed:name];
+    status.panel.appearance = status.window.appearance;
 }
 
 void nearo_install_status(void *window, const char *url, bool shipping) {
@@ -196,9 +298,24 @@ void nearo_install_status(void *window, const char *url, bool shipping) {
     status.web = [[WKWebView alloc] initWithFrame:NSMakeRect(0,0,308,160) configuration:config];
     status.web.navigationDelegate = status; status.web.UIDelegate = status;
     [status.web setValue:@NO forKey:@"drawsBackground"];
-    NSViewController *content = [NSViewController new]; content.view = status.web;
-    status.popover = [NSPopover new]; status.popover.behavior = NSPopoverBehaviorTransient;
-    status.popover.contentViewController = content; status.popover.contentSize = NSMakeSize(308,160);
+    status.web.underPageBackgroundColor = NSColor.clearColor;
+    status.menuHeight = 160;
+    status.panel = [[NearoMenuPanel alloc] initWithContentRect:status.web.bounds
+        styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+    status.panel.releasedWhenClosed = NO;
+    status.panel.opaque = NO;
+    status.panel.backgroundColor = NSColor.clearColor;
+    status.panel.hasShadow = NO;
+    status.panel.level = NSPopUpMenuWindowLevel;
+    status.panel.hidesOnDeactivate = NO;
+    status.panel.collectionBehavior = NSWindowCollectionBehaviorTransient | NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    [status.panel setAccessibilityLabel:@"Nearo controls"];
+    NSView *host = status.panel.contentView;
+    status.backdrop = [[NearoMenuBackdrop alloc] initWithFrame:host.bounds];
+    status.web.autoresizingMask = status.backdrop.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [host addSubview:status.backdrop];
+    [host addSubview:status.web];
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserver:status selector:@selector(spaceChanged:) name:NSWorkspaceActiveSpaceDidChangeNotification object:nil];
     [status.web loadRequest:[NSURLRequest requestWithURL:status.url]];
 }
 
@@ -393,12 +510,55 @@ int nearo_login_item(int value) {
     return (value ? [item registerAndReturnError:&error] : [item unregisterAndReturnError:&error]) ? value : -1;
 }
 bool nearo_ax_trusted(void) { return AXIsProcessTrusted(); }
+char *nearo_choose_folder(void) {
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.canChooseDirectories = YES;
+    panel.canChooseFiles = NO;
+    panel.canCreateDirectories = YES;
+    panel.title = @"Download folder";
+    return [panel runModal] == NSModalResponseOK ? strdup(panel.URL.fileSystemRepresentation) : NULL;
+}
+
+void nearo_test_pointer(void) {
+    NSRect screen = (status.window.screen ?: NSScreen.mainScreen).frame;
+    CGFloat size = MAX(18, NSWidth(screen)/120);
+    NSRect frame = NSMakeRect(NSMidX(screen)-size/2, NSMidY(screen)-size/2, size, size);
+    NSPanel *dot = [[NSPanel alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
+        backing:NSBackingStoreBuffered defer:NO];
+    dot.opaque = NO;
+    dot.backgroundColor = NSColor.clearColor;
+    dot.ignoresMouseEvents = YES;
+    dot.level = NSScreenSaverWindowLevel;
+    dot.contentView.wantsLayer = YES;
+    dot.contentView.layer.cornerRadius = size/2;
+    dot.contentView.layer.backgroundColor = [NSColor.systemRedColor colorWithAlphaComponent:0.85].CGColor;
+    dot.contentView.layer.borderWidth = 2;
+    dot.contentView.layer.borderColor = NSColor.whiteColor.CGColor;
+    [dot orderFrontRegardless];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC/2),dispatch_get_main_queue(),^{ [dot orderOut:nil]; });
+}
+
+int nearo_notification_status(void) {
+    static _Atomic(int) last = -1;
+    static _Atomic(bool) pending = false;
+    if (NSBundle.mainBundle.bundleIdentifier && !__c11_atomic_exchange(&pending,true,__ATOMIC_RELAXED)) {
+        [UNUserNotificationCenter.currentNotificationCenter getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
+            last = (int)settings.authorizationStatus;
+            pending = false;
+        }];
+    }
+    return last;
+}
 void nearo_request_permission(int kind) {
     dispatch_async(dispatch_get_main_queue(),^{
         if(kind==1) {
             NSDictionary *opts=@{(__bridge NSString *)kAXTrustedCheckOptionPrompt:@YES};
             AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)opts);
         } else if (kind==2 && NSBundle.mainBundle.bundleIdentifier) {
+            if (nearo_notification_status() > 0) {
+                [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.Notifications-Settings.extension"]];
+                return;
+            }
             [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert|UNAuthorizationOptionSound completionHandler:^(BOOL granted,NSError *error){
                 if(!granted || error) [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.Notifications-Settings.extension"]];
             }];

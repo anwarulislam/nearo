@@ -358,6 +358,13 @@ fn open_window(
             };
             #[cfg(target_os = "macos")]
             match action["name"].as_str() {
+                Some("testPointer") => {
+                    extern "C" {
+                        fn nearo_test_pointer();
+                    }
+                    unsafe { nearo_test_pointer() };
+                    return;
+                }
                 Some("windowDrag") => {
                     extern "C" {
                         fn nearo_drag_workspace();
@@ -393,22 +400,49 @@ fn open_window(
             let Some(ticket) = action["ticket"].as_u64() else {
                 return;
             };
-            if action["name"] == "openBrowser" {
+            if matches!(action["name"].as_str(), Some("openBrowser" | "openCredit")) {
+                let url = if action["name"] == "openBrowser" {
+                    &browser_url
+                } else {
+                    match action["id"].as_str() {
+                        Some("author") => "https://github.com/anwarulislam",
+                        Some("website") => "https://anwar.bd",
+                        Some("source") => "https://github.com/anwarulislam/Nearo",
+                        Some("issues") => "https://github.com/anwarulislam/Nearo/issues",
+                        _ => return,
+                    }
+                };
                 #[cfg(target_os = "macos")]
-                let launched = std::process::Command::new("/usr/bin/open")
-                    .arg(&browser_url)
-                    .spawn();
+                let launched = std::process::Command::new("/usr/bin/open").arg(url).spawn();
                 #[cfg(target_os = "linux")]
-                let launched = std::process::Command::new("xdg-open")
-                    .arg(&browser_url)
-                    .spawn();
+                let launched = std::process::Command::new("xdg-open").arg(url).spawn();
                 #[cfg(windows)]
                 let launched = std::process::Command::new("rundll32.exe")
-                    .args(["url.dll,FileProtocolHandler", &browser_url])
+                    .args(["url.dll,FileProtocolHandler", url])
                     .spawn();
                 let _ = proxy.send_event((ticket, launched.err().map(|e| e.to_string())));
                 return;
             }
+            #[cfg(target_os = "macos")]
+            let action = if action["name"] == "receiveFolder" && action["choose"] == true && !demo {
+                extern "C" {
+                    fn nearo_choose_folder() -> *mut libc::c_char;
+                }
+                let path = unsafe { nearo_choose_folder() };
+                if path.is_null() {
+                    let _ = proxy.send_event((ticket, None));
+                    return;
+                }
+                let mut action = action;
+                action["value"] = unsafe { std::ffi::CStr::from_ptr(path) }
+                    .to_string_lossy()
+                    .into_owned()
+                    .into();
+                unsafe { libc::free(path.cast()) };
+                action
+            } else {
+                action
+            };
             let local_setting = action["name"] == "setting"
                 && matches!(
                     action["id"].as_str(),

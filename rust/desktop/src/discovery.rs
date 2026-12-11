@@ -65,7 +65,35 @@ pub async fn browse(net: Arc<Network>) -> Result<()> {
     Ok(())
 }
 
-pub async fn tailscale() -> Vec<Ipv4Addr> {
+#[derive(Clone)]
+pub struct Tailnet {
+    pub status: String,
+    pub phones: Vec<Ipv4Addr>,
+}
+impl Tailnet {
+    fn unavailable(reason: &str) -> Self {
+        Self {
+            status: reason.into(),
+            phones: Vec::new(),
+        }
+    }
+}
+pub async fn tailscale() -> Tailnet {
+    use std::time::{Duration, Instant};
+    static CACHE: tokio::sync::Mutex<Option<(Instant, Tailnet)>> =
+        tokio::sync::Mutex::const_new(None);
+    let mut cached = CACHE.lock().await;
+    if let Some((at, state)) = &*cached {
+        if at.elapsed() < Duration::from_secs(15) {
+            return state.clone();
+        }
+    }
+    let state = query_tailnet().await;
+    *cached = Some((Instant::now(), state.clone()));
+    state
+}
+
+async fn query_tailnet() -> Tailnet {
     #[cfg(target_os = "macos")]
     let paths = &[
         "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
@@ -80,23 +108,23 @@ pub async fn tailscale() -> Vec<Ipv4Addr> {
         .iter()
         .find(|path| std::path::Path::new(path).is_file())
     else {
-        return vec![];
+        return Tailnet::unavailable("Not installed");
     };
     let proc = tokio::process::Command::new(cli)
         .args(["status", "--json"])
         .kill_on_drop(true)
         .output();
     let Ok(Ok(data)) = tokio::time::timeout(std::time::Duration::from_secs(4), proc).await else {
-        return vec![];
+        return Tailnet::unavailable("Not connected");
     };
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(&data.stdout) else {
-        return vec![];
+        return Tailnet::unavailable("Not connected");
     };
     let owner = &value["Self"]["UserID"];
     if value["BackendState"] != "Running" || owner.is_null() {
-        return vec![];
+        return Tailnet::unavailable("Not connected");
     }
-    value["Peer"]
+    let phones = value["Peer"]
         .as_object()
         .into_iter()
         .flat_map(|o| o.values())
@@ -113,5 +141,14 @@ pub async fn tailscale() -> Vec<Ipv4Addr> {
                 .next()
         })
         .take(128)
-        .collect()
+        .collect::<Vec<_>>();
+    let ip = value["Self"]["TailscaleIPs"][0]
+        .as_str()
+        .unwrap_or("Tailscale");
+    let status = match phones.len() {
+        0 => format!("Connected as {ip}, no phones online"),
+        1 => format!("Connected as {ip} · 1 phone online"),
+        n => format!("Connected as {ip} · {n} phones online"),
+    };
+    Tailnet { status, phones }
 }

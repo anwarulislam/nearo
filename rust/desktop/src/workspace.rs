@@ -103,6 +103,8 @@ pub struct Session {
     pub(crate) mount: Option<std::path::PathBuf>,
     #[cfg(target_os = "macos")]
     pub(crate) mounting: bool,
+    #[cfg(target_os = "macos")]
+    pub(crate) mount_error: Option<String>,
     pub photo_error: Option<String>,
 }
 impl Session {
@@ -140,6 +142,7 @@ impl Session {
 }
 #[derive(Default)]
 struct Library {
+    last_seen: Option<i64>,
     artwork: Option<Artwork>,
     photos: crate::photo_cache::Catalog,
     battery: Value,
@@ -240,6 +243,7 @@ impl Workspace {
                 (
                     id.clone(),
                     Library {
+                        last_seen: profile.load_history(id, "last-seen"),
                         photos: profile.load_history(id, "photos"),
                         contacts,
                         stamps,
@@ -310,6 +314,8 @@ impl Workspace {
             mount: None,
             #[cfg(target_os = "macos")]
             mounting: false,
+            #[cfg(target_os = "macos")]
+            mount_error: None,
             photo_error: None,
         };
         if let Some(trust) = trust {
@@ -323,7 +329,10 @@ impl Workspace {
                     ),
                 ),
             )?;
-            session.sync(trust.notifications)?
+            session.sync(trust.notifications)?;
+            let connected = now();
+            self.libraries.entry(id.to_owned()).or_default().last_seen = Some(connected);
+            self.profile.save_history(id, "last-seen", &connected);
         }
         if let Some(lib) = self.libraries.get_mut(id) {
             lib.artwork = None;
@@ -402,6 +411,7 @@ impl Workspace {
         let record = Trust {
             fingerprint: link.fingerprint.clone(),
             since: now(),
+            last_seen: Some(now()),
             ssh_pin: None,
             cache_id: Some(Uuid::new_v4().to_string()),
             receive_folder: None,
@@ -820,10 +830,18 @@ impl Workspace {
         if page == "Settings" {
             state["themeOptions"] = json!(theme::THEMES.iter().map(|t| t.0).collect::<Vec<_>>());
             state["themePalettes"] = palettes;
-            state["settings"] = json!({"mac":self.identity()["deviceName"],"identity":self.profile.identity.id,"fingerprint":fingerprint(&self.profile.identity.cert),"port":port,"version":env!("NEARO_DISPLAY_VERSION"),"autoUpdate":prefs.auto_update.unwrap_or(true),"copyCodes":prefs.copy_codes,"shortcuts":prefs.shortcuts,"pauseCalls":prefs.pause_calls.unwrap_or(true),"callCard":prefs.call_card.unwrap_or(true),"tailscale":prefs.tailscale,"reduceMotion":prefs.reduce_motion,
-                "paired":prefs.paired.iter().map(|(id,p)|json!({"id":id,"name":p.name,"type":p.kind,"method":if p.use_adb{"adb"}else{"sftp"},"adb":p.adb,"receiveFolder":p.receive_folder,"clipboard":p.clipboard,"notifications":p.notifications,"paired":p.since})).collect::<Vec<_>>()});
+            state["settings"] = json!({"mac":self.identity()["deviceName"],"identity":self.profile.identity.id,"fingerprint":fingerprint(&self.profile.identity.cert),"port":port,"version":env!("NEARO_DISPLAY_VERSION"),"lastChecked":prefs.last_update_check,"autoUpdate":prefs.auto_update.unwrap_or(true),"copyCodes":prefs.copy_codes,"shortcuts":prefs.shortcuts,"pauseCalls":prefs.pause_calls.unwrap_or(true),"callCard":prefs.call_card.unwrap_or(true),"tailscale":prefs.tailscale,"reduceMotion":prefs.reduce_motion,
+                "paired":prefs.paired.iter().map(|(id,p)|json!({"id":id,"name":p.name,"type":p.kind,"method":if p.use_adb{"adb"}else{"sftp"},"adb":p.adb,"receiveFolder":p.receive_folder,"clipboard":p.clipboard,"notifications":p.notifications,"paired":p.since,"lastSeen":self.libraries.get(id).and_then(|l| l.last_seen).or(p.last_seen)})).collect::<Vec<_>>()});
             #[cfg(target_os = "macos")]
             {
+                state["settings"]["build"] = json!(env!("NEARO_BUILD_NUMBER"));
+                state["settings"]["notificationStatus"] = json!(crate::mac_system::notification_status());
+                state["settings"]["adbInstalled"] = json!(crate::adb::Adb::program().is_file());
+                for phone in state["settings"]["paired"].as_array_mut().unwrap() {
+                    let link = phone["id"].as_str().and_then(|id| self.live.get(id));
+                    phone["mounted"] = json!(link.is_some_and(|s| s.mount.is_some()));
+                    phone["driveError"] = json!(link.and_then(|s| s.mount_error.as_deref()));
+                }
                 state["settings"]["finderMenu"] = json!(crate::mac_system::finder_enabled());
                 state["settings"]["login"] = json!(crate::mac_system::login());
                 state["settings"]["accessibility"] = json!(crate::mac_system::accessibility());

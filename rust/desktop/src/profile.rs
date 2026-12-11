@@ -30,6 +30,8 @@ pub struct Trust {
     #[serde(default)]
     pub since: i64,
     #[serde(default)]
+    pub last_seen: Option<i64>,
+    #[serde(default)]
     pub ssh_pin: Option<String>,
     #[serde(default)]
     pub cache_id: Option<String>,

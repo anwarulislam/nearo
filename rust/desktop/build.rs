@@ -1,5 +1,8 @@
 fn main() {
     println!("cargo:rerun-if-env-changed=NEARO_BETA_NUMBER");
+    println!("cargo:rerun-if-env-changed=NEARO_BUILD_NUMBER");
+    let build = std::env::var("NEARO_BUILD_NUMBER").unwrap_or_else(|_| "3".into());
+    println!("cargo:rustc-env=NEARO_BUILD_NUMBER={build}");
     let mut version = std::env::var("CARGO_PKG_VERSION").unwrap();
     if let Ok(number) = std::env::var("NEARO_BETA_NUMBER") {
         if !number.is_empty() {
@@ -24,6 +27,7 @@ fn main() {
             .compile("nearo_appkit");
         println!("cargo:rustc-link-lib=framework=ServiceManagement");
         println!("cargo:rustc-link-lib=framework=AppKit");
+        println!("cargo:rustc-link-lib=framework=QuartzCore");
         println!("cargo:rustc-link-lib=framework=FinderSync");
         println!("cargo:rustc-link-lib=framework=WebKit");
         println!("cargo:rustc-link-lib=framework=UserNotifications");

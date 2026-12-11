@@ -16,7 +16,7 @@ const esc = (value) =>
     /[&<>"']/g,
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
   );
-const icon = (name) => name === "brand" ? '<img src="/nearo-logo.png" width="19" height="19" alt="">' : `<svg aria-hidden="true" viewBox="0 0 24 24"><use href="#i-${esc(name)}"></use></svg>`;
+const icon = (name) => `<svg aria-hidden="true" viewBox="0 0 24 24"><use href="#i-${esc(name)}"></use></svg>`;
 const desktop = location.protocol === "nearo:" && window.webkit?.messageHandlers.workspace;
 const initialToken = desktop ? "" : location.hash.slice(1);
 if (initialToken) {
@@ -169,7 +169,7 @@ window.nearoReply = (id,error) => {
 async function act(name, args = {}) {
   const target = snapshot.devices?.find(phone => phone.id === (args.device || d.id));
   if (target?.online) args = {generation:target.generation, pairing:target.pairing, ...args};
-  if (window.nearoApp && (!snapshot.demo || name === "openBrowser") && ((name==="setting" && ["method","adb","shortcuts","awayLock","login","mount","notificationsPermission","accessibilityPermission"].includes(args.id)) || ["saveCommand","deleteCommand","duplicateCommand","receiveFolder","openBrowser"].includes(name))) {
+  if (window.nearoApp && (!snapshot.demo || ["openBrowser","openCredit"].includes(name)) && ((name==="setting" && ["method","adb","shortcuts","awayLock","login","mount","notificationsPermission","accessibilityPermission","finderPermission"].includes(args.id)) || ["saveCommand","deleteCommand","duplicateCommand","receiveFolder","openBrowser","openCredit"].includes(name))) {
     const ticket=++nextDesktopRequest;
     return new Promise((resolve,reject)=>{
       desktopRequests.set(ticket,{resolve,reject});
@@ -779,8 +779,8 @@ function notifications() {
 function pref(title, control) {
   return `<div class="pref"><span>${esc(title)}</span>${control}</div>`;
 }
-function toggle(title, key, value, device = "") {
-  return pref(
+function toggle(title, key, value, device = "", detail = "") {
+  const row = pref(
     title,
     `<button class="toggle ${value ? "on" : ""}" role="switch" aria-checked="${Boolean(
       value
@@ -788,6 +788,7 @@ function toggle(title, key, value, device = "") {
       device
     )}" data-value="${!value}"></button>`
   );
+  return detail ? row.replace("</span>", `<small>${esc(detail)}</small></span>`) : row;
 }
 function selectPref(title, key, value, values, device = "") {
   return pref(
@@ -835,36 +836,96 @@ function macGeneralSettings(s) {
             pref("Listening on", esc(s.port))
         );
 }
+const settingLinks = {
+  author: ["Anwarul Islam", "https://github.com/anwarulislam"],
+  website: ["anwar.bd", "https://anwar.bd"],
+  source: ["github.com/anwarulislam/Nearo", "https://github.com/anwarulislam/Nearo"],
+  issues: ["Report an issue", "https://github.com/anwarulislam/Nearo/issues"],
+};
+function formGroup(rows, heading = "", footer = "", trailing = "") {
+  return `<section class="form-section">${heading ? `<div class="section-head"><h2>${heading}</h2>${trailing}</div>` : ""}
+    <div class="card grouped">${rows}</div>${footer ? `<p class="form-footnote">${esc(footer)}</p>` : ""}</section>`;
+}
+function aboutSettings(s) {
+  const links = [["Author","author"],["Website","website"],["Source Code","source"],["Found a bug?","issues"]]
+    .map(([label,id]) => {
+      const [text, url] = settingLinks[id];
+      return pref(label, `<a href="${url}" target="_blank" rel="noopener noreferrer" data-credit="${id}">${text}</a>`);
+    }).join("");
+  const version = String(s.version).startsWith("Version ") ? s.version : `Version ${s.version}${s.build ? " (" + s.build + ")" : ""}`;
+  const checked = snapshot.availableUpdate ? `Nearo ${snapshot.availableUpdate} is available.` :
+    s.lastChecked ? `Last checked ${relativeTime(s.lastChecked)}.` : "Not checked yet.";
+  const updates = snapshot.platform === "macos" || !snapshot.platform ? formGroup(
+    toggle("Check for updates automatically", "autoUpdate", s.autoUpdate) +
+    `<div class="pref"><div>Software update<small>${esc(checked)}</small></div>${button("Check Now",null,snapshot.platform ? "checkMacUpdate" : "permission",snapshot.platform ? "" : "checkUpdate")}</div>`) : "";
+  return formGroup(`<div class="about-heading"><img src="/app-icon.png" alt="" width="72" height="72"><strong>Nearo</strong><small>${esc(version)}</small></div>`) +
+    updates + formGroup(links) + formGroup('<p class="about-description">Nearo is a lightweight desktop companion for Android built on the KDE Connect protocol. It is an independent open-source project and isn’t affiliated with KDE.</p>');
+}
+function choice(title, key, value, choices, device = "") {
+  return `<select aria-label="${esc(title)}" data-pref="${key}" data-target="${esc(device)}">${Object.entries(choices).map(([id,name]) =>
+    `<option value="${esc(id)}" ${value === id ? "selected" : ""}>${esc(name)}</option>`).join("")}</select>`;
+}
+function macForm(s) {
+  const deviceTitle = p => icon("phone") + esc(p.name);
+  switch (state.tab) {
+    case "General": {
+      const switches = [
+        ["Open at Login", "login", ""],
+        ["Reduce motion", "reduceMotion", "Turns off Nearo’s animations, such as the drop highlight and list changes."],
+        ["Copy verification codes automatically", "copyCodes", "When a notification from your phone contains a sign-in code, Nearo puts it on the clipboard."],
+        ["Show calls in a floating card", "callCard", "Incoming calls appear in a card at the top right that stays until the phone stops ringing, then becomes a small pill while you’re on the call."],
+        ["Pause media during calls", "pauseCalls", "Pauses what’s playing on this Mac while your phone rings or you’re on a call, and resumes it afterwards."],
+        ["Lock this Mac when your phone leaves", "awayLock", "Locks the screen when your phone has been disconnected for half a minute, such as when you walk away with it."]
+      ];
+      const modifiers = {Alt:"Option", Control:"Control", Meta:"Command", "Control-Alt":"Control–Option", "Meta-Shift":"Command–Shift"};
+      const bytes = String(s.fingerprint || "").replaceAll(":","").match(/[a-f0-9]{2}/gi) || [];
+      const cert = bytes.length === 32 ? [0,8,16,24].map(i => bytes.slice(i,i+8).join(" ").toUpperCase()).join("<br>") : esc(s.fingerprint);
+      return formGroup(pref("Name", `<input id="computer-name" aria-label="Name" type="text" maxlength="128" value="${esc(s.mac)}">`), "This Mac", "Shown on your phone in KDE Connect. Press Return to save.") +
+        formGroup(switches.map(([title,key,detail]) => toggle(title,key,s[key],"",detail)).join("")) +
+        formGroup(pref("Unlock shortcut", `<div class="row-controls">${choice("Modifier","unlockModifier",snapshot.unlockModifier,modifiers)}${choice("Key","unlockKey",snapshot.unlockKey,Object.fromEntries(Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",v=>[v,v])))}</div>`), "Remote Input") +
+        formGroup(pref("Loopback IP", esc(location.origin)) + pref("Available only on this Mac while Nearo is running.", `<div class="row-controls">${button("Copy private link",null,"copyWebLink")}${button("Open in Browser",null,"openBrowser")}</div>`), "Web access") +
+        formGroup(toggle("Find devices over Tailscale","tailscale",s.tailscale) + pref("Status",esc(s.tailscaleStatus || "Checking…")), "Tailscale", "Connects to your phone from anywhere when both devices are on your Tailscale network. Nearo only contacts Android and iOS devices signed in to your own Tailscale account.") +
+        formGroup(pref("Status", "Device transport unavailable") + pref("Call history", "Bluetooth phone book"), "Bluetooth (Beta)", "Paired phones can share call history over Bluetooth. Use Wi-Fi or Tailscale for the device connection.") +
+        formGroup(toggle("Share Apple Shortcuts with paired phones","shortcuts",s.shortcuts),"Commands") +
+        formGroup(pref("Device ID", `<code>${esc(s.identity)}</code>`) + pref("Certificate", `<code>${cert}</code>`) + pref("Listening on", `Port ${esc(s.port)}`), "Identity");
+    }
+    case "Devices":
+      return s.paired.map(p => formGroup(toggle("Share clipboard","deviceClipboard",p.clipboard,p.id) +
+        toggle("Show phone notifications","deviceNotifications",p.notifications,p.id) +
+        pref("Download folder", `<div class="row-controls"><span class="folder-path" title="${esc(p.receiveFolder || "~/Downloads/Nearo")}">${esc(p.receiveFolder || "~/Downloads/Nearo")}</span>${button("Choose…",null,"receiveFolder",p.id)}${p.receiveFolder ? button("Reset",null,"resetFolder",p.id) : ""}</div>`) +
+        (p.paired ? pref("Paired",esc(new Date(p.paired*1000).toLocaleDateString(undefined,{dateStyle:"medium"}))) : "") +
+        (p.lastSeen ? pref("Last connected",esc(relativeTime(p.lastSeen))) : ""),
+        deviceTitle(p),"",button("Unpair…",null,"unpair",p.id))).join("") ||
+        formGroup('<p class="about-description">No paired devices. Pair from KDE Connect on your phone, or from the Nearo window.</p>');
+    case "Files":
+      return formGroup(toggle("Mount phones as drives","mount",s.mount),"","While a paired phone is connected, it appears in Finder as a drive named after it. Files are read from the phone as you open them, so videos play right away.") +
+        (s.mount ? s.paired.map(p => formGroup(pref("Access files using",choice("Access files using","method",p.method,{sftp:"KDE Connect (SFTP)", adb:"ADB (wireless debugging)"},p.id)) +
+          (p.method==="adb" ? pref("Wireless debugging address",button(p.adb || "Set address…",null,"adb",p.id)) +
+            '<p class="about-description">Use the address and port in Developer options › Wireless debugging on your phone. Update the address when wireless debugging restarts. ADB requires Android platform tools on this Mac.</p>' +
+            (s.adbInstalled === false ? '<p class="about-description">adb isn’t installed.</p>' : "") : "") +
+          (p.driveError ? pref("Drive",esc(p.driveError)) : "") +
+          `<div class="pref row-end">${button("Show in Finder",null,"settingsFinder",p.id,"",!p.mounted)}</div>`,deviceTitle(p))).join("") : "");
+    case "Permissions": {
+      const perm = (title,detail,glyph,allowed,label,id,denied=false) => `<div class="permission-row">${icon(glyph)}<div>${esc(title)} <span class="permission-state ${allowed ? "allowed" : ""}" aria-label="${allowed ? "Allowed" : denied ? "Off" : "Not allowed"}">${allowed ? icon("check") : denied ? "Off" : "Not allowed"}</span><small>${esc(detail)}</small></div>${label ? button(label,null,"permission",id) : ""}</div>`;
+      const n = s.notificationStatus;
+      return formGroup(perm("Notifications","Show phone notifications and let you reply from banners.","bell",n==="allowed",n==="needed" ? "Allow" : "Open Settings…","notificationsPermission",n==="denied") +
+        perm("Accessibility","Let your phone move the pointer, type and click as a remote trackpad and presenter.","pointer",s.accessibility,s.accessibility ? "" : "Allow…","accessibilityPermission") +
+        perm("Finder menu","Right-click files in Finder to send them to your phone.","menu",s.finderMenu,s.finderMenu ? "" : "Turn On…","finderPermission"),
+        "","Nearo talks to your devices directly, over your local network or Tailscale. Nothing is sent to a server.") +
+        formGroup(pref("Laser pointer",button("Show Test Pointer",null,"testPointer")),"Presenter");
+    }
+  }
+}
+
 function settings() {
   const s = snapshot.settings;
   if (!s) return empty("Loading settings…");
-  const tabs = snapshot.platform ? {General: "settings", Themes: "sun", Devices: "phone", About: "brand"} : { General: "settings", Themes: "sun", Devices: "phone", Files: "folder", Permissions: "shield", About: "brand" };
-  if (macWorkspace) {
-    delete tabs.About;
-    Object.assign(tabs, {Files: "folder", Permissions: "shield", About: "brand"});
-  }
-  let body;
-  switch (state.tab) {
+  const tabs = {General:"settings", Themes:"palette", Devices:"phone"};
+  if (macWorkspace || !snapshot.platform) Object.assign(tabs,{Files:"folder", Permissions:"hand"});
+  tabs.About = "info";
+  let body = macWorkspace ? macForm(s) : undefined;
+  if (body === undefined) switch (state.tab) {
     case "General":
-      if (macWorkspace) {
-        const switches = [
-          ["Open at Login", "login", ""],
-          ["Reduce motion", "reduceMotion", "Turns off Nearo’s animations, such as the drop highlight and list changes."],
-          ["Copy verification codes automatically", "copyCodes", "When a notification from your phone contains a sign-in code, Nearo puts it on the clipboard."],
-          ["Show calls in a floating card", "callCard", "Incoming calls appear in a card at the top right that stays until the phone stops ringing, then becomes a small pill while you’re on the call."],
-          ["Pause media during calls", "pauseCalls", "Pauses what’s playing on this Mac while your phone rings or you’re on a call, and resumes it afterwards."],
-          ["Lock this Mac when your phone leaves", "awayLock", "Locks the screen when your phone has been disconnected for half a minute, such as when you walk away with it."]
-        ];
-        body = group("This Mac", pref("Name", button(s.mac, null, "renameMac"))) +
-          '<p class="setting-note">Shown on your phone in KDE Connect.</p><div class="card">' +
-          switches.map(([title, key, detail]) => `<div class="preference-row">${toggle(title, key, s[key])}${detail ? `<small>${esc(detail)}</small>` : ""}</div>`).join("") + "</div>" +
-          group("Remote Input", selectPref("Release pointer modifier", "unlockModifier", snapshot.unlockModifier, ["Alt", "Control", "Meta", "Control-Alt", "Meta-Shift"]) +
-            selectPref("Release pointer key", "unlockKey", snapshot.unlockKey, Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"))) +
-          group("Web access", pref("Browser workspace", button("Open in browser","link","openBrowser"))) +
-          group("Connections", toggle("Find devices over Tailscale", "tailscale", s.tailscale) + toggle("Share Apple Shortcuts with paired phones", "shortcuts", s.shortcuts)) +
-          group("Identity", pref("Device ID", esc(s.identity)) + pref("Certificate", esc(s.fingerprint)) + pref("Listening on", esc(s.port)));
-        break;
-      }
       if (snapshot.platform) {
         body = group("This computer", pref("Name", button(s.mac, "edit", "renameMac")) +
           toggle("Reduce motion", "reduceMotion", s.reduceMotion) + toggle("Find devices over Tailscale", "tailscale", s.tailscale)) +
@@ -889,9 +950,10 @@ function settings() {
         const selected = name === snapshot.theme;
         return `<button class="theme-choice" data-action="theme" data-id="${esc(name)}" aria-pressed="${selected}">${swatches}<span>${esc(name)}${selected ? icon("check") : ""}</span></button>`;
       }).join("");
-      body = group("Appearance", pref("Appearance", `<div class="appearance-choices" role="radiogroup" aria-label="Appearance">${["system", "light", "dark"].map(value =>
+      const picker = `<div class="appearance-choices" role="radiogroup" aria-label="Appearance">${["system", "light", "dark"].map(value =>
           `<label><input type="radio" name="appearance" data-pref="appearance" value="${value}" ${snapshot.appearance === value ? "checked" : ""}>${value[0].toUpperCase() + value.slice(1)}</label>`
-        ).join("")}</div>`)) +
+        ).join("")}</div>`;
+      body = (macWorkspace ? `<div class="theme-appearance">Appearance ${picker}</div>` : group("Appearance",pref("Appearance",picker))) +
         `<div class="theme-gallery">${tiles}</div>`;
       break;
     }
@@ -954,13 +1016,7 @@ function settings() {
       if (!snapshot.platform) body += group("Presenter", pref("Laser pointer", button("Show test pointer", null, "permission", "pointer")));
       break;
     case "About":
-      body = group(
-        "Nearo",
-        pref("Version", esc(s.version)) +
-          pref("Author", "Anwarul Islam") +
-          (snapshot.platform === "macos" ? toggle("Check for updates automatically","autoUpdate",s.autoUpdate) + pref("Software update",button("Check now","refresh","checkMacUpdate")) : snapshot.platform ? "" : toggle("Check for updates automatically", "autoUpdate", s.autoUpdate) +
-          pref("Software update", button("Check now", "refresh", "permission", "checkUpdate")))
-      );
+      body = aboutSettings(s);
       break;
     default: body = "";
   }
@@ -971,7 +1027,7 @@ function settings() {
           tab === state.tab ? "active" : ""
         }" data-action="tab" aria-current="${tab === state.tab ? "page" : "false"}" data-id="${tab}">${icon(glyph)}${tab}</button>`
     )
-    .join("")}</div><div class="page-list">${body}</div></section>`;
+    .join("")}</div><div class="page-list" data-tab="${state.tab}">${body}</div></section>`;
 }
 
 const views = {
@@ -988,8 +1044,8 @@ const views = {
 const draftKey = () => JSON.stringify([d.id, info.thread]);
 const menuBridge = location.pathname === "/menu" && window.webkit?.messageHandlers.nearoMenu;
 let menuPage = "controls";
+if (menuBridge) document.body.classList.add("status-menu");
 function renderMenu() {
-  document.body.classList.add("status-menu");
   const control = (name, glyph, action, subtitle = "", compact = false) =>
     `<button class="menu-pill ${compact ? "compact" : ""}" title="${esc(name)}" aria-label="${esc(name)}" data-action="${action}"><span>${icon(glyph)}</span>${compact ? "" : `<strong>${esc(name)}${subtitle ? `<small>${esc(subtitle)}</small>` : ""}</strong>`}</button>`;
   const content = $("content");
@@ -1001,26 +1057,35 @@ function renderMenu() {
   const nearby = snapshot.devices.filter(p => p.status === "Nearby");
   const pair = snapshot.request;
   if (pair) html += `<section><b>Pair with ${esc(pair.name)}?</b><p>Verification code ${esc(pair.code)}</p>${button("Accept","check","acceptPair",pair.id)} ${button("Decline","close","declinePair",pair.id)}</section>`;
+  const detailHeader = title => `<header class="menu-detail-head"><b>${title}</b>${ib("Back","chevron","menuBack")}</header>`;
+  const artwork = () => `<span class="menu-art">${media.artwork ? img(imagePath("artwork",media.artwork)) : icon("note")}</span>`;
   if (menuPage === "devices") {
-    html += control("Devices","chevron","menuBack");
-    for (const phone of snapshot.devices) {
-      html += `<button class="menu-pill" data-menu-device="${esc(phone.id)}"><span>${icon("phone")}</span><strong>${esc(phone.name)}<small>${esc(phone.status)}</small></strong></button>`;
-      if (phone.awaiting) html += `<p>Verification code ${esc(phone.pairCode)}</p>`;
-      else if (phone.status === "Nearby") html += button("Pair","link","menuPair",phone.id);
-    }
-    html += control("Refresh devices","refresh","discover") + control("Open Nearo on Web","link","menuBrowser");
+    const rows = snapshot.devices.map(phone => {
+      const active = phone.id === d.id && phone.online;
+      const offline = !phone.online && phone.status !== "Nearby";
+      const attr = phone.status === "Nearby" ? `data-action="menuPair" data-id="${esc(phone.id)}"` : `data-menu-device="${esc(phone.id)}"`;
+      const label = active ? icon("check") : phone.awaiting ? esc(phone.pairCode) : offline ? "Offline" : phone.status === "Nearby" ? "Pair" : "";
+      return `<button class="menu-device-row" ${attr} ${offline || phone.awaiting ? "disabled" : ""}><span class="device-disc ${active ? "current" : ""}">${icon("phone")}</span><span>${esc(phone.name)}</span><small>${label}</small></button>`;
+    }).join("");
+    const details = [d.online && d.battery != null ? d.battery + "% battery" : "", d.online ? d.network : ""].filter(Boolean);
+    html += `<section>${detailHeader("Devices")}<hr>${rows || '<small>Open KDE Connect on your phone to pair.</small>'}
+      ${details.length ? `<hr><small>${esc(details.join(" · "))}</small>` : ""}
+      <hr><button class="menu-device-row" data-action="menuBrowser">${icon("link")}Open Nearo on Web</button></section>`;
   } else if (menuPage === "media" && d.online) {
-    html += control(d.name, "chevron","menuBack");
-    html += `<section class="menu-media-detail"><strong>${esc(media.title || "Not Playing")}</strong><small>${esc(media.artist)}</small>
-      <label>Playback position<input type="range" id="menu-seek" min="0" max="${Number(media.length)||0}" value="${Number(media.pos)||0}" ${media.canSeek && media.length ? "" : "disabled"}></label>
-      ${transport()}<label>Volume<input type="range" id="volume" min="0" max="1" step="0.01" value="${Number(media.volume)||0}" ${media.canSetVolume ? "" : "disabled"}></label></section>`;
+    const length = Number(media.length) || 0, pos = Number(media.pos) || 0;
+    const clock = ms => ms > 0 || length ? Math.floor(Math.max(ms,0)/60000) + ":" + String(Math.floor(Math.max(ms,0)/1000)%60).padStart(2,"0") : "–:––";
+    html += `<section class="menu-media-detail">${detailHeader("Now Playing")}
+      <div class="menu-track">${artwork()}<div><strong>${esc(media.title || "Not Playing")}</strong><small>${esc(media.artist || d.name)}</small></div></div>
+      <input aria-label="Playback position" type="range" id="menu-seek" min="0" max="${length}" value="${pos}" ${media.canSeek && length ? "" : "disabled"}>
+      <div class="menu-times"><small>${clock(pos)}</small><small>${length ? "−" : ""}${clock(length-pos)}</small></div>
+      ${transport()}<hr><div class="menu-volume">${icon("volume")}<input aria-label="Volume" type="range" id="volume" min="0" max="1" step="0.01" value="${Number(media.volume)||0}" ${media.canSetVolume ? "" : "disabled"}>${icon("volume")}</div></section>`;
   } else {
     if (d.id && d.status !== "Nearby") {
       html += `<div class="menu-pill menu-header"><button class="menu-phone" data-action="menuWorkspace" aria-label="Open ${esc(d.name)} in Nearo">${icon("phone")}</button><button class="menu-title" data-action="menuDevices" aria-label="Switch device"><strong>${esc(d.name)}</strong>
         <small>${dot(d.online)} ${esc(d.status)} ${d.battery!=null ? icon("battery")+" "+esc(d.battery)+"%" : ""} ${esc(d.network)}</small></button></div>`;
     } else html += control("No Devices","phone","menuDevices","Open KDE Connect on your phone to pair.");
     if (d.online) {
-      html += `<div class="menu-grid">${control("Ring " + d.name,"bell","ring","",true)}${control("Clipboard","clipboard","menuClipboard","",true)}${control("Send Files","send","sendFiles")}<div class="media-tile"><button data-action="menuMedia" aria-label="Now Playing"><span class="menu-art">${media.artwork ? img(imagePath("artwork",media.artwork)) : icon("note")}</span><strong>${esc(media.title || "Not Playing")}</strong><small>${esc(media.artist)}</small></button>${transport()}</div></div>`;
+      html += `<div class="menu-grid">${control("Ring " + d.name,"bell","ring","",true)}${control("Clipboard","clipboard","menuClipboard","",true)}${control("Send Files","send","sendFiles")}<div class="media-tile"><button data-action="menuMedia" aria-label="Now Playing">${artwork()}<strong>${esc(media.title || "Not Playing")}</strong><small>${esc(media.artist)}</small></button>${transport()}</div></div>`;
       if (d.canLock) html += control("Lock","lock","lock");
     }
     if (nearby.length) html += `<section class="menu-nearby"><small>Nearby</small>${nearby.map(p=>`<div>${icon("phone")}<span>${esc(p.name)}</span>${p.awaiting ? esc(p.pairCode) : button("Pair",null,"menuPair",p.id)}</div>`).join("")}</section>`;
@@ -1029,8 +1094,17 @@ function renderMenu() {
   }
   replace(content, html);
   watchImages();
-  menuBridge.postMessage({action:"resize",height:content.offsetHeight,phones:snapshot.devices.filter(p=>p.online).map(({id,name,generation})=>({id,name,generation}))});
+  reportMenuLayout();
 }
+function reportMenuLayout() {
+  const content = $("content");
+  const surfaces = Array.from(content.querySelectorAll(".menu-pill,.media-tile,section"), el => {
+    const {x,y,width:w,height:h} = el.getBoundingClientRect();
+    return {x,y,w,h,r:parseFloat(getComputedStyle(el).borderTopLeftRadius)};
+  });
+  menuBridge.postMessage({action:"resize",height:content.scrollHeight,surfaces,reduceMotion:snapshot.reduceMotion === true,phones:snapshot.devices.filter(p=>p.online).map(({id,name,generation})=>({id,name,generation}))});
+}
+if (menuBridge) window.addEventListener("scroll", reportMenuLayout, {passive:true});
 function render() {
   appearance();
   if (menuBridge) { renderMenu(); return; }
@@ -1050,6 +1124,9 @@ function render() {
   const key = [state.device, state.page, info.thread].join("/");
   const focused = content.contains(document.activeElement) ? document.activeElement : null;
   const focus = focused?.id;
+  const editingName = focus === "computer-name" ? focused.value : null;
+  const settingsList = content.querySelector(".settings .page-list");
+  const settingsScroll = settingsList?.dataset.tab === state.tab ? settingsList.scrollTop : 0;
   const caret =
     focus && typeof focused.selectionStart === "number"
       ? [focused.selectionStart, focused.selectionEnd]
@@ -1078,9 +1155,12 @@ function render() {
   if (content._markup !== html) {
     replace(content, html);
     if (lastView !== key) content.scrollTop = 0;
+    const newSettingsList = content.querySelector(".settings .page-list");
+    if (newSettingsList && lastView === key) newSettingsList.scrollTop = settingsScroll;
     const list = content.querySelector(".list-scroll");
     if (list && lastView === key) list.scrollTop = listScroll;
     if (focus && lastView === key && $(focus)) {
+      if (editingName !== null) $(focus).value = editingName;
       $(focus).focus({ preventScroll: true });
       if (caret) $(focus).setSelectionRange(...caret);
     }
@@ -1367,12 +1447,21 @@ async function action(name, id, el) {
   const device = d.id;
   const setting = (key, value, extra = {}) => run("setting", { id: key, value, ...extra });
   switch (name) {
+    case "testPointer":
+      window.ipc.postMessage(JSON.stringify({name})); return;
+    case "copyWebLink":
+      await navigator.clipboard.writeText(location.origin + "/#" + token);
+      toast("Private link copied"); return;
+    case "settingsFinder":
+      await run("finder",{device:id}); return;
     case "getKdeConnect":
       if (macWorkspace) window.ipc.postMessage(JSON.stringify({name, store: id}));
       return;
     case "checkMacUpdate": {
+      if (snapshot.demo) { toast("Open your regular workspace to check for updates."); return; }
       const res=await api("/api/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name:"checkUpdate"})});
       const update=await res.json();
+      await refresh();
       if (!update.available) {toast("Nearo is up to date");return;}
       dialog("Nearo " + update.available, "<p>Install this update and relaunch Nearo?</p>", "Install and relaunch",()=>act("installUpdate",{value:update.available}));
       return;
@@ -1401,6 +1490,7 @@ async function action(name, id, el) {
       if (desktop) await run(name, {device: id});
       else if (window.nearoApp) {
         if (name === "resetFolder") await run("receiveFolder",{device:id,value:""});
+        else if (macWorkspace && !snapshot.demo) await run("receiveFolder",{device:id,choose:true});
         else dialog("Receive files in",field("Folder path","folder",snapshot.settings.paired.find(p=>p.id===id)?.receiveFolder || ""), "Save",
           v=>run("receiveFolder",{device:id,value:v.folder.trim()}));
       }
@@ -1663,8 +1753,14 @@ document.addEventListener("mousedown", (event) => {
   }
 });
 document.addEventListener("click", async (e) => {
+  const credit = e.target.closest("[data-credit]");
+  if (credit && window.nearoApp) {
+    e.preventDefault();
+    try { await act("openCredit",{id:credit.dataset.credit}); } catch(err) { toast(err.message); }
+    return;
+  }
   const phone = e.target.closest("[data-menu-device]");
-  if (phone && menuBridge) {
+  if (phone && !phone.disabled && menuBridge) {
     const id=phone.dataset.menuDevice;
     if (snapshot.devices.some(p=>p.id===id && p.online)) {
       try { await act("selectDevice",{device:id}); } catch(err) { toast(err.message); return; }
@@ -1691,6 +1787,12 @@ document.addEventListener("click", async (e) => {
   }
 });
 document.addEventListener("keydown", (event) => {
+  if (event.target.id === "computer-name" && event.key === "Enter" && !event.isComposing) {
+    event.preventDefault();
+    const input = event.target;
+    run("setting",{id:"mac",text:input.value.trim()}).then(() => input.blur()).catch(err => toast(err.message));
+    return;
+  }
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f" && $("search") && !$("modal").open) {
     event.preventDefault();
     $("search").focus();

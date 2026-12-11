@@ -20,6 +20,7 @@ struct Device {
     device_type: String,
     certificate_fingerprint: String,
     paired_date: f64,
+    last_seen_date: Option<f64>,
     #[serde(default = "enabled")]
     is_clipboard_sync_enabled: bool,
     #[serde(default = "enabled")]
@@ -215,6 +216,7 @@ fn imported_preferences(defaults: &Dictionary) -> Result<Preferences> {
                     clipboard: d.is_clipboard_sync_enabled,
                     notifications: d.is_notification_sync_enabled,
                     since: (d.paired_date + 978307200.) as i64,
+                    last_seen: d.last_seen_date.map(|t| (t + 978307200.) as i64),
                     cache_id: Some(cache_id),
                     ssh_pin,
                     receive_folder,

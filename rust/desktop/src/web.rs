@@ -130,6 +130,10 @@ pub(crate) fn workspace_asset(path: &str) -> Response {
             "image/svg+xml",
             include_bytes!("../../../Nearo/Assets.xcassets/Interface/Handset.imageset/handset.svg"),
         ),
+        "/app-icon.png" => (
+            "image/png",
+            include_bytes!("../../../Nearo/Assets.xcassets/AppIcon.appiconset/icon_128x128.png"),
+        ),
         "/nearo-logo.png" => (
             "image/png",
             include_bytes!("../../../Nearo/Assets.xcassets/NearoLogo.imageset/NearoLogo.png"),
@@ -160,13 +164,16 @@ async fn api(
     }
     if method == Method::GET {
         let query = |s: &str| q.get(s).map(String::as_str).unwrap_or("");
-        return Json(app.shared.lock().unwrap().snapshot(
+        let mut state = app.shared.lock().unwrap().snapshot(
             query("device"),
             query("page"),
             query("thread"),
             app.network.port(),
-        ))
-        .into_response();
+        );
+        if query("page") == "Settings" {
+            state["settings"]["tailscaleStatus"] = json!(crate::discovery::tailscale().await.status);
+        }
+        return Json(state).into_response();
     }
     if !app.access.same_origin(&headers)
         || headers
@@ -305,6 +312,7 @@ pub(crate) async fn dispatch(app: &Web, a: Value) -> Result<Value> {
                         .filter(|s| s.generation == generation)
                     {
                         s.mounting = false;
+                        s.mount_error = result.as_ref().err().map(ToString::to_string);
                     }
                     result
                 } else {

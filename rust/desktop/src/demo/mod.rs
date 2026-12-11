@@ -104,7 +104,7 @@ impl Demo {
             row["date"] = json!(start + row["date"].as_i64().unwrap_or(0));
         }
         let paired = data.devices.iter().filter(|d| d["status"] != "Nearby")
-            .map(|d| json!({"id":d["id"],"name":d["name"],"clipboard":true,"notifications":true,"method":"sftp"})).collect::<Vec<_>>();
+            .map(|d| json!({"id":d["id"],"name":d["name"],"clipboard":true,"notifications":true,"method":"sftp","paired":start-5*86400})).collect::<Vec<_>>();
         Ok(Self {
             data,
             theme: "Nearo".into(),
@@ -112,7 +112,9 @@ impl Demo {
             drive: "Mounted",
             initial_page: page.to_owned(),
             settings: json!({"mac":"Studio Mac","paired":paired,"version":env!("NEARO_DISPLAY_VERSION"),
-                "identity":"demo-computer","fingerprint":"Demo certificate","port":1716,
+                "build":env!("NEARO_BUILD_NUMBER"),"login":true,"autoUpdate":true,"accessibility":true,"finderMenu":true,
+                "notificationStatus":"allowed","tailscaleStatus":"100.96.0.10 · Pixel 10","tailscale":true,
+                "identity":"demo-computer","fingerprint":"91cc4454b6f9afa6be92c8b39e5a2655a70d7ea9e3668d2d4bd98e500def1e01","port":1716,
                 "shortcuts":false,"mount":true,"callCard":true,"pauseCalls":true,"unlockKey":"X","unlockModifier":"Alt"}),
         })
     }
@@ -142,6 +144,9 @@ impl Demo {
             "reduceMotion":self.settings["reduceMotion"],"unlockKey":self.settings["unlockKey"],"unlockModifier":self.settings["unlockModifier"]});
         if page == "Settings" {
             state["settings"] = self.settings.clone();
+            for phone in state["settings"]["paired"].as_array_mut().unwrap() {
+                phone["mounted"] = json!(phone["id"] == PHONE && self.drive == "Mounted");
+            }
             state["themeOptions"] = json!(theme::THEMES.iter().map(|t| t.0).collect::<Vec<_>>());
             state["themePalettes"] = palettes;
         }
@@ -217,6 +222,11 @@ impl Demo {
                 }
                 _ => return Err("This setting requires a live workspace.".into()),
             },
+            "receiveFolder" => {
+                let phone = self.settings["paired"].as_array_mut().unwrap().iter_mut()
+                    .find(|p| p["id"] == a["device"]).ok_or("Unknown demo device")?;
+                phone["receiveFolder"] = json!(value);
+            }
             "openThread" | "earlier" | "selectDevice" | "refreshPhotos" | "refreshContacts"
             | "refreshMessages" | "syncCalls" | "discover" => {}
             _ if field("device") != PHONE => {
