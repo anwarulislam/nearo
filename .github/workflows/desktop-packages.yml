@@ -31,15 +31,15 @@ jobs:
         run: cargo build --locked --release -p nearo-desktop -p nearo --bins
       - name: Package Windows desktop
         if: runner.os == 'Windows'
-        shell: pwsh
-        run: Compress-Archive -Path target/release/nearo-desktop.exe,target/release/nearo.exe -DestinationPath Nearo-Windows.zip
+        run: python scripts/build-windows.py
+      - name: Test Windows installer and CLI
+        if: runner.os == 'Windows'
+        run: python scripts/test-windows-install.py
       - name: Package Linux desktop
         if: runner.os == 'Linux'
         run: tar -C target/release -czf Nearo-Linux.tar.gz nearo-desktop nearo
       - uses: actions/upload-artifact@v4
         with:
           name: Nearo-${{ runner.os }}
-          path: |
-            Nearo-Windows.zip
-            Nearo-Linux.tar.gz
+          path: ${{ runner.os == 'Windows' && 'dist/Nearo-Setup.exe' || 'Nearo-Linux.tar.gz' }}
           if-no-files-found: error

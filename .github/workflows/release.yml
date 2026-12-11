@@ -164,9 +164,9 @@ jobs:
           scripts/update-manifest.sh "$RELEASE_TAG" "$RUNNER_TEMP/notes.md" dist
           version=${RELEASE_TAG#v}
           assets=(dist/Nearo-{AppleSilicon,Intel}.dmg dist/Nearo-"$version"-{AppleSilicon,Intel}.zip dist/SHA256SUMS-"$version".txt dist/latest.json)
-          if [[ -e dist/Nearo-Windows.zip ]]; then
-            (cd dist && shasum -a 256 Nearo-Windows.zip Nearo-Linux.tar.gz >> "SHA256SUMS-$version.txt")
-            assets+=(dist/Nearo-Windows.zip dist/Nearo-Linux.tar.gz)
+          if [[ -e dist/Nearo-Setup.exe ]]; then
+            (cd dist && shasum -a 256 Nearo-Setup.exe Nearo-Linux.tar.gz >> "SHA256SUMS-$version.txt")
+            assets+=(dist/Nearo-Setup.exe dist/Nearo-Linux.tar.gz)
           fi
           if existing_sha=$(git ls-remote origin "refs/tags/$RELEASE_TAG" | cut -f1) && [[ -n "$existing_sha" ]]; then
             git fetch origin "refs/tags/$RELEASE_TAG"

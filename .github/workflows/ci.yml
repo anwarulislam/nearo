@@ -34,22 +34,25 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Nearo-Windows
-      - name: Publish Windows ZIP and checksum
+      - name: Publish Windows installer
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="windows-beta-${GITHUB_RUN_NUMBER}-${GITHUB_SHA:0:7}"
-          sha256sum Nearo-Windows.zip > Nearo-Windows.zip.sha256
+          sha256=$(sha256sum Nearo-Setup.exe | cut -d' ' -f1)
+          notes="Run Nearo-Setup.exe to install Nearo and its command-line tool. Open Nearo from Start, then run **nearo status** in a new terminal.
+
+          Built from $GITHUB_SHA. SHA-256: $sha256"
           if draft=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft); then
             if [[ "$draft" != true ]]; then exit 0; fi
           else
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "Nearo Windows Beta $GITHUB_RUN_NUMBER" --draft --prerelease \
-              --notes "Windows beta built from commit $GITHUB_SHA. Extract Nearo-Windows.zip and run nearo-desktop.exe."
+              --notes "$notes"
           fi
-          gh release upload "$tag" Nearo-Windows.zip Nearo-Windows.zip.sha256 --repo "$GITHUB_REPOSITORY" --clobber
-          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          gh release upload "$tag" Nearo-Setup.exe --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false --notes "$notes"
   macos:
     name: Build & Verify (macOS)
     runs-on: macos-26
