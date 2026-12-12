@@ -15,6 +15,10 @@ static void installNoticeActions(void);
 - (BOOL)canBecomeKeyWindow { return YES; }
 @end
 
+@protocol NearoGlassSurface
+@property CGFloat cornerRadius;
+@end
+
 @interface NearoMenuBackdrop : NSView
 @end
 @implementation NearoMenuBackdrop
@@ -151,6 +155,8 @@ static void installNoticeActions(void);
 }
 - (void)layoutGlass:(NSArray *)surfaces {
     if (![surfaces isKindOfClass:NSArray.class]) return;
+    // Avoid the compiler-rt version check when linking through Rust.
+    Class glassClass = NSClassFromString(@"NSGlassEffectView");
     NSUInteger i = 0;
     for (NSDictionary *shape in surfaces) {
         if (![shape isKindOfClass:NSDictionary.class]) continue;
@@ -158,8 +164,8 @@ static void installNoticeActions(void);
                                   [shape[@"w"] doubleValue], [shape[@"h"] doubleValue]);
         CGFloat radius = [shape[@"r"] doubleValue];
         NSView *view = i < self.backdrop.subviews.count ? self.backdrop.subviews[i] : nil;
-        if (@available(macOS 26.0, *)) {
-            NSGlassEffectView *glass = (NSGlassEffectView *)view ?: [NSGlassEffectView new];
+        if (glassClass) {
+            NSView<NearoGlassSurface> *glass = (NSView<NearoGlassSurface> *)view ?: [glassClass new];
             glass.cornerRadius = radius;
             view = glass;
         } else {
