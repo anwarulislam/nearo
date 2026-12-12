@@ -371,7 +371,7 @@ function overview() {
         <div class="quick native-quick">${quick
           .map(
             ([label, glyph, action]) =>
-              `<button data-action="${action}" ${action === "remoteWindow" && !d.canInput ? "disabled" : ""}><span class="quick-icon">${icon(
+              `<button data-action="${action}" ${action === "remoteWindow" && !macWorkspace && !d.canInput ? "disabled" : ""}><span class="quick-icon">${icon(
                 glyph
               )}</span><span>${label}</span></button>`
           )
@@ -1045,6 +1045,9 @@ const draftKey = () => JSON.stringify([d.id, info.thread]);
 const menuBridge = location.pathname === "/menu" && window.webkit?.messageHandlers.nearoMenu;
 let menuPage = "controls";
 if (menuBridge) document.body.classList.add("status-menu");
+function showMenuPage(page) {
+  menuBridge.postMessage({action:"transition",page});
+}
 function renderMenu() {
   const control = (name, glyph, action, subtitle = "", compact = false) =>
     `<button class="menu-pill ${compact ? "compact" : ""}" title="${esc(name)}" aria-label="${esc(name)}" data-action="${action}"><span>${icon(glyph)}</span>${compact ? "" : `<strong>${esc(name)}${subtitle ? `<small>${esc(subtitle)}</small>` : ""}</strong>`}</button>`;
@@ -1385,39 +1388,64 @@ function remoteInput() {
   const shortcut = modifiers.map(modifier => snapshot.platform === "macos"
     ? ({Alt:"Option", Meta:"Command"}[modifier] || modifier)
     : modifier).join(" + ") + " + " + unlockKey;
-  dialog("Remote Input", '<button type="button" class="remote-pad" id="remote-pad">Click to control the phone pointer</button>' +
-    `<p>Press Escape or ${esc(shortcut)} to release the pointer.</p>` +
-    field("Send text","text",""), "Send text", v => send({key:v.text}));
-  const pad = $("remote-pad"), modal = $("modal");
+  const modal = $("modal");
+  delete modal.dataset.photoId;
+  delete modal.dataset.revision;
+  modal.innerHTML = '<div id="remote"></div><button class="remote-close" data-action="close" aria-label="Close">×</button>';
+  const controls = remoteControls($("remote"),send,async () => {
+    try { await modal.requestPointerLock(); }
+    catch { controls.problem("Pointer capture is unavailable in this window."); }
+  });
+
+  controls.device(d,shortcut);
+  modal.showModal();
   async function send(body) {
     await act("remoteInput",{device,generation,pairing,text:JSON.stringify(body)});
   }
   const report = body => send(body).catch(error => {
-    if (document.pointerLockElement === pad) document.exitPointerLock();
-    modal.querySelector(".error").textContent = error.message;
+    if (document.pointerLockElement === modal) document.exitPointerLock();
+    controls.problem(error.message);
   });
   const listeners = new AbortController(), options = {signal:listeners.signal};
-  let dx=0, dy=0, timer=0;
-  const locked = () => document.pointerLockElement === pad;
+  let dx=0, dy=0, timer=0, dragging=false;
+  const locked = () => document.pointerLockElement === modal;
+  function finishCapture() {
+    clearTimeout(timer);
+    timer = dx = dy = 0;
+    if (dragging) report({singlerelease:true});
+    dragging = false;
+    report({});
+  }
   const release = () => { if (locked()) document.exitPointerLock(); };
-  modal.addEventListener("close",()=>{ release(); clearTimeout(timer); listeners.abort(); },{once:true});
-  pad.addEventListener("click",async () => {
-    if (locked()) return;
-    try { await pad.requestPointerLock(); } catch { modal.querySelector(".error").textContent = "Pointer capture is unavailable in this window."; }
+  modal.addEventListener("close",()=>{ if (locked()) finishCapture(); release(); listeners.abort(); },{once:true});
+  document.addEventListener("pointerlockchange",()=>{
+    controls.capture(locked());
+    if (!locked()) finishCapture();
   },options);
-  document.addEventListener("pointerlockchange",()=>{ pad.textContent=locked() ? "Controlling the phone pointer" : "Click to control the phone pointer"; },options);
+  document.addEventListener("pointerlockerror",()=>controls.problem("Pointer capture is unavailable in this window."),options);
+  window.addEventListener("blur",release,options);
   document.addEventListener("mousemove", e=>{
     if (!locked()) return;
+    if ((e.buttons & 1) && !dragging) {
+      dragging = true;
+      report({singlehold:true});
+    }
     dx+=e.movementX; dy+=e.movementY;
     if (!timer) timer=setTimeout(()=>{ if (locked() && (dx || dy)) report({dx,dy}); dx=dy=timer=0; },24);
   },options);
   document.addEventListener("mousedown",e=>{
     if (!locked()) return;
-    const key=["singleclick","middleclick","rightclick"][e.button];
+    e.preventDefault();
+    if ((e.buttons & 3) === 3) release();
+  },options);
+  document.addEventListener("mouseup",e=>{
+    if (!locked()) return;
+    const key=[dragging ? "singlerelease" : "singleclick","middleclick","rightclick"][e.button];
+    if (e.button === 0) dragging = false;
     if (key) {e.preventDefault();report({[key]:true});}
   },options);
-  pad.addEventListener("contextmenu",e=>e.preventDefault(),options);
-  pad.addEventListener("wheel",e=>{if (locked()) { e.preventDefault();report({scroll:true,dx:e.deltaX,dy:e.deltaY}); }},{...options,passive:false});
+  modal.addEventListener("contextmenu",e=>e.preventDefault(),options);
+  modal.addEventListener("wheel",e=>{if (locked()) { e.preventDefault();report({scroll:true,dx:e.deltaX,dy:e.deltaY}); }},{...options,passive:false});
   const special = {Backspace:1,Tab:2,Enter:12,ArrowLeft:4,ArrowUp:5,ArrowRight:6,ArrowDown:7,PageUp:8,PageDown:9,Home:10,End:11,Delete:13};
   document.addEventListener("keydown",e=>{
     if (!locked()) return;
@@ -1467,7 +1495,7 @@ async function action(name, id, el) {
       return;
     }
     case "menuBack": case "menuDevices": case "menuMedia":
-      menuPage = {menuBack:"controls",menuDevices:"devices",menuMedia:"media"}[name]; renderMenu(); return;
+      showMenuPage({menuBack:"controls",menuDevices:"devices",menuMedia:"media"}[name]); return;
     case "menuWorkspace": case "menuSettings": case "menuQuit": case "menuBrowser":
       menuBridge.postMessage({action:{menuWorkspace:"workspace",menuSettings:"settings",menuQuit:"quit",menuBrowser:"browser"}[name],device}); return;
     case "menuPair": await run("pair",{device:id}); return;
@@ -1498,7 +1526,9 @@ async function action(name, id, el) {
     case "openBrowser":
       if (window.nearoApp || desktop) await act(name);return;
     case "remoteWindow":
-      if (desktop) await act(name); else remoteInput();
+      if (desktop) await act(name);
+      else if (macWorkspace) window.ipc.postMessage(JSON.stringify({name,device}));
+      else remoteInput();
       return;
     case "back":
       navigate("Overview");
@@ -1765,7 +1795,7 @@ document.addEventListener("click", async (e) => {
     if (snapshot.devices.some(p=>p.id===id && p.online)) {
       try { await act("selectDevice",{device:id}); } catch(err) { toast(err.message); return; }
     }
-    menuPage = "controls"; navigate("Overview",id); return;
+    showMenuPage("controls"); navigate("Overview",id); return;
   }
   const el = e.target.closest("[data-action],[data-page],[data-device]");
   if (!el || el.disabled || el.dataset.busy) return;
@@ -1859,7 +1889,7 @@ poll();
 if (menuBridge) {
   document.addEventListener("keydown", e => { if (e.key !== "Escape") return;
     if (menuPage === "controls") menuBridge.postMessage({action:"hide"});
-    else { menuPage = "controls"; renderMenu(); }
+    else showMenuPage("controls");
   });
 }
 

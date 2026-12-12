@@ -14,6 +14,7 @@ fn main() {
     println!("cargo:rustc-env=NEARO_DISPLAY_VERSION={version}");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rerun-if-changed=macos/status.m");
+        println!("cargo:rerun-if-changed=macos/remote.m");
         println!("cargo:rerun-if-changed=macos/bluetooth.m");
         println!("cargo:rerun-if-changed=macos/photos.m");
         println!("cargo:rustc-link-lib=framework=ImageIO");
@@ -21,6 +22,7 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=IOBluetooth");
         cc::Build::new()
             .file("macos/status.m")
+            .file("macos/remote.m")
             .file("macos/bluetooth.m")
             .file("macos/photos.m")
             .flag("-fobjc-arc")

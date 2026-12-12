@@ -29,7 +29,7 @@ static void installNoticeActions(void);
 @property (strong) id localMonitor;
 @property CGFloat menuHeight;
 @property BOOL reduceMotion;
-@property (strong) NSTimer *opening;
+@property NSUInteger transition;
 @property (strong) WKWebView *web;
 @property (weak) NSWindow *window;
 @property (strong) NSURL *url;
@@ -95,8 +95,8 @@ static void installNoticeActions(void);
     return NSMakeRect(round(x), MIN(NSMaxY(visible), NSMinY(anchor)) - 2 - height, width, height);
 }
 - (void)dismiss {
-    [self.opening invalidate];
-    self.opening = nil;
+    self.transition++;
+    [self.panel.contentView.layer removeAnimationForKey:@"open"];
     [self.panel orderOut:nil];
     [self.item.button highlight:NO];
     if (self.outsideMonitor) [NSEvent removeMonitor:self.outsideMonitor];
@@ -108,29 +108,40 @@ static void installNoticeActions(void);
     if (self.panel.visible) { [self dismiss]; return; }
     NSRect frame = self.menuFrame;
     BOOL animate = !self.reduceMotion && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-    [self.panel setFrame:animate ? NSOffsetRect(frame, 0, 9) : frame display:NO];
+    [self.panel setFrame:frame display:NO];
+    self.panel.animationBehavior = NSWindowAnimationBehaviorNone;
+    self.panel.alphaValue = animate ? 0 : 1;
     [self.item.button highlight:YES];
     [self.panel makeKeyAndOrderFront:nil];
     [self.panel makeFirstResponder:nil];
     if (animate) {
-        // Move WebKit and its behind-window glass together, keeping the anchor
-        // fixed even when the paired device changes during the spring.
-        CFTimeInterval start = CACurrentMediaTime();
-        self.opening = [NSTimer timerWithTimeInterval:1.0/60 repeats:YES block:^(NSTimer *timer) {
-            double t = MIN(1, (CACurrentMediaTime() - start) / 0.28);
-            CGFloat offset = t < 1 ? 9 * exp(-4 * t) * cos(10 * t) : 0;
-            NSRect target = NSOffsetRect(self.menuFrame, 0, offset);
-            [self.panel setFrameOrigin:target.origin];
-            if (t >= 1) { [timer invalidate]; self.opening = nil; }
-        }];
-        [NSRunLoop.mainRunLoop addTimer:self.opening forMode:NSRunLoopCommonModes];
+        // Expand from the status button, with a single soft settle.
+        CALayer *layer = self.panel.contentView.layer;
+        CGFloat halfHeight = NSHeight(frame) / 2;
+        CAKeyframeAnimation *open = [CAKeyframeAnimation animationWithKeyPath:@"transform"];
+        NSMutableArray *frames = [NSMutableArray array];
+        for (NSNumber *value in @[@0.91, @1.008, @1.0]) {
+            CGFloat scale = value.doubleValue;
+            CATransform3D transform = CATransform3DMakeTranslation(0, halfHeight * (1 - scale), 0);
+            [frames addObject:[NSValue valueWithCATransform3D:CATransform3DScale(transform, scale, scale, 1)]];
+        }
+        open.values = frames;
+        open.keyTimes = @[@0, @0.68, @1];
+        open.duration = 0.22;
+        open.timingFunctions = @[[CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut],
+                                 [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut]];
+        [layer addAnimation:open forKey:@"open"];
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+            context.duration = 0.13;
+            self.panel.animator.alphaValue = 1;
+        } completionHandler:nil];
     }
     [self.web evaluateJavaScript:@"menuPage='controls'; document.activeElement?.blur(); if(snapshot.devices) renderMenu(); refresh()" completionHandler:nil];
     NSEventMask clicks = NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;
     self.outsideMonitor = [NSEvent addGlobalMonitorForEventsMatchingMask:clicks handler:^(NSEvent * __unused event) { [self dismiss]; }];
     self.localMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:clicks | NSEventMaskKeyDown handler:^NSEvent *(NSEvent *event) {
         if (event.type == NSEventTypeKeyDown && event.keyCode == 53 && event.window == self.panel) {
-            [self.web evaluateJavaScript:@"if(menuPage==='controls') menuBridge.postMessage({action:'hide'}); else {menuPage='controls';renderMenu()}" completionHandler:nil];
+            [self.web evaluateJavaScript:@"if(menuPage==='controls') menuBridge.postMessage({action:'hide'}); else showMenuPage('controls')" completionHandler:nil];
             return nil;
         }
         if (event.type != NSEventTypeKeyDown && event.window != self.panel && event.window != self.item.button.window &&
@@ -172,6 +183,28 @@ static void installNoticeActions(void);
     if (!msg.frameInfo.mainFrame || ![origin.host isEqual:self.url.host] || ![origin.port isEqual:self.url.port]
         || ![origin.path isEqual:@"/menu"] || ![msg.body isKindOfClass:NSDictionary.class]) return;
     NSString *command = msg.body[@"action"];
+    if ([command isEqual:@"transition"]) {
+        NSString *page = msg.body[@"page"];
+        if (![@[@"controls", @"devices", @"media"] containsObject:page]) return;
+        NSUInteger transition = ++self.transition;
+        BOOL animate = self.panel.visible && !self.reduceMotion && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+        // Fade the glass and HTML together. Swap the geometry at the midpoint.
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+            ctx.duration = animate ? 0.08 : 0;
+            self.panel.animator.alphaValue = 0;
+        } completionHandler:^{
+            if (transition != self.transition) return;
+            NSString *script = [NSString stringWithFormat:@"menuPage='%@';renderMenu()",page];
+            [self.web evaluateJavaScript:script completionHandler:^(__unused id value, __unused NSError *error) {
+                if (transition != self.transition) return;
+                [NSAnimationContext runAnimationGroup:^(NSAnimationContext *ctx) {
+                    ctx.duration = animate ? 0.12 : 0;
+                    self.panel.animator.alphaValue = 1;
+                } completionHandler:nil];
+            }];
+        }];
+        return;
+    }
     if ([command isEqual:@"resize"]) {
         CGFloat height = MAX(80, ceil([msg.body[@"height"] doubleValue]));
         self.reduceMotion = [msg.body[@"reduceMotion"] isEqual:@YES];
@@ -311,6 +344,7 @@ void nearo_install_status(void *window, const char *url, bool shipping) {
     status.panel.collectionBehavior = NSWindowCollectionBehaviorTransient | NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary;
     [status.panel setAccessibilityLabel:@"Nearo controls"];
     NSView *host = status.panel.contentView;
+    host.wantsLayer = YES;
     status.backdrop = [[NearoMenuBackdrop alloc] initWithFrame:host.bounds];
     status.web.autoresizingMask = status.backdrop.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [host addSubview:status.backdrop];
@@ -564,4 +598,9 @@ void nearo_request_permission(int kind) {
             }];
         }
     });
+}
+
+void nearo_remote_window(const char *device) {
+    extern void showRemoteWindow(NSURL *, NSString *, NSAppearance *);
+    showRemoteWindow(status.url, [NSString stringWithUTF8String:device], status.window.appearance);
 }

@@ -358,6 +358,17 @@ fn open_window(
             };
             #[cfg(target_os = "macos")]
             match action["name"].as_str() {
+                Some("remoteWindow") => {
+                    extern "C" {
+                        fn nearo_remote_window(device: *const std::ffi::c_char);
+                    }
+                    if let Some(id) = action["device"].as_str().filter(|id| !id.is_empty()) {
+                        if let Ok(device) = std::ffi::CString::new(id) {
+                            unsafe { nearo_remote_window(device.as_ptr()) };
+                        }
+                    }
+                    return;
+                }
                 Some("testPointer") => {
                     extern "C" {
                         fn nearo_test_pointer();

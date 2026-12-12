@@ -227,6 +227,9 @@ impl Demo {
                     .find(|p| p["id"] == a["device"]).ok_or("Unknown demo device")?;
                 phone["receiveFolder"] = json!(value);
             }
+            "remoteInput" if self.data.devices.iter().any(|phone| {
+                phone["id"] == a["device"] && phone["online"] == true && phone["canInput"] == true
+            }) => {}
             "openThread" | "earlier" | "selectDevice" | "refreshPhotos" | "refreshContacts"
             | "refreshMessages" | "syncCalls" | "discover" => {}
             _ if field("device") != PHONE => {

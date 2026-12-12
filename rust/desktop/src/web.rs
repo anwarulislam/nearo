@@ -114,6 +114,14 @@ async fn asset(State(app): State<Web>, headers: HeaderMap, uri: Uri) -> Response
 
 pub(crate) fn workspace_asset(path: &str) -> Response {
     let (mime, bytes): (&str, &'static [u8]) = match path {
+        "/remote" => (
+            "text/html; charset=utf-8",
+            include_bytes!("../../../Nearo/Web/Remote.html"),
+        ),
+        "/remote.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../Nearo/Web/Remote.js"),
+        ),
         "/" | "/menu" => (
             "text/html; charset=utf-8",
             include_bytes!("../../../Nearo/Web/NearoWeb.html"),
