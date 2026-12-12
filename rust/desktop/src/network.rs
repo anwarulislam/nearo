@@ -440,14 +440,14 @@ mod tests {
     use crate::profile::Profile;
     use std::sync::Mutex;
 
-    async fn wait(mut condition: impl FnMut() -> bool) {
+    async fn wait(expected: &str, mut condition: impl FnMut() -> bool) {
         time::timeout(Duration::from_secs(8), async {
             while !condition() {
                 time::sleep(Duration::from_millis(20)).await;
             }
         })
         .await
-        .expect("expected peer state");
+        .unwrap_or_else(|_| panic!("timed out waiting for {expected}"));
     }
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn real_peers_pair_sync_pin_and_reject_stale_approval() {
@@ -468,7 +468,7 @@ mod tests {
             .unwrap();
         let dest = SocketAddr::from((Ipv4Addr::LOCALHOST, bn.port()));
         an.clone().dial(bid.clone(), dest);
-        wait(|| {
+        wait("both peer connections", || {
             a.lock().unwrap().live.contains_key(&bid) && b.lock().unwrap().live.contains_key(&aid)
         })
         .await;
@@ -478,14 +478,17 @@ mod tests {
             .unwrap();
         let request =
             || b.lock().unwrap().snapshot(&aid, "Overview", "", bn.port())["request"].clone();
-        wait(|| request().is_object()).await;
+        wait("pair request", || request().is_object()).await;
         let r = request();
         let mut accept = json!({"name":"acceptPair","device":aid,"id":aid,"value":r["fingerprint"],"text":"expired"});
         assert!(b.lock().unwrap().action(&accept).is_err());
         assert!(!b.lock().unwrap().profile.prefs.paired.contains_key(&aid));
         accept["text"] = r["code"].clone();
         b.lock().unwrap().action(&accept).unwrap();
-        wait(|| a.lock().unwrap().profile.prefs.paired.contains_key(&bid)).await;
+        wait("pair approval", || {
+            a.lock().unwrap().profile.prefs.paired.contains_key(&bid)
+        })
+        .await;
         assert_eq!(
             a.lock().unwrap().snapshot(&bid, "Overview", "", an.port())["devices"][0]["online"],
             true
@@ -517,7 +520,10 @@ mod tests {
         let art = json!({"player":"test-player","albumArtUrl":"file:///phone/cover.png"});
         peer.try_send(packet("kdeconnect.mpris", art.clone()))
             .unwrap();
-        wait(|| a.lock().unwrap().expected_artwork(&bid, &art).is_some()).await;
+        wait("artwork request", || {
+            a.lock().unwrap().expected_artwork(&bid, &art).is_some()
+        })
+        .await;
         let version = a.lock().unwrap().expected_artwork(&bid, &art).unwrap();
         let mut listener = None;
         for port in 1739..=1764 {
@@ -542,7 +548,7 @@ mod tests {
         tokio::io::AsyncWriteExt::write_all(&mut stream, png)
             .await
             .unwrap();
-        wait(|| {
+        wait("decoded artwork", || {
             a.lock()
                 .unwrap()
                 .artwork(&bid, version)
@@ -554,9 +560,12 @@ mod tests {
             json!({"player":"test-player","albumArtUrl":""}),
         ))
         .unwrap();
-        wait(|| a.lock().unwrap().artwork(&bid, version).is_none()).await;
+        wait("artwork removal", || {
+            a.lock().unwrap().artwork(&bid, version).is_none()
+        })
+        .await;
         drop(peer);
-        wait(|| {
+        wait("answered call", || {
             a.lock().unwrap().snapshot(&bid, "Calls", "", an.port())["detail"]["calls"][0]["kind"]
                 == "Answered call"
         })
@@ -588,7 +597,7 @@ mod tests {
             restored.snapshot(&bid, "Contacts", "", 0)["detail"]["contacts"][0]["name"],
             "Phone Contact"
         );
-        wait(|| {
+        wait("SMS sync", || {
             a.lock()
                 .unwrap()
                 .snapshot(&bid, "Messages", "42", an.port())["detail"]["messages"][0]["text"]
@@ -603,13 +612,21 @@ mod tests {
             .await
             .unwrap();
         let received = downloads.join("sample.txt");
-        wait(|| received.is_file()).await;
+        wait("file transfer", || received.is_file()).await;
         assert_eq!(std::fs::read(received).unwrap(), b"isolated transfer");
 
         a.lock().unwrap().live.remove(&bid);
-        wait(|| !b.lock().unwrap().live.contains_key(&aid)).await;
+        // A remote disconnect can be visible before the outbound task
+        // clears its dialing guard. A dial during that gap is ignored.
+        wait("both ends to disconnect", || {
+            !b.lock().unwrap().live.contains_key(&aid) && !a.lock().unwrap().dialing.contains(&bid)
+        })
+        .await;
         an.clone().dial(bid.clone(), dest);
-        wait(|| a.lock().unwrap().live.contains_key(&bid)).await;
+        wait("paired reconnection", || {
+            a.lock().unwrap().live.contains_key(&bid)
+        })
+        .await;
         assert_eq!(
             a.lock().unwrap().snapshot(&bid, "Overview", "", an.port())["devices"][0]["online"],
             true
@@ -618,7 +635,10 @@ mod tests {
             .unwrap()
             .action(&json!({"name":"unpair","device":bid}))
             .unwrap();
-        wait(|| !b.lock().unwrap().profile.prefs.paired.contains_key(&aid)).await;
+        wait("unpair notification", || {
+            !b.lock().unwrap().profile.prefs.paired.contains_key(&aid)
+        })
+        .await;
         assert!(paths.iter().all(|path| !path.exists()));
     }
 }
