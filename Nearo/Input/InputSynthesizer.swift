@@ -220,12 +220,8 @@ public final class InputSynthesizer: @unchecked Sendable {
 
     private func setMousePosition(_ point: CGPoint) {
         let isDragging = lock.withLock { self.isLeftButtonPressed }
-        if isDragging {
-            // When button is held, posting leftMouseDragged is mandatory for OS selection and window dragging
-            postMouseEvent(type: .leftMouseDragged, point: point, button: .left)
-        } else {
-            CGWarpMouseCursorPosition(point)
-        }
+        // Warping the cursor skips the mouse events apps use to update hover states.
+        postMouseEvent(type: isDragging ? .leftMouseDragged : .mouseMoved, point: point, button: .left)
     }
 
     private func postMouseEvent(type: CGEventType, point: CGPoint, button: CGMouseButton) {
