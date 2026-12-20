@@ -120,7 +120,8 @@ public final class NearoAppModel {
         let deviceListChanges: [AnyPublisher<Void, Never>] = [
             service.$connectedDevices.map { _ in () }.eraseToAnyPublisher(),
             service.$discoveredDevices.map { _ in () }.eraseToAnyPublisher(),
-            TrustStore.shared.$pairedDevices.map { _ in () }.eraseToAnyPublisher()
+            TrustStore.shared.$pairedDevices.map { _ in () }.eraseToAnyPublisher(),
+            NotificationCenter.default.publisher(for: .hiddenNearbyDevicesDidChange).map { _ in () }.eraseToAnyPublisher()
         ]
         Publishers.MergeMany(deviceListChanges)
             .receive(on: DispatchQueue.main)
@@ -228,17 +229,22 @@ public final class NearoAppModel {
             if let info = conn.peerDeviceInfo { nearby[deviceId] = info }
         }
         let knownIds = connectedIds.union(Set(trustStore.pairedDevices.keys).subtracting(unverifiedIds))
-        for info in nearby.values where !knownIds.contains(info.deviceId) {
+        for info in nearby.values where !knownIds.contains(info.deviceId) && !HiddenNearbyStore.shared.isHidden(info.deviceId) {
             let vm = device(id: info.deviceId, name: info.deviceName, type: info.deviceType, status: .available)
             vm.calls = []
             vm.onSyncCalls = nil
             let nearbyId = info.deviceId
+            let nearbyName = info.deviceName
+            let nearbyType = info.deviceType
             vm.onPair = { [weak self] in
                 vm.isAwaitingPairing = true
                 self?.pair(with: nearbyId)
                 if let conn = NearoService.shared.connectedDevices[nearbyId] {
                     vm.pairingVerificationCode = conn.pairingVerificationCode
                 }
+            }
+            vm.onHide = { [weak self] in
+                self?.hideNearbyDevice(id: nearbyId, name: nearbyName, type: nearbyType)
             }
             if let conn = service.connectedDevices[info.deviceId] {
                 vm.pairingVerificationCode = conn.pairingVerificationCode
@@ -471,6 +477,7 @@ public final class NearoAppModel {
     public func acceptIncomingPairRequest(_ request: PairRequestViewModel) {
         // The service clears its request when it accepts and the change reaches
         // us; clearing here too would hide a newer request it refused to accept.
+        HiddenNearbyStore.shared.unhide(deviceId: request.id)
         NearoService.shared.acceptIncomingPairRequest(deviceId: request.id, fingerprint: request.fingerprint)
     }
 
@@ -480,11 +487,30 @@ public final class NearoAppModel {
     }
 
     public func pair(with deviceId: String) {
+        HiddenNearbyStore.shared.unhide(deviceId: deviceId)
         let service = NearoService.shared
         if let info = service.connectedDevices[deviceId]?.peerDeviceInfo
             ?? service.discoveredDevices.first(where: { $0.deviceId == deviceId }) {
             service.requestPair(with: info)
         }
+    }
+
+    public func hideNearbyDevice(id: String, name: String, type: DeviceType) {
+        HiddenNearbyStore.shared.hide(deviceId: id, name: name, type: type)
+        if selectedDeviceId == id {
+            selectedDeviceId = nil
+        }
+        rebuildDeviceLists()
+    }
+
+    public func unhideNearbyDevice(id: String) {
+        HiddenNearbyStore.shared.unhide(deviceId: id)
+        rebuildDeviceLists()
+    }
+
+    public func unhideAllNearbyDevices() {
+        HiddenNearbyStore.shared.unhideAll()
+        rebuildDeviceLists()
     }
 
     public func unpair(deviceId: String) {

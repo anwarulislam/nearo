@@ -90,6 +90,7 @@ public final class DeviceViewModel: Identifiable, Hashable {
     public var onFindPhone: (() -> Void)?
     public var onLockDevice: (() -> Void)?
     public var onPair: (() -> Void)?
+    public var onHide: (() -> Void)?
     public var onUnpair: (() -> Void)?
     public var onExecuteCommand: ((String) -> Void)?
     public var onSaveCommand: ((RemoteCommand) -> Void)?
@@ -201,6 +202,7 @@ public final class DeviceViewModel: Identifiable, Hashable {
         isAwaitingPairing = true
         onPair?()
     }
+    public func hide() { onHide?() }
     public func unpair() { onUnpair?() }
     public func executeCommand(id: String) { onExecuteCommand?(id) }
     public func saveCommand(_ command: RemoteCommand) { onSaveCommand?(command) }
