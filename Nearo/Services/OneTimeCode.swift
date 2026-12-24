@@ -71,10 +71,12 @@ nonisolated enum OneTimeCode {
         }
     }
 
-    /// Whether a currency comes just before the number, as in "Rs 1299" or "₹ 5000".
+    /// Whether a currency comes just before the number, as in "Rs 1299" or "Tk 5000".
     private static func isAmount(beforeOffset offset: Int, in text: String) -> Bool {
-        let prefix = text.prefix(offset).suffix(5).lowercased()
-            .trimmingCharacters(in: .whitespaces)
-        return ["rs", "rs.", "inr", "₹", "$", "usd", "eur", "€", "£", "gbp"].contains { prefix.hasSuffix($0) }
+        let before = text.prefix(offset).suffix(6).lowercased()
+        let prefix = before.suffix(5).trimmingCharacters(in: .whitespaces)
+        // Taka must be a whole word, so that a word merely ending in "tk" doesn't count.
+        return ["rs", "rs.", "inr", "₹", "$", "usd", "eur", "€", "£", "gbp", "৳"].contains { prefix.hasSuffix($0) }
+            || before.range(of: #"(?<!\p{L})(?:bdt|tk\.?|taka)\s*$"#, options: .regularExpression) != nil
     }
 }
