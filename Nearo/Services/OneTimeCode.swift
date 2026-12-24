@@ -42,7 +42,7 @@ nonisolated enum OneTimeCode {
         // number. A full stop or comma after it only counts when a digit follows.
         for (groups, position) in matches(#"(?<![\d.,:/\-])\d{4,8}(?![\d:/%]|[.,]\d)"#, in: text) {
             let digits = groups[0]
-            if isAmount(beforeOffset: position, in: text) { continue }
+            if isAmount(beforeOffset: position, in: text) || isTaka(afterOffset: position + digits.count, in: text) { continue }
             if digits.count == 4, let year = Int(digits), (1950...2099).contains(year) { continue }
             candidates.append((digits, position))
         }
@@ -71,10 +71,19 @@ nonisolated enum OneTimeCode {
         }
     }
 
-    /// Whether a currency comes just before the number, as in "Rs 1299" or "₹ 5000".
+    /// Whether a currency comes just before the number, as in "Rs 1299" or "Tk 5000".
     private static func isAmount(beforeOffset offset: Int, in text: String) -> Bool {
-        let prefix = text.prefix(offset).suffix(5).lowercased()
-            .trimmingCharacters(in: .whitespaces)
-        return ["rs", "rs.", "inr", "₹", "$", "usd", "eur", "€", "£", "gbp"].contains { prefix.hasSuffix($0) }
+        let before = text.prefix(offset).suffix(6).lowercased()
+        let prefix = before.suffix(5).trimmingCharacters(in: .whitespaces)
+        // Taka must be a whole word, so that a word merely ending in "tk" doesn't count.
+        return ["rs", "rs.", "inr", "₹", "$", "usd", "eur", "€", "£", "gbp", "৳"].contains { prefix.hasSuffix($0) }
+            || before.range(of: #"(?<!\p{L})(?:bdt|tk\.?|taka)\s*$"#, options: .regularExpression) != nil
+    }
+
+    /// Whether taka follows the number, as in "5000 Tk". A currency with its own
+    /// number after it, as in "482913 Tk 500", belongs to that one instead.
+    private static func isTaka(afterOffset offset: Int, in text: String) -> Bool {
+        String(text.dropFirst(offset)).range(
+            of: #"^\s?(?:bdt|tk|taka|৳)(?!\p{L})(?!\.?\s*\d)"#, options: [.regularExpression, .caseInsensitive]) != nil
     }
 }
